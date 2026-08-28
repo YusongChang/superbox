@@ -1,0 +1,57 @@
+{
+  "name": "tekom-AI-student",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "nuxt build",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@nuxt/content": "^3.13.0",
+    "@nuxt/eslint": "^1.15.2",
+    "@nuxt/hints": "^1.1.1",
+    "@nuxt/image": "2.0.0",
+    "@nuxt/scripts": "^1.0.6",
+    "@pinia/nuxt": "^0.11.3",
+    "@primevue/forms": "^4.5.5",
+    "@primevue/nuxt-module": "^4.5.5",
+    "@primevue/themes": "^4.5.3",
+    "@types/video.js": "^7.3.58",
+    "axios": "^1.16.0",
+    "chart.js": "^4.5.1",
+    "hasown": "^2.0.3",
+    "hookable": "^6.1.1",
+    "lz-string": "^1.5.0",
+    "marked": "^18.0.5",
+    "nuxt": "^4.4.5",
+    "pinia": "^3.0.4",
+    "pinia-plugin-persistedstate": "^4.1.0",
+    "primeicons": "^7.0.0",
+    "primevue": "^4.5.5",
+    "sass": "^1.99.0",
+    "video.js": "^8.23.7",
+    "vue-pdf-embed": "^2.1.5"
+  },
+  "devDependencies": {
+    "@nuxt/test-utils": "^4.0.3",
+    "@nuxtjs/tailwindcss": "^6.14.0",
+    "@playwright/test": "^1.60.0",
+    "@types/node": "^25.7.0",
+    "@vue/test-utils": "^2.4.10",
+    "eslint": "^10.8.1",
+    "happy-dom": "^20.9.0",
+    "playwright": "^1.60.0",
+    "tailwindcss-primeui": "^0.6.1",
+    "vitest": "^4.1.6"
+  },
+  "pnpm": {
+    "overrides": {
+      "hookable": "^6.1.1"
+    }
+  }
+}

@@ -1,0 +1,449 @@
+<template>
+    <div class="saved-courses-tab">
+        <!-- 頁面標題 -->
+        <div class="tab-header">
+            <h2 class="tab-title">收藏課程</h2>
+            <p class="tab-description">您收藏的課程列表</p>
+        </div>
+
+        <!-- 日期篩選器 -->
+        <DateRangeFilter :filtered-count="rawResponseData ? rawResponseData.length : 0" @filter="handleFilter" />
+
+        <!-- 載入中 -->
+        <div v-if="loading" class="loading-state">
+            <ProgressSpinner stroke-width="4" />
+            <p>載入中...</p>
+        </div>
+
+        <!-- 課程卡片網格 -->
+        <div v-else-if="rawResponseData && rawResponseData.length > 0" class="courses-container">
+            <div class="courses-grid">
+                <Card
+                    v-for="item in rawResponseData" :key="item.id"
+                    :class="['course-card', { 'is-expired': isItemExpired(item) }]">
+                    <template #content>
+                        <div class="card-content">
+                            <!-- 標題區 -->
+                            <div class="card-header">
+                                <div class="card-info">
+                                    <h3 class="card-title">{{ (courseCache.getNames(item.course_seq,
+                                        item.video_name)?.lesson || progressCache.getCourseName(item.course_seq, item.video_name) || item.course_name || item.video_name).replace(/;/g, ' ') }}</h3>
+                                    <p class="card-instructor">{{ courseCache.getNames(item.course_seq,
+                                        item.video_name)?.courseName || `選課序: ${item.course_seq}` }}</p>
+                                    <p class="card-date">收藏於: {{ formatDateTime(item.created_at) }}</p>
+                                </div>
+                                <Button icon="pi pi-heart-fill" severity="danger" text rounded class="favorite-btn" />
+                            </div>
+
+                            <!-- 進度區 -->
+                            <div class="progress-section">
+                                <div class="progress-header">
+                                    <span class="progress-label">
+                                        已觀看 {{ formatDuration(getItemProgress(item).nowLength) }} / {{
+                                            formatDuration(getItemProgress(item).totalLength)
+                                        }}
+                                    </span>
+                                    <span class="progress-value">{{ calculateProgress(getItemProgress(item).nowLength,
+                                        getItemProgress(item).totalLength) }}%</span>
+                                </div>
+                                <ProgressBar
+                                    :value="calculateProgress(getItemProgress(item).nowLength, getItemProgress(item).totalLength)"
+                                    :show-value="false" class="progress-bar" />
+                            </div>
+
+                            <!-- 操作按鈕 -->
+                            <Button
+                                label="前往課程" class="goto-btn" :disabled="isItemExpired(item)"
+                                @click="handleGotoCourse(item)" />
+                        </div>
+                    </template>
+                </Card>
+            </div>
+
+            <!-- 分頁器 -->
+            <Paginator
+                v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+                :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="courses-paginator"
+                @page="onPageChange" />
+        </div>
+
+        <!-- 空狀態 -->
+        <Card v-else class="empty-state">
+            <template #content>
+                <div class="empty-content">
+                    <i class="pi pi-heart empty-icon"/>
+                    <p class="empty-text">沒有收藏課程</p>
+                </div>
+            </template>
+        </Card>
+    </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import DateRangeFilter from './DateRangeFilter.vue'
+import { useBackendApi } from '~/composables/useBackendApi'
+import { useCourseCache } from '~/composables/useCourseCache'
+import { useProgressCache } from '~/composables/useProgressCache'
+import { useCourseStore } from '~/stores/course'
+
+const startDate = ref<Date | null>(null)
+const endDate = ref<Date | null>(null)
+const currentKeyword = ref('')
+const loading = ref(false)
+const rawResponseData = ref<any>(null)
+
+// 分頁狀態
+const currentPage = ref(1)
+const rowsPerPage = ref(20)
+const totalRecords = ref(0)
+const firstRecordOffset = ref(0) // 用於綁定 Paginator 的 v-model:first
+
+const api = useBackendApi()
+const courseCache = useCourseCache()
+const progressCache = useProgressCache()
+const courseStore = useCourseStore()
+
+/**
+ * 檢查單筆紀錄是否屬於已過期科目
+ */
+const isItemExpired = (item: any): boolean => {
+    const names = courseCache.getNames(item.course_seq, item.video_name)
+    // 若匹配不到名稱 (names 為 null) 則視同過期，確保 UI 狀態一致
+    return !names || names.is_expire === 1
+}
+
+/**
+ * 取得單一收藏項目的最新進度
+ * 優先使用 progressCache 記憶體中的最新資料，若無則回退使用收藏 API 原始值
+ */
+const getItemProgress = (item: any): { nowLength: number, totalLength: number } => {
+    const cached = progressCache.getVideoProgress(item.course_seq, item.video_name)
+    if (cached) {
+        return {
+            nowLength: cached.now_length,
+            totalLength: cached.total_length
+        }
+    }
+    // 回退使用收藏 API 原始回傳值
+    return {
+        nowLength: item.now_length || 0,
+        totalLength: item.total_length || 0
+    }
+}
+
+// 格式化日期函數 (YYYY-MM-DD) 用於 API 參數
+const formatDate = (date: Date): string => {
+    const d = new Date(date)
+    const month = '' + (d.getMonth() + 1)
+    const day = '' + d.getDate()
+    const year = d.getFullYear()
+
+    return [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-')
+}
+
+// 格式化更新時間 (ISO to YYYY-MM-DD HH:mm) 用於 UI 顯示
+const formatDateTime = (isoString: string): string => {
+    if (!isoString) return ''
+    const date = new Date(isoString)
+    const yyyy = date.getFullYear()
+    const mm = String(date.getMonth() + 1).padStart(2, '0')
+    const dd = String(date.getDate()).padStart(2, '0')
+    const hh = String(date.getHours()).padStart(2, '0')
+    const min = String(date.getMinutes()).padStart(2, '0')
+    return `${yyyy}-${mm}-${dd} ${hh}:${min}`
+}
+
+// 格式化影片長度 (秒轉換為 小時 分鐘 秒)
+const formatDuration = (totalSeconds: number): string => {
+    if (!totalSeconds || totalSeconds <= 0) return '0秒'
+    const h = Math.floor(totalSeconds / 3600)
+    const m = Math.floor((totalSeconds % 3600) / 60)
+    const s = Math.floor(totalSeconds % 60)
+
+    let result = ''
+    if (h > 0) result += `${h}小時`
+    if (m > 0) result += `${m}分`
+    if (s > 0 || result === '') result += `${s}秒`
+
+    return result
+}
+
+// 進度計算 (避免分母為 0，且 >= 95% 視為 100%)
+const calculateProgress = (now: number, total: number): number => {
+    if (!total || total <= 0) return 0
+    const progress = Math.round((now / total) * 100)
+    return progress >= 95 ? 100 : Math.min(progress, 100) // 確保超過95%為100%，且不超過 100
+}
+
+// 取得收藏課程 API
+const fetchFavorites = async (start: Date | null, end: Date | null, keyword: string = '') => {
+    loading.value = true
+    try {
+        const payload: any = {
+            page: currentPage.value,
+            per_page: rowsPerPage.value
+        }
+
+        if (start) {
+            payload.start_date = formatDate(start)
+        }
+        if (end) {
+            payload.end_date = formatDate(end)
+        }
+
+        // 關鍵字模糊匹配科目編碼
+        if (keyword) {
+            const subjectStrings = courseCache.getSubjectStringsByKeyword(keyword)
+            if (subjectStrings.length > 0) {
+                payload.subject_string = subjectStrings
+            }
+        }
+
+        const response = await api.post('/favorite-list/list', payload)
+
+        if (response.data.error_code === 0) {
+            const list = response.data.data || []
+            rawResponseData.value = list.filter((item: any) => {
+                return courseCache.getNames(item.course_seq, item.video_name)
+            })
+            const filteredCount = list.length - rawResponseData.value.length;
+            if (response.data.pagination) {
+                totalRecords.value = Math.max(0, (response.data.pagination.total || 0) - filteredCount)
+                currentPage.value = response.data.pagination.current_page || 1
+                rowsPerPage.value = response.data.pagination.per_page || 20
+                firstRecordOffset.value = (currentPage.value - 1) * rowsPerPage.value
+            }
+        } else {
+            rawResponseData.value = null // 清空資料以顯示空狀態
+            totalRecords.value = 0
+            firstRecordOffset.value = 0
+        }
+    } catch (error: any) {
+        rawResponseData.value = null // 清空資料以顯示空狀態
+        totalRecords.value = 0
+        firstRecordOffset.value = 0
+        console.error('Failed to fetch favorite courses:', error)
+    } finally {
+        loading.value = false
+    }
+}
+
+const handleFilter = (start: Date | null, end: Date | null, keyword: string = '') => {
+    startDate.value = start
+    endDate.value = end
+    currentKeyword.value = keyword
+    // 當篩選條件改變時，重置回第一頁
+    currentPage.value = 1
+    firstRecordOffset.value = 0
+    fetchFavorites(start, end, keyword)
+}
+
+const onPageChange = (event: any) => {
+    firstRecordOffset.value = event.first
+    rowsPerPage.value = event.rows
+    currentPage.value = event.page + 1 // Paginator 的 page 是從 0 開始的，API 需要從 1 開始
+    fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
+}
+
+// 監聽快取同步完成事件
+watch(() => courseCache.isSyncing.value, (syncing) => {
+    if (!syncing && (!rawResponseData.value || rawResponseData.value.length === 0)) {
+        fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
+    }
+})
+
+onMounted(() => {
+    // 初始載入時不帶日期參數
+    fetchFavorites(null, null)
+})
+
+/**
+ * 點擊「前往課程」導向播放頁
+ * 路由格式：/courses/{course_seq}/{subject_string}?v={video_name}&t={now_length}
+ */
+const handleGotoCourse = (item: any) => {
+    // 過期科目不允許跳轉
+    if (isItemExpired(item)) return
+
+    const courseSeq = item.course_seq
+    const subjectString = item.subject_string
+    const videoName = item.video_name
+    const progress = getItemProgress(item)
+    const nowLength = Math.floor(progress.nowLength || 0)
+
+    courseStore.setActiveVideoFile(videoName)
+    navigateTo(`/courses/${courseSeq}/${subjectString}?t=${nowLength}`)
+}
+</script>
+
+<style scoped lang="scss">
+.saved-courses-tab {
+    .tab-header {
+        margin-bottom: 1.5rem;
+
+        .tab-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin: 0 0 0.25rem 0;
+        }
+
+        .tab-description {
+            font-size: 0.875rem;
+            color: #64748b;
+            margin: 0;
+        }
+    }
+}
+
+.loading-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 3rem;
+    gap: 1rem;
+    color: #64748b;
+}
+
+.courses-container {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.courses-grid {
+    display: grid;
+    grid-template-columns: repeat(1, 1fr);
+    gap: 1.5rem;
+
+    @media (min-width: 768px) {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    @media (min-width: 1024px) {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+.courses-paginator {
+    margin-top: 0.5rem;
+    background: transparent;
+    padding: 0;
+}
+
+.course-card {
+    transition: box-shadow 0.2s;
+
+    &:hover {
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    }
+}
+
+.card-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+
+    .card-info {
+        flex: 1;
+
+        .card-title {
+            font-size: 1.125rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin: 0 0 0.25rem 0;
+        }
+
+        .card-instructor {
+            font-size: 0.875rem;
+            color: #64748b;
+            margin: 0 0 0.25rem 0;
+        }
+
+        .card-date {
+            font-size: 0.75rem;
+            color: #94a3b8;
+            margin: 0;
+        }
+    }
+
+    .favorite-btn {
+        color: #f97316;
+
+        &:hover {
+            background: rgba(249, 115, 22, 0.1);
+        }
+    }
+}
+
+.progress-section {
+    .progress-header {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 0.5rem;
+
+        .progress-label {
+            font-size: 0.875rem;
+            color: #64748b;
+        }
+
+        .progress-value {
+            font-size: 0.875rem;
+            font-weight: 500;
+            color: #f97316;
+        }
+    }
+
+    .progress-bar {
+        height: 0.5rem;
+
+        :deep(.p-progressbar-value) {
+            background: #f97316;
+        }
+    }
+}
+
+.goto-btn {
+    width: 100%;
+    background: #f97316;
+    border-color: #f97316;
+
+    &:hover {
+        background: #ea580c;
+        border-color: #ea580c;
+    }
+}
+
+.empty-state {
+    .empty-content {
+        text-align: center;
+        padding: 3rem;
+
+        .empty-icon {
+            font-size: 3rem;
+            color: #cbd5e1;
+            margin-bottom: 1rem;
+        }
+
+        .empty-text {
+            color: #64748b;
+            margin: 0;
+        }
+    }
+}
+
+/* 過期科目卡片樣式 */
+.is-expired {
+    background-color: #f3f4f6 !important;
+    filter: grayscale(60%);
+    opacity: 0.7;
+}
+</style>

@@ -1,0 +1,318 @@
+import { compressionUtils } from '~/utils/compression'
+import { useAuthStore } from '~/stores/auth'
+import { useCourseStore } from '~/stores/course'
+import { useBackendApi } from '~/composables/useBackendApi'
+
+/**
+ * 課程科目列表本地暫存介面
+ * 對應 API /course/list, /video-list 回傳的 data 陣列元素
+ */
+export interface CachedVideoItem {
+  course_seq: number // 選課序
+  courseName: string // 課程科目名稱
+  lesson: string // 課堂名稱
+  video_name: string // 影片編碼
+  course_id: string // 課堂編碼（API 回傳的 CourID）
+  total_length: number // 影片總長度（秒）
+  is_expire: number // 0 表示未過期，1 表示已過期 
+}
+
+export interface CachedCourseItem {
+  seq: number
+  name: string
+  subjects?: {
+    subject_string: string
+    subject_sname: string
+  }[]
+}
+
+export interface CourseCacheData {
+  videos: CachedVideoItem[]
+  courseList: CachedCourseItem[]
+}
+
+const isSyncing = ref(false)
+
+const CACHE_KEY_PREFIX = 'course_cache'
+
+// 獨立的清除函式，不依賴 Vue/Nuxt context
+// 遍歷 localStorage 清除所有匹配前綴的項目（處理登出時無法取得帳號的情況）
+export const clearCourseCache = () => {
+  if (import.meta.client) {
+    const keysToRemove: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && key.includes(CACHE_KEY_PREFIX)) {
+        keysToRemove.push(key)
+      }
+    }
+    keysToRemove.forEach(key => localStorage.removeItem(key))
+  }
+}
+
+let courseSyncPromise: Promise<void> | null = null
+
+export const useCourseCache = () => {
+  const authStore = useAuthStore()
+  const courseStore = useCourseStore()
+  const api = useBackendApi() // 若要在這初始化必須將讓 pinia store 調用的功能 export 避免 PrimeVue 元件找不到
+
+  // 動態產生帶帳號前綴的快取鍵名
+  const getCacheKey = () => {
+    const brand = authStore.website || 'superbox'
+    const studentCheck = authStore.user?.check || authStore.user?.studentpid
+    return `${brand}_${CACHE_KEY_PREFIX}_${studentCheck}`
+  }
+
+  // 1. 檢查與更新快取
+  const checkAndRefreshCache = async (): Promise<void> => {
+    if (!import.meta.client) return
+
+    const token = authStore.token
+    const studentpid = authStore.user?.studentpid
+    if (!token || !studentpid) return
+
+    const existingStr = localStorage.getItem(getCacheKey())
+    if (existingStr) {
+      // 已經有快取，直接返回
+      return
+    }
+
+    // 若已有同步中的 Promise，共用該 Promise
+    if (courseSyncPromise) {
+      return courseSyncPromise
+    }
+
+    courseSyncPromise = (async () => {
+      isSyncing.value = true
+      try {
+        await fetchAllVideoData(studentpid)
+      } finally {
+        isSyncing.value = false
+        courseSyncPromise = null
+      }
+    })()
+
+    return courseSyncPromise
+  }
+
+  const fetchAllVideoData = async (studentpid: string) => {
+    // 確保課程科目列表已載入
+    if (!courseStore.courses || courseStore.courses.length === 0) {
+      await courseStore.fetchCourses()
+    }
+
+    const courses = courseStore.courses || []
+    if (courses.length === 0) return
+
+    const courseList: CachedCourseItem[] = courses.map((c: any) => ({
+      seq: Number(c.CourseSeq),
+      name: c.CourseName,
+      subjects: (c.Subject || []).map((s: any) => ({
+        subject_string: s.SubjectString,
+        subject_sname: s.SubjectSName
+      }))
+    }))
+
+    const flatRequests: any[] = []
+
+    courses.forEach((c: any) => {
+      const courseSeqStr = c.CourseSeq
+      const courseName = c.CourseName
+      const subjects = c.Subject || []
+
+      subjects.forEach((s: any) => {
+        flatRequests.push({
+          courseSeqStr,
+          courseName,
+          is_expire: s.is_expire ?? 0, // 從科目資料提取過期狀態
+          payload: {
+            studentpid,
+            courseseq: courseSeqStr, // API 規格接受 string
+            subjectstring: s.SubjectString // 科目編碼
+          }
+        })
+      })
+    })
+
+    if (flatRequests.length === 0) return
+
+    // 並行發送
+    const promises = flatRequests.map(req =>
+      api.post('/video-list', req.payload).then((res: { data: any }) => ({ // 須在 pinia 管理
+        req,
+        data: res.data
+      }))
+    )
+
+    const results = await Promise.allSettled(promises)
+
+    const cachedData: CachedVideoItem[] = []
+
+    results.forEach(res => {
+      if (res.status === 'fulfilled' && res.value) {
+        const item = res.value
+        if (item.data?.error_code === 0 && item.data?.VideoS?.Video) {
+          const videos = item.data.VideoS.Video
+          videos.forEach((v: any) => {
+            cachedData.push({
+              course_seq: Number(item.req.courseSeqStr),
+              video_name: v.VideoFile,
+              course_id: v.CourID || '', // 課堂編碼
+              courseName: item.req.courseName,
+              lesson: v.CourName,
+              total_length: Number(v.VideoLength || 0) * 60, // 分鐘轉秒
+              is_expire: item.req.is_expire ?? 0, // 科目過期狀態
+            })
+          })
+        }
+      } else if (res.status === 'rejected') {
+        console.error('[useCourseCache] 取得科目影片清單失敗:', res.reason)
+      }
+    })
+
+    // 壓縮並存入 localStorage
+    const cacheData: CourseCacheData = {
+      videos: cachedData,
+      courseList
+    }
+    compressionUtils.set(getCacheKey(), cacheData)
+  }
+
+  // 從快取獲取名稱
+  const getNames = (courseSeq: number, videoName: string): { courseName: string, lesson: string, is_expire: number } | null => {
+    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
+    if (!data) return null
+
+    // 處理舊版陣列結構的相容性
+    let videos: CachedVideoItem[] = []
+    if (Array.isArray(data)) {
+      videos = data
+    } else {
+      videos = data.videos || []
+    }
+
+    const found = videos.find(item => item.course_seq === courseSeq && item.video_name === videoName)
+
+    if (found) {
+      return {
+        courseName: found.courseName,
+        lesson: found.lesson,
+        is_expire: found.is_expire ?? 0,
+      }
+    }
+    return null
+  }
+
+  // 從快取獲取班級列表
+  const getCourseList = (): CachedCourseItem[] => {
+    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
+    if (!data || Array.isArray(data)) return []
+
+    return data.courseList || []
+  }
+
+  /**
+   * 根據中文關鍵字模糊匹配課程名稱，回傳匹配的科目編碼陣列
+   * 改為從持久化的快取取得，若暫存缺乏，則回退使用 store 確保功能正常
+   */
+  const getSubjectStringsByKeyword = (keyword: string): string[] => {
+    if (!keyword || !keyword.trim()) return []
+
+    const normalizedKeyword = keyword.trim().toLowerCase()
+    const result: string[] = []
+
+    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
+
+    // 如果快取存在且為新結構（包含 courseList）
+    if (data && !Array.isArray(data) && data.courseList) {
+      // 檢查是否有我們補上的 subjects 結構
+      const hasSubjects = data.courseList.some(c => c.subjects !== undefined)
+      if (hasSubjects) {
+        data.courseList.forEach(c => {
+          const subjects = c.subjects || []
+          subjects.forEach(s => {
+            if (s.subject_sname && s.subject_sname.toLowerCase().includes(normalizedKeyword)) {
+              if (!result.includes(s.subject_string)) {
+                result.push(s.subject_string)
+              }
+            }
+          })
+        })
+        return result
+      }
+    }
+
+    // 若快取中缺乏此參數，回退遍歷 courseStore.courses
+    const courses = courseStore.courses || []
+    courses.forEach((c: any) => {
+      const subjects = c.Subject || []
+      subjects.forEach((s: any) => {
+        // 模糊比對科目名稱（SubjectSName 格式如 "公民;韓菲"）
+        if (s.SubjectSName && s.SubjectSName.toLowerCase().includes(normalizedKeyword)) {
+          if (!result.includes(s.SubjectString)) {
+            result.push(s.SubjectString)
+          }
+        }
+      })
+    })
+
+    return result
+  }
+
+  /**
+   * 根據中文關鍵字模糊匹配快取影片資訊，回傳 AI 問答搜尋條件陣列
+   * 比對快取 videos 中的課堂名稱（lesson）或課程名稱（courseName）
+   * 回傳 { video_name: string[], course_seq: number } 的陣列
+   */
+  const getCourseSearchConditionsByKeyword = (keyword: string): { video_name: string[], course_seq: number }[] => {
+    if (!keyword || !keyword.trim()) return []
+
+    const normalizedKeyword = keyword.trim().toLowerCase()
+    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
+    if (!data) return []
+
+    let videos: CachedVideoItem[] = []
+    if (Array.isArray(data)) {
+      videos = data
+    } else {
+      videos = data.videos || []
+    }
+
+    const map = new Map<number, Set<string>>()
+
+    videos.forEach(item => {
+      const lessonMatch = item.lesson && item.lesson.toLowerCase().includes(normalizedKeyword)
+      const courseNameMatch = item.courseName && item.courseName.toLowerCase().includes(normalizedKeyword)
+
+      if (lessonMatch || courseNameMatch) {
+        if (item.video_name) {
+          if (!map.has(item.course_seq)) {
+            map.set(item.course_seq, new Set<string>())
+          }
+          map.get(item.course_seq)!.add(item.video_name)
+        }
+      }
+    })
+
+    const result: { video_name: string[], course_seq: number }[] = []
+    map.forEach((videoSet, courseSeq) => {
+      result.push({
+        video_name: Array.from(videoSet),
+        course_seq: courseSeq
+      })
+    })
+
+    return result
+  }
+
+  return {
+    isSyncing,
+    checkAndRefreshCache,
+    getNames,
+    getCourseList,
+    getSubjectStringsByKeyword,
+    getCourseSearchConditionsByKeyword,
+    clearCache: clearCourseCache
+  }
+}

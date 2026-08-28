@@ -1,0 +1,1 @@
+{"root":["./unit/login.test.ts","./unit/components/classlist.test.ts","./unit/components/loginfooter.test.ts","./unit/components/videoplayer.test.ts","./unit/composables/useapiroute.test.ts","./unit/stores/auth.test.ts"],"errors":true,"version":"6.0.3"}

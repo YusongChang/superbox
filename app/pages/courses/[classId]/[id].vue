@@ -1,0 +1,1168 @@
+<template>
+  <div :class="['player-page', { 'fake-fullscreen-mode': isFakeFullscreen }]">
+    <!-- 全頁載入中（首次進入頁面） -->
+    <div v-if="pageLoading" class="loading-state">
+      <ProgressSpinner />
+    </div>
+    <!-- 全頁錯誤 -->
+    <div v-else-if="pageError" class="error-state">
+      <Message severity="warn">{{ pageError }}</Message>
+    </div>
+    <!-- 查無影片（空列表） -->
+    <div v-else-if="siblingCourses.length === 0" class="error-state">
+      <Message severity="warn">此科目目前暫無影片</Message>
+    </div>
+    <!-- 主要播放頁面 -->
+    <div v-else :class="['player-page', { 'is-theater': isTheaterMode }]">
+      <div :class="['player-layout', { 'theater-mode': isTheaterMode }]">
+        <div class="main-content">
+          <!-- 正在播放提示 bar -->
+          <div class="now-playing-bar">
+            <div class="pulse-container">
+              <span class="pulse-dot" />
+              <span class="pulse-ring" />
+            </div>
+            <span class="label">正在播放：</span>
+            <span class="title">{{ activeVideoTitle }}</span>
+          </div>
+
+          <!-- 影片播放器區域（含 Loading 遮罩） -->
+          <div class="video-player-wrapper">
+            <div v-if="videoLoading" class="video-loading-overlay">
+              <ProgressSpinner />
+              <span class="loading-text">載入影片中...</span>
+            </div>
+            <Transition name="quality-fade">
+              <div v-if="qualitySwitching || videoUnavailable" class="quality-switching-overlay">
+                <div v-if="qualitySwitching" class="quality-switching-spinner" />
+                <span class="quality-switching-text">{{ videoUnavailable ? '請重新整理' : '畫質切換中...' }}</span>
+              </div>
+            </Transition>
+            <BaseVideoPlayer :key="videoPlayUrl" ref="videoPlayerRef" :src="videoPlayUrl"
+              :is-theater-mode="isTheaterMode" :is-fake-fullscreen="isFakeFullscreen"
+              :active-subtitle="activeSubtitleText" :initial-quality="selectedQuality"
+              :watermark-text="authStore.user?.check || authStore.user?.name || '學員預覽'" @timeupdate="handleTimeUpdate"
+              @ended="handleEnded" @loadedmetadata="handleLoadedMetadata" @toggle-theater="toggleTheaterMode"
+              @open-drawer="openDrawer" @toggle-fake-fullscreen="toggleFakeFullscreen"
+              @exit-fake-fullscreen="isFakeFullscreen = false" @quality-change="handleQualityChange"
+              @play-error="handlePlayError" />
+          </div>
+
+          <!-- AI 問答區塊 -->
+          <div class="ai-ask-banner">
+            <div class="ai-ask-info">
+              <div class="ai-ask-text">
+                <span class="ai-ask-title">AI 助教</span>
+                <span class="ai-ask-desc">針對本課程提問，AI 助教即時解答</span>
+              </div>
+            </div>
+            <Button label="發問" severity="warn" rounded class="ai-ask-btn" @click="isAiChatOpen = true" />
+          </div>
+
+          <!-- 內容 Tabs - 劇院模式時隱藏 -->
+          <div v-if="!isTheaterMode" class="content-tabs">
+            <Tabs value="0">
+              <TabList>
+                <Tab value="0">課程大綱</Tab>
+                <Tab value="1">隨堂測驗</Tab>
+                <Tab value="2">電子筆記</Tab>
+                <Tab value="3">搭配教材與課程說明</Tab>
+                <Tab value="4">字幕小幫手</Tab>
+              </TabList>
+              <TabPanels>
+                <TabPanel value="0">
+                  <CourseOutline :video-name="activeVideoFile" />
+                </TabPanel>
+                <TabPanel value="1">
+                  <QuizPlayer :video-name="activeVideoFile" :subject-string="subjectstring" :course-seq="courseseq" />
+                </TabPanel>
+                <TabPanel value="2">
+                  <NoteTaker :subject-string="subjectstring" :course-seq="courseseq" :video-name="activeVideoFile"
+                    :current-time="currentTime" @jump="handleJumpTime" />
+                </TabPanel>
+                <TabPanel value="3">
+                  <CourseDescription :video-name="activeVideoFile" />
+                </TabPanel>
+                <TabPanel value="4">
+                  <SubtitleHelper :current-time="currentTime" @jump="handleJumpTime" />
+                </TabPanel>
+              </TabPanels>
+            </Tabs>
+          </div>
+        </div>
+
+        <div v-show="!isTheaterMode" :class="['sidebar', { 'sidebar-locked': videoLoading }]">
+          <CourseStructure :videos="siblingCourses" :active-video-file="activeVideoFile" :class-id="courseseq"
+            :course-title="courseTitle" :total-duration="totalDurationText" :global-progress="computedGlobalProgress"
+            :favorite-ids="favoriteIds" :loading="isFavoriteLoading" @navigate="handleVideoSwitch"
+            @toggle-favorite="toggleFavorite" />
+        </div>
+      </div>
+
+      <!-- 行動版課程列表 Drawer -->
+      <Drawer v-model:visible="isDrawerVisible" header="課程內容" position="right" class="course-drawer">
+        <CourseStructure :videos="siblingCourses" :active-video-file="activeVideoFile" :class-id="courseseq"
+          :course-title="courseTitle" :total-duration="totalDurationText" :global-progress="computedGlobalProgress"
+          :favorite-ids="favoriteIds" :loading="isFavoriteLoading" @navigate="handleVideoSwitch"
+          @toggle-favorite="toggleFavorite" />
+      </Drawer>
+
+      <!-- AI 助教彈窗 -->
+      <AiAssistantModal :visible="isAiChatOpen" :video-name="activeVideoFile" :course-seq="courseseq"
+        @close="isAiChatOpen = false" />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import type { ApiVideoItem, ApiVideoListResponse, ApiGenLinkResponse, ApiPlayUrlResponse } from '~/types'
+import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
+import CourseStructure from '~/components/player/CourseStructure.vue'
+import NoteTaker from '~/components/player/NoteTaker.vue'
+import QuizPlayer from '~/components/player/QuizPlayer.vue'
+import SubtitleHelper from '~/components/player/SubtitleHelper.vue'
+import CourseDescription from '~/components/player/CourseDescription.vue'
+import CourseOutline from '~/components/player/CourseOutline.vue'
+import AiAssistantModal from '~/components/player/AiAssistantModal.vue'
+import { useFavoriteCache } from '~/composables/useFavoriteCache'
+import { useProgressCache } from '~/composables/useProgressCache'
+import axios from 'axios'
+import { useToast } from 'primevue/usetoast'
+import { useAuthStore } from '~/stores/auth'
+import { useCourseStore } from '~/stores/course'
+
+definePageMeta({
+  middleware: 'auth'
+})
+
+const route = useRoute()
+const router = useRouter()
+const toast = useToast()
+const backendApi = useBackendApi()
+const authStore = useAuthStore()
+const courseStore = useCourseStore()
+
+// 從路由取得參數
+const courseseq = computed(() => route.params.classId as string) // 班級選課序
+const subjectstring = computed(() => route.params.id as string) // 科目代碼
+
+// 狀態管理
+const siblingCourses = ref<ApiVideoItem[]>([])
+const activeVideoFile = ref('')
+const videoPlayUrl = ref('')
+const videoPlayUrlHD = ref('') // HD 畫質播放網址
+const videoPlayUrlSD = ref('') // SD 畫質播放網址
+const selectedQuality = ref<'HD' | 'SD'>('HD') // 使用者選擇的畫質
+const hasTriedFallback = ref(false) // 防止畫質 fallback 無窮迴圈
+const courseTitle = ref('') // 課程科目名稱
+const pageLoading = ref(true)
+const pageError = ref('')
+const videoLoading = ref(false)
+const qualitySwitching = ref(false) // 畫質切換中的 loading 狀態
+const videoUnavailable = ref(false) // 所有畫質來源皆無法播放 / 未上架狀態
+const currentTime = ref(0)
+const videoDurationSeconds = ref(0)
+const videoPlayerRef = ref<any>(null)
+const lastSaveTimestamp = ref(Date.now())
+const SAVE_INTERVAL = 5 * 60 * 1000 // 5 分鐘 (毫秒)
+
+// 字幕功能
+const { loadSubtitles, getActiveSubtitleText } = useSubtitles()
+const activeSubtitleText = computed(() => getActiveSubtitleText(currentTime.value))
+
+// 劇院模式與行動版 Drawer 狀態
+const isTheaterMode = useState('theater-mode', () => false)
+const isDrawerVisible = ref(false)
+const isAiChatOpen = ref(false)
+const isFakeFullscreen = ref(false)
+const favoriteIds = ref<string[]>([])
+const isFavoriteLoading = ref(false)
+const favoriteCache = useFavoriteCache()
+const progressCache = useProgressCache()
+
+// 計算進度百分比 (>= 95% 視為 100%)
+const calculateProgress = (now: number, total: number): number => {
+  if (!total || total <= 0) return 0
+  const progress = Math.round((now / total) * 100)
+  return progress >= 95 ? 100 : Math.min(progress, 100)
+}
+
+const activeVideoTitle = computed(() => {
+  const video = siblingCourses.value.find((c: ApiVideoItem) => c.VideoFile === activeVideoFile.value)
+  return video?.CourName || '載入中...'
+})
+
+const totalDurationText = computed(() => {
+  const totalMinutes = siblingCourses.value.reduce((sum: number, c: ApiVideoItem) => sum + (Number(c.VideoLength) || 0), 0)
+  const h = Math.floor(totalMinutes / 60)
+  const m = Math.floor(totalMinutes % 60)
+  if (h > 0) return `${h}小時${m}分`
+  return `${m}分鐘`
+})
+
+const computedGlobalProgress = computed(() => {
+  if (siblingCourses.value.length === 0) return 0
+  const sumProgress = siblingCourses.value.reduce((sum: number, v: ApiVideoItem) => sum + (v.progress || 0), 0)
+  return Math.round(sumProgress / siblingCourses.value.length)
+})
+
+// 監視進度快取，自動套用到目前的課程清單（即時進度更新使用暫存計算）
+watch(() => progressCache.progressData.value, () => {
+  if (siblingCourses.value.length > 0) {
+    siblingCourses.value.forEach((v: ApiVideoItem) => {
+      const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), v.VideoFile)
+      if (cacheRecord) {
+        const totalSec = (cacheRecord.total_length && cacheRecord.total_length > 0)
+          ? cacheRecord.total_length
+          : Number(v.VideoLength || 0) * 60
+        v.progress = calculateProgress(cacheRecord.now_length, totalSec)
+        if (cacheRecord.total_length && cacheRecord.total_length > 0) {
+          v.VideoLength = Math.round(cacheRecord.total_length / 60)
+        }
+      }
+    })
+  }
+}, { deep: true, immediate: true })
+
+/**
+ * 載入或重載時，從 API /play-record/info 取得每堂課影片的觀看紀錄並計算進度
+ */
+const fetchAllVideoProgress = async (videoItems: ApiVideoItem[]) => {
+  if (!videoItems || videoItems.length === 0) return
+
+  const results = await Promise.allSettled(
+    videoItems.map(v => progressCache.fetchSingleVideoProgress(subjectstring.value, v.VideoFile))
+  )
+
+  results.forEach((res, index) => {
+    const video = siblingCourses.value[index]
+    if (!video) return
+
+    if (res.status === 'fulfilled' && res.value) {
+      const record = res.value
+      const totalLen = (record.total_length && record.total_length > 0)
+        ? record.total_length
+        : Number(video.VideoLength || 0) * 60
+      const nowLen = record.now_length || 0
+
+      // total_length 若大於 0 則更新 VideoLength（分），若為 0 則維持原本取得方式
+      if (record.total_length && record.total_length > 0) {
+        video.VideoLength = Math.round(record.total_length / 60)
+      }
+
+      video.progress = calculateProgress(nowLen, totalLen)
+
+      // 同步更新本地暫存，以供後續即時計算與其他組件讀取
+      progressCache.updateVideoProgress(courseseq.value, video.VideoFile, totalLen, nowLen)
+    }
+  })
+}
+
+/**
+ * 組合當前分站網域
+ * 使用者登入後已被導引至子網域，因此使用 assignedSiteId 組合
+ */
+const currentSiteDomain = computed(() => {
+  const siteId = authStore.assignedSiteId || 1
+  const brand = authStore.website || 'superbox'
+  return `https://${brand}${siteId}.aivod.com.tw`
+})
+
+/**
+ * 取得影片列表 (video-list API)
+ */
+const fetchVideoList = async () => { // 須改在 pinia 管理
+  const studentpid = authStore.user?.studentpid
+  if (!studentpid) {
+    throw new Error('無法取得帳號資訊，請重新登入')
+  }
+
+  const response = await backendApi.post<ApiVideoListResponse>('/video-list', {
+    studentpid,
+    courseseq: courseseq.value,
+    subjectstring: subjectstring.value,
+  })
+
+  const data = response.data
+  if (data.error_code === 3) {
+    throw new Error('尚未開課')
+  } else if (data.error_code !== 0) {
+    throw new Error(data.message || '取得影片列表失敗')
+  }
+
+  return data.VideoS?.Video || []
+}
+
+/**
+ * 二階段取得影片播放網址 (HD + SD)
+ * 第一階段：gen-link → 取得 gen_path
+ * 第二階段：當前網域 + gen_path → 取得 play_url (HD) 與 play_url_sd (SD)
+ * 回傳 { hd, sd } 兩組完整播放路徑；若 API 未提供該畫質則為空字串
+ */
+const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: string }> => {
+  const siteId = String(authStore.assignedSiteId || 1)
+
+  // 第一階段：取得 gen_path
+  let genPath = ''
+  try {
+    const response = await backendApi.post<ApiGenLinkResponse>('/vod/gen-link', {
+      file: videoFile,
+      // file: '358022ABK0844671', //* 測試
+      site_id: siteId,
+    })
+
+    const data = response.data
+    // 優先處理 API 回傳的邏輯錯誤
+    if (data.error_code !== 0 || !data.gen_path) {
+      throw new Error(data.message || '產生播放連結失敗')
+    }
+    genPath = data.gen_path || ''
+  } catch (error: any) {
+    // 處理 HTTP 網路錯誤 (例如 404)
+    if (error.response?.status === 404) {
+      const errorCode = error.response?.data?.error_code
+      toast.add({
+        severity: 'warn',
+        summary: '提示',
+        detail: error.response?.data.message || '影片可能未上架，請稍後再試',
+        life: 3000,
+      })
+      // error_code 5 表示影片未上架，標記讓呼叫端可回滾狀態
+      if (errorCode === 5) {
+        error.genLinkNotFound = true
+      }
+    }
+    throw error
+  }
+
+  // 第二階段：取得實際播放位址（不帶 Authorization，僅靠 URL 金鑰驗證）
+  const playUrlRes = await axios.get<ApiPlayUrlResponse>(
+    `${currentSiteDomain.value}${genPath}`
+  )
+
+  if (playUrlRes.data.error_code !== 0 || !playUrlRes.data.play_url) {
+    throw new Error(playUrlRes.data.message || '取得播放位址失敗')
+  }
+
+  // 組合最終播放路徑 (HD 與 SD)
+  const hdUrl = playUrlRes.data.play_url
+    ? `${currentSiteDomain.value}${playUrlRes.data.play_url}`
+    : ''
+  const sdUrl = playUrlRes.data.play_url_sd
+    ? `${currentSiteDomain.value}${playUrlRes.data.play_url_sd}`
+    : ''
+
+  return { hd: hdUrl, sd: sdUrl }
+}
+
+/**
+ * 根據使用者選擇的畫質解析實際播放網址
+ * 預設使用 HD (play_url)；若選擇 SD 則使用 play_url_sd
+ * 若所選畫質無對應來源，則自動切換至另一畫質並以 Toast 提示
+ */
+const resolvePlayUrl = (hd: string, sd: string, preferQuality: 'HD' | 'SD'): string => {
+  if (preferQuality === 'HD') {
+    if (hd) return hd
+    // HD 不存在，自動降級 SD
+    if (sd) {
+      selectedQuality.value = 'SD'
+      toast.add({
+        severity: 'info',
+        summary: '畫質切換',
+        detail: '暫未提供 HD 畫質，已為您自動切換 SD',
+        life: 3000,
+      })
+      return sd
+    }
+  } else {
+    // 使用者選擇 SD
+    if (sd) return sd
+    // SD 不存在，自動升級 HD
+    if (hd) {
+      selectedQuality.value = 'HD'
+      toast.add({
+        severity: 'info',
+        summary: '畫質切換',
+        detail: '尚未提供 SD 畫質，已為您自動切換 HD',
+        life: 3000,
+      })
+      return hd
+    }
+  }
+
+  // 兩者都不存在
+  throw new Error('無可用的播放來源')
+}
+
+/**
+ * 儲存播放紀錄 API
+ */
+const savePlayRecord = async () => {
+  const activeVideo = siblingCourses.value.find((c: ApiVideoItem) => c.VideoFile === activeVideoFile.value)
+  if (!activeVideo) return
+  if (Number(Math.floor(currentTime.value)) <= 0) return
+
+  const totalLen = videoDurationSeconds.value > 0 ? Math.floor(videoDurationSeconds.value) : Number(activeVideo.VideoLength || 0) * 60
+  const nowLen = Number(Math.floor(currentTime.value))
+
+  // 同步更新本地端進度百分比，以便 CourseStructure.vue 即時顯示最新進度與打勾狀態
+  activeVideo.progress = calculateProgress(nowLen, totalLen)
+
+  try {
+    await backendApi.post('/play-record/save', {
+      subject_string: subjectstring.value,
+      course_seq: Number(courseseq.value),
+      video_name: activeVideo.VideoFile,
+      course_name: activeVideo.CourName,
+      total_length: totalLen,
+      now_length: nowLen // 目前播放秒數
+    })
+    lastSaveTimestamp.value = Date.now()
+
+    // 同步更新本地快取，以便其他組件即時反應
+    progressCache.updateVideoProgress(courseseq.value, activeVideo.VideoFile, totalLen, nowLen)
+
+    console.log(`播放進度已儲存: ${nowLen}秒, 進度: ${activeVideo.progress}%`)
+  } catch (err) {
+    console.error('儲存播放紀錄失敗:', err)
+  }
+}
+
+/**
+ * 初始化頁面：取得影片列表並載入第一支影片
+ */
+const initPage = async () => {
+  pageLoading.value = true
+  pageError.value = ''
+
+  try {
+    // 取得影片列表
+    const videoItems = await fetchVideoList()
+
+    // 查無影片：Toast 提示並導回儀表板
+    if (videoItems.length === 0) {
+      toast.add({
+        severity: 'warn',
+        summary: '提示',
+        detail: '此科目目前暫無影片',
+        life: 3000,
+      })
+      setTimeout(() => navigateTo('/myCourses'), 2000)
+      pageLoading.value = false
+      return
+    }
+
+    // 將 API 返回的 CourName 中的分號取代為空白
+    videoItems.forEach((v: ApiVideoItem) => {
+      if (v.CourName) {
+        v.CourName = v.CourName.replace(/;/g, ' ')
+      }
+    })
+
+    // 科目標題（僅取科目與老師）
+    const firstVideo = videoItems[0]
+    if (firstVideo && firstVideo.CourName) {
+      const parts = firstVideo.CourName.split(' ')
+      courseTitle.value = parts.slice(0, 2).join(' ')
+    } else {
+      courseTitle.value = '課程目錄'
+    }
+
+    // 將 API 資料轉換為 Course[] 格式，並配對快取進度
+    siblingCourses.value = videoItems.map((v: ApiVideoItem) => {
+      const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), v.VideoFile)
+      let progress = 0
+      if (cacheRecord) {
+        progress = calculateProgress(cacheRecord.now_length, cacheRecord.total_length || Number(v.VideoLength || 0) * 60)
+        if (cacheRecord.total_length > 0) {
+          v.VideoLength = Math.round(cacheRecord.total_length / 60) // 影片長度從快取中取得
+        }
+      }
+
+      return {
+        CourID: v.CourID, // 課堂 id
+        CourName: v.CourName,
+        VideoFile: v.VideoFile, // 影片編碼
+        VideoLength: v.VideoLength,
+        VideoPoints: v.VideoPoints,
+        progress: progress,
+      }
+    })
+
+    // 每次載入或重載網頁時，透過 API /play-record/info 取得每部影片最新觀看紀錄與進度
+    await fetchAllVideoProgress(videoItems)
+
+    // 從收藏快取中取得此科目+選課序下已收藏的影片
+    favoriteIds.value = favoriteCache.getFavoriteVideoNames(
+      subjectstring.value,
+      Number(courseseq.value)
+    )
+
+    // 取得目標影片編碼：優先讀取 URL v 參數，若無則讀取 Pinia 紀錄
+    const queryV = route.query.v as string
+    let targetVideo = ''
+
+    if (queryV && videoItems.some((v: ApiVideoItem) => v.VideoFile === queryV)) {
+      targetVideo = queryV
+      // 清除 URL 中的 v 參數
+      const newQuery = { ...route.query }
+      delete newQuery.v
+      router.replace({ query: newQuery })
+    } else {
+      const storedVideo = courseStore.activeVideoFile
+      if (storedVideo && videoItems.some((v: ApiVideoItem) => v.VideoFile === storedVideo)) {
+        targetVideo = storedVideo
+      } else {
+        targetVideo = videoItems[0]!.VideoFile
+      }
+    }
+
+    activeVideoFile.value = targetVideo
+    courseStore.setActiveVideoFile(targetVideo)
+
+    // 載入第一支影片的播放網址
+    videoLoading.value = true
+    try {
+      const urls = await fetchVideoPlayUrl(activeVideoFile.value)
+      videoPlayUrlHD.value = urls.hd
+      videoPlayUrlSD.value = urls.sd
+      videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
+      // 載入該影片的字幕
+      await loadSubtitles(`https://${authStore.website || 'superbox'}.aivod.com.tw/backend/api/caption/${activeVideoFile.value}.vtt`) //* 正式需開啟
+      // await loadSubtitles(`https://superbox.aivod.com.tw/backend/api/caption/358022ABK0844671.vtt`) //* 測試
+    } catch (err: any) {
+      console.error('載入影片播放網址失敗:', err)
+    } finally {
+      videoLoading.value = false
+    }
+
+  } catch (e: any) {
+    const errCode = e?.response?.data?.error_code
+    if (errCode === 3) {
+      pageError.value = '尚未開課'
+    } else {
+      pageError.value = e?.response?.data?.message || '無法載入影片列表'
+    }
+    console.error('頁面初始化失敗:', e)
+  } finally {
+    pageLoading.value = false
+  }
+}
+
+/**
+ * 切換影片（側邊欄點擊）
+ * 不改變網址，僅重新取得播放網址並更新播放器
+ */
+const handleVideoSwitch = async (videoFileId: string) => {
+  if (videoFileId === activeVideoFile.value) return
+
+  // 切換影片前儲存目前進度
+  await savePlayRecord()
+
+  // 保留前一支影片編碼，以便 API 失敗時可回滾
+  const previousVideoFile = activeVideoFile.value
+
+  activeVideoFile.value = videoFileId
+  courseStore.setActiveVideoFile(videoFileId)
+  videoDurationSeconds.value = 0
+  hasTriedFallback.value = false // 切換影片時重置 fallback 狀態
+  videoUnavailable.value = false
+  qualitySwitching.value = false
+
+  // videoFileId = '358022ABK0844671' //* 測試
+
+  videoLoading.value = true
+  isDrawerVisible.value = false
+
+  try {
+    const urls = await fetchVideoPlayUrl(videoFileId)
+    videoPlayUrlHD.value = urls.hd
+    videoPlayUrlSD.value = urls.sd
+    videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
+
+    // 載入該影片的字幕
+    await loadSubtitles(`https://${authStore.website || 'superbox'}.aivod.com.tw/backend/api/caption/${videoFileId}.vtt`)
+
+    const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), videoFileId)
+    seekWhenReady(cacheRecord?.now_length || 0)
+  } catch (err: any) {
+    console.error('切換影片失敗:', err)
+    // gen-link 回傳 404 + error_code 5：影片未上架，回滾至前一支影片
+    if (err.genLinkNotFound) {
+      activeVideoFile.value = previousVideoFile
+      courseStore.setActiveVideoFile(previousVideoFile)
+    }
+  } finally {
+    videoLoading.value = false
+  }
+}
+
+const toggleTheaterMode = () => {
+  isTheaterMode.value = !isTheaterMode.value
+}
+
+const toggleFavorite = async (videoFile: string) => {
+  const isFavorited = favoriteIds.value.includes(videoFile)
+
+  // Optimistic update：立即切換 UI 狀態
+  if (isFavorited) {
+    favoriteIds.value = favoriteIds.value.filter((fId: string) => fId !== videoFile)
+  } else {
+    favoriteIds.value.push(videoFile)
+  }
+
+  const endpoint = isFavorited ? '/favorite-list/remove' : '/favorite-list/save'
+
+  isFavoriteLoading.value = true
+  try {
+    const response = await backendApi.post(endpoint, {
+      subject_string: subjectstring.value,
+      course_seq: Number(courseseq.value),
+      video_name: videoFile
+    })
+
+    const data = response.data
+    if (data.error_code !== 0) {
+      throw new Error(data.message || '操作失敗')
+    }
+
+    // API 成功後，強制重新同步收藏快取（使用靜默模式，避免觸發全域 Loading 遮罩）
+    await favoriteCache.forceRefresh(true)
+
+    toast.add({
+      severity: 'success',
+      summary: '提示',
+      detail: isFavorited ? '已取消收藏' : '已加入收藏',
+      life: 2000
+    })
+  } catch (err: any) {
+    // API 失敗，還原 UI 狀態
+    if (isFavorited) {
+      favoriteIds.value.push(videoFile)
+    } else {
+      favoriteIds.value = favoriteIds.value.filter((fId: string) => fId !== videoFile)
+    }
+
+    toast.add({
+      severity: 'error',
+      summary: '錯誤',
+      detail: err?.response?.data?.message || '收藏操作失敗，請稍後再試',
+      life: 3000
+    })
+    console.error('收藏操作失敗:', err)
+  } finally {
+    isFavoriteLoading.value = false
+  }
+}
+
+const openDrawer = () => {
+  isDrawerVisible.value = true
+}
+
+/**
+ * 處理畫質切換事件 (來自 BaseVideoPlayer 設定選單)
+ * 切換時保留當前播放進度，並在無該畫質來源時自動 fallback
+ */
+const handleQualityChange = (quality: 'HD' | 'SD') => {
+  if (quality === selectedQuality.value) return
+
+  selectedQuality.value = quality
+  hasTriedFallback.value = false // 手動切換時重置 fallback 狀態
+  videoUnavailable.value = false
+
+  try {
+    const newUrl = resolvePlayUrl(videoPlayUrlHD.value, videoPlayUrlSD.value, quality)
+    if (newUrl !== videoPlayUrl.value) {
+      qualitySwitching.value = true // 顯示切換中遮罩
+      videoPlayUrl.value = newUrl
+    }
+  } catch (err: any) {
+    console.error('畫質切換失敗:', err)
+    qualitySwitching.value = false
+    videoUnavailable.value = true // 無可用播放來源時顯示未上架遮罩
+    toast.add({
+      severity: 'error',
+      summary: '錯誤',
+      detail: '無可用的播放來源',
+      life: 3000,
+    })
+  }
+}
+
+/**
+ * 處理播放失敗事件 (來自 BaseVideoPlayer)
+ * 當當前畫質的影片無法播放時，自動嘗試切換到另一畫質
+ * 使用 hasTriedFallback 防止無窮迴圈
+ */
+const handlePlayError = () => {
+  // 已經嘗試過 fallback，不再重複切換（避免無窮迴圈）
+  if (hasTriedFallback.value) {
+    qualitySwitching.value = false
+    videoUnavailable.value = true // 所有畫質均失敗，遮罩繼續顯示但停止 loading，文字為「影片未上架」
+    toast.add({
+      severity: 'warn',
+      summary: '播放失敗',
+      detail: '所有畫質來源皆無法播放，請重新整理再試。',
+      life: 5000,
+    })
+    return
+  }
+
+  const alternateQuality: 'HD' | 'SD' = selectedQuality.value === 'HD' ? 'SD' : 'HD'
+  const alternateUrl = alternateQuality === 'HD' ? videoPlayUrlHD.value : videoPlayUrlSD.value
+
+  if (!alternateUrl) {
+    qualitySwitching.value = false
+    videoUnavailable.value = true // 無替代畫質，遮罩繼續顯示但停止 loading，文字為「影片未上架」
+    toast.add({
+      severity: 'error',
+      summary: '播放失敗',
+      detail: '當前影片無其他可用畫質，請稍後再試',
+      life: 5000,
+    })
+    return
+  }
+
+  hasTriedFallback.value = true
+  selectedQuality.value = alternateQuality
+  videoUnavailable.value = false
+  qualitySwitching.value = true // 顯示切換中遮罩
+  videoPlayUrl.value = alternateUrl
+
+  toast.add({
+    severity: 'warn',
+    summary: '畫質自動切換',
+    detail: `尚未提供 ${alternateQuality === 'HD' ? 'SD' : 'HD'} 畫質，已為您自動切換 ${alternateQuality}`,
+    life: 3000,
+  })
+  console.warn(`播放失敗，自動從 ${alternateQuality === 'HD' ? 'SD' : 'HD'} 切換至 ${alternateQuality}`)
+}
+
+const toggleFakeFullscreen = () => {
+  isFakeFullscreen.value = !isFakeFullscreen.value
+}
+
+const handleTimeUpdate = (time: number) => {
+  currentTime.value = time
+
+  // 每 5 分鐘自動儲存一次
+  if (Date.now() - lastSaveTimestamp.value >= SAVE_INTERVAL) {
+    savePlayRecord()
+  }
+}
+
+const handleJumpTime = (time: number) => {
+  if (videoPlayerRef.value?.pause) {
+    videoPlayerRef.value.pause()
+  }
+  if (videoPlayerRef.value?.seek) {
+    videoPlayerRef.value.seek(time)
+  }
+  // 立即更新目前時間，避免字幕顯示延遲或短暫顯示舊字幕
+  currentTime.value = time
+}
+
+const handleEnded = () => {
+  //影片播放結束
+  savePlayRecord()
+}
+
+const handleLoadedMetadata = (durationInSeconds: number) => {
+  videoDurationSeconds.value = durationInSeconds
+  qualitySwitching.value = false // 新影片已載入，關閉畫質切換遮罩
+  videoUnavailable.value = false // 載入成功，解除未上架狀態
+  const activeVideo = siblingCourses.value.find((c: ApiVideoItem) => c.VideoFile === activeVideoFile.value)
+  if (activeVideo && durationInSeconds > 0) {
+    activeVideo.VideoLength = Math.round(durationInSeconds / 60)
+  }
+}
+
+// 監聽 Session 過期狀態，若過期則導向 myCourses
+watch(() => authStore.isSessionExpired, (isExpired: any) => {
+  if (isExpired) {
+    navigateTo('/myCourses')
+  }
+}, { immediate: true })
+
+let pendingSeekUnwatch: (() => void) | null = null
+const seekWhenReady = (time: number) => {
+  // 如果影片已載入或載入中有總時長則跳轉
+
+
+  // 如果有還在等待的舊監聽器，先取消它（避免多個影片同時觸發跳轉）
+  if (pendingSeekUnwatch) {
+    pendingSeekUnwatch()
+    pendingSeekUnwatch = null
+  }
+  if (videoDurationSeconds.value > 0) {
+    nextTick(() => handleJumpTime(time))
+    return
+  }
+  pendingSeekUnwatch = watch(videoDurationSeconds, (duration: any) => {
+    if (duration > 0) {
+      nextTick(() => handleJumpTime(time))
+      if (pendingSeekUnwatch) {
+        pendingSeekUnwatch()
+        pendingSeekUnwatch = null
+      }
+    }
+  })
+}
+
+// 頁面初始化
+onMounted(async () => {
+  await initPage()
+
+  // 讀取 URL 參數 ?t=秒數，自動跳轉播放進度
+  // 若沒有帶 t 參數，嘗試從快取中取回最後觀看進度
+  let jumpTime = Number(route.query.t)
+  if (!jumpTime || jumpTime <= 0) {
+    const targetVideo = courseStore.activeVideoFile || siblingCourses.value[0]?.VideoFile
+    if (targetVideo) {
+      const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), targetVideo)
+      if (cacheRecord && cacheRecord.now_length > 0) {
+        jumpTime = cacheRecord.now_length
+      }
+    }
+  }
+
+  if (jumpTime > 0) {
+    seekWhenReady(jumpTime)
+  }
+})
+
+onUnmounted(() => {
+  isTheaterMode.value = false
+  isFakeFullscreen.value = false
+
+  // 離開頁面時儲存進度
+  savePlayRecord()
+})
+</script>
+
+<style scoped lang="scss">
+.player-page {
+  width: 100%;
+  max-width: 1300px;
+  margin: 0 auto;
+  padding: 1rem;
+  transition: all 0.3s ease;
+
+  &.is-theater {
+    max-width: 100%;
+    padding: 0;
+  }
+}
+
+.player-layout {
+  display: grid;
+  grid-template-columns: 1fr 350px;
+  gap: 2rem;
+
+  // 行動版：單欄佈局
+  @media (max-width: 1023px) {
+    grid-template-columns: 1fr;
+  }
+
+  // 劇院模式：滿版單欄
+  &.theater-mode {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+.main-content {
+  min-width: 0;
+}
+
+.video-player-wrapper {
+  position: relative;
+}
+
+.video-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: rgba(0, 0, 0, 0.7);
+  border-radius: 8px;
+
+  .loading-text {
+    color: #f1f5f9;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+}
+
+.quality-switching-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: #000;
+  border-radius: 8px;
+}
+
+.quality-switching-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: quality-spin 0.8s linear infinite;
+}
+
+.quality-switching-text {
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+
+@keyframes quality-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.quality-fade-enter-active,
+.quality-fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.quality-fade-enter-from,
+.quality-fade-leave-to {
+  opacity: 0;
+}
+
+.content-tabs {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  overflow: hidden;
+}
+
+.mt-4 {
+  margin-top: 1rem;
+}
+
+.loading-state,
+.error-state {
+  display: flex;
+  justify-content: center;
+  padding: 4rem;
+}
+
+.sidebar {
+  display: none;
+
+  @media (min-width: 1024px) {
+    display: block;
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+    height: calc(100vh - 2rem);
+  }
+
+  &.sidebar-locked {
+    pointer-events: none;
+    opacity: 0.6;
+    transition: opacity 0.2s ease;
+  }
+}
+
+.now-playing-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid #27272a;
+  background: #18181b;
+  padding: 0.75rem 1.5rem;
+  font-size: 1rem;
+  color: white;
+
+  .pulse-container {
+    display: flex;
+    position: relative;
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+
+  .pulse-dot {
+    position: relative;
+    display: inline-flex;
+    border-radius: 9999px;
+    height: 0.5rem;
+    width: 0.5rem;
+    background-color: #f97316;
+  }
+
+  .pulse-ring {
+    position: absolute;
+    display: inline-flex;
+    height: 100%;
+    width: 100%;
+    border-radius: 9999px;
+    background-color: #fb923c;
+    opacity: 0.75;
+    animation: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  @keyframes ping {
+
+    75%,
+    100% {
+      transform: scale(2);
+      opacity: 0;
+    }
+  }
+
+  .label {
+    color: #a1a1aa;
+  }
+
+  .title {
+    font-weight: 500;
+    color: #fb923c;
+  }
+}
+
+// Drawer 樣式覆寫
+:deep(.course-drawer) {
+  .p-drawer-content {
+    padding: 0;
+  }
+}
+
+// AI 問答區塊
+.ai-ask-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  padding: 0.75rem 1.25rem;
+  transition: filter 0.2s ease;
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+
+  .ai-ask-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .ai-ask-icon {
+    font-size: 1.75rem;
+    color: white;
+  }
+
+  .ai-ask-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .ai-ask-title {
+    font-size: 1rem;
+    font-weight: 600;
+    color: white;
+  }
+
+  .ai-ask-desc {
+    font-size: 0.75rem;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .ai-ask-btn {
+    border: none !important;
+    color: white !important;
+    font-weight: 600;
+    padding: 0.5rem 1.5rem;
+  }
+}
+
+// 模擬全螢幕模式（Apple 裝置）
+.fake-fullscreen-mode {
+
+  // 隱藏最上方導航列
+  :deep(.layout-header) {
+    display: none !important;
+  }
+
+  // 隱藏正在播放提示列
+  .now-playing-bar {
+    display: none !important;
+  }
+
+  // 隱藏側邊欄
+  .sidebar {
+    display: none !important;
+  }
+
+  // 隱藏 AI 問答區塊
+  .ai-ask-banner {
+    display: none !important;
+  }
+
+  // 隱藏下方 Tabs
+  .content-tabs {
+    display: none !important;
+  }
+
+  // 隱藏播放器上的課程列表按鈕
+  :deep(.vjs-drawer-button) {
+    display: none !important;
+  }
+
+  // 播放器填滿視窗
+  .player-layout {
+    grid-template-columns: 1fr !important;
+    gap: 0 !important;
+  }
+
+  .video-player-wrapper {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100dvh;
+    /* 使用 dvh 解決 iOS 動態視窗高度問題 */
+    z-index: 9999;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .video-player-wrapper :deep(.video-wrapper) {
+    width: 100%;
+    max-height: 100dvh;
+  }
+
+  .video-player-wrapper :deep(.video-js) {
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100dvh !important;
+    /* 覆寫 vjs-fluid 的 padding-top 行為 */
+    padding-top: 0 !important;
+    aspect-ratio: 16 / 9;
+  }
+
+  // 取消頁面限制
+  &.player-page {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+}
+</style>

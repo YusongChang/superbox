@@ -1,0 +1,1756 @@
+<template>
+  <div class="video-wrapper">
+    <div data-vjs-player class="relative-container">
+      <video ref="videoPlayer" class="video-js vjs-big-play-centered vjs-fluid" playsinline webkit-playsinline />
+
+      <!-- Custom Overlays - Teleported into Video.js player for Fullscreen compatibility -->
+      <Teleport v-if="isPlayerReady" to=".video-js">
+        <!-- Subtitle Overlay -->
+        <div v-if="activeSubtitle && subtitlesVisible" class="custom-subtitle-overlay"
+          :style="{ fontSize: `${subtitleFontSize}px` }">
+          <span class="subtitle-text" :style="subtitleComputedStyle" v-html="activeSubtitle" />
+        </div>
+
+        <!-- Settings Menu Overlay -->
+        <Transition name="settings-fade">
+          <div v-if="isSettingsOpen" class="settings-menu-container" @click.stop>
+            <!-- Main Menu -->
+            <div v-if="currentMenu === 'main'" class="settings-menu">
+              <!-- Quality Item -->
+              <div class="settings-item" @click="currentMenu = 'quality'">
+                <div class="settings-item-left">
+                  <svg class="settings-item-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                    <polyline points="2 17 12 22 22 17" />
+                    <polyline points="2 12 12 17 22 12" />
+                  </svg>
+                  <span>畫質</span>
+                </div>
+                <div class="settings-item-right">
+                  <span class="settings-value-badge">{{ selectedQuality }}</span>
+                  <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </div>
+              </div>
+
+              <!-- Playback Speed Item -->
+              <div class="settings-item" @click="currentMenu = 'playbackRate'">
+                <div class="settings-item-left">
+                  <svg class="settings-item-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                  <span>播放速度</span>
+                </div>
+                <div class="settings-item-right">
+                  <span class="settings-value-badge">{{ currentPlaybackRate === 1 ? '正常' : `${currentPlaybackRate}x`
+                    }}</span>
+                  <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </div>
+              </div>
+
+              <!-- Subtitle Item -->
+              <div class="settings-item" @click="toggleSubtitles">
+                <div class="settings-item-left">
+                  <svg class="settings-item-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <rect width="18" height="14" x="3" y="5" rx="2" ry="2" />
+                    <path d="M7 15h4M15 15h2M7 11h2M13 11h4" />
+                  </svg>
+                  <span>字幕</span>
+                </div>
+                <div class="settings-item-right">
+                  <span :class="['settings-toggle-badge', { active: subtitlesVisible }]">
+                    {{ subtitlesVisible ? '開啟' : '關閉' }}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Subtitle Settings Item -->
+              <div class="settings-item" @click="currentMenu = 'subtitleSettings'">
+                <div class="settings-item-left">
+                  <svg class="settings-item-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <path d="M4 7V4h16v3" />
+                    <path d="M9 20h6" />
+                    <path d="M12 4v16" />
+                  </svg>
+                  <span>字體設定</span>
+                </div>
+                <div class="settings-item-right">
+                  <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quality Submenu -->
+            <div v-else-if="currentMenu === 'quality'" class="settings-menu submenu">
+              <div class="settings-header" @click="currentMenu = 'main'">
+                <svg class="back-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+                <span>畫質</span>
+              </div>
+              <div class="settings-divider" />
+              <div class="settings-item" :class="{ active: selectedQuality === 'HD' }" @click="selectQuality('HD')">
+                <span>HD</span>
+                <svg v-if="selectedQuality === 'HD'" class="check-icon" xmlns="http://www.w3.org/2000/svg" width="16"
+                  height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </div>
+              <div class="settings-item" :class="{ active: selectedQuality === 'SD' }" @click="selectQuality('SD')">
+                <span>SD</span>
+                <svg v-if="selectedQuality === 'SD'" class="check-icon" xmlns="http://www.w3.org/2000/svg" width="16"
+                  height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Playback Rate Submenu -->
+            <div v-else-if="currentMenu === 'playbackRate'" class="settings-menu submenu">
+              <div class="settings-header" @click="currentMenu = 'main'">
+                <svg class="back-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+                <span>播放速度</span>
+              </div>
+              <div class="settings-divider" />
+              <div v-for="rate in playbackRates" :key="rate" class="settings-item"
+                :class="{ active: currentPlaybackRate === rate }" @click="selectPlaybackRate(rate)">
+                <span>{{ rate === 1 ? '1.0x (正常)' : `${rate}x` }}</span>
+                <svg v-if="currentPlaybackRate === rate" class="check-icon" xmlns="http://www.w3.org/2000/svg"
+                  width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Subtitle Settings Submenu -->
+            <div v-else-if="currentMenu === 'subtitleSettings'" class="settings-menu submenu">
+              <div class="settings-header" @click="currentMenu = 'main'">
+                <svg class="back-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+                <span>字體設定</span>
+              </div>
+              <div class="settings-divider" />
+              <!-- Font Size -->
+              <div class="settings-item" @click="currentMenu = 'subtitleFontSize'">
+                <div class="settings-item-left">
+                  <span>字體大小</span>
+                </div>
+                <div class="settings-item-right">
+                  <span class="settings-value-badge">{{ currentFontSizeLabel }}</span>
+                  <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </div>
+              </div>
+              <!-- Font Color -->
+              <div class="settings-item" @click="currentMenu = 'subtitleFontColor'">
+                <div class="settings-item-left">
+                  <span>字體顏色</span>
+                </div>
+                <div class="settings-item-right">
+                  <span class="settings-value-badge">{{ currentFontColorLabel }}</span>
+                  <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtitle Font Size Submenu -->
+            <div v-else-if="currentMenu === 'subtitleFontSize'" class="settings-menu submenu">
+              <div class="settings-header" @click="currentMenu = 'subtitleSettings'">
+                <svg class="back-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+                <span>字體大小</span>
+              </div>
+              <div class="settings-divider" />
+              <div v-for="option in fontSizeOptions" :key="option.value" class="settings-item"
+                :class="{ active: subtitleCustomFontSize === option.value }"
+                @click="selectSubtitleFontSize(option.value)">
+                <span>{{ option.label }}</span>
+                <svg v-if="subtitleCustomFontSize === option.value" class="check-icon"
+                  xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Subtitle Font Color Submenu -->
+            <div v-else-if="currentMenu === 'subtitleFontColor'" class="settings-menu submenu">
+              <div class="settings-header" @click="currentMenu = 'subtitleSettings'">
+                <svg class="back-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+                <span>字體顏色</span>
+              </div>
+              <div class="settings-divider" />
+              <div v-for="option in fontColorOptions" :key="option.value" class="settings-item"
+                :class="{ active: subtitleFontColor === option.value }" @click="selectSubtitleFontColor(option.value)">
+                <div class="settings-item-left">
+                  <span class="color-swatch" :style="{ backgroundColor: option.value }" />
+                  <span>{{ option.label }}</span>
+                </div>
+                <svg v-if="subtitleFontColor === option.value" class="check-icon" xmlns="http://www.w3.org/2000/svg"
+                  width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </div>
+            </div>
+          </div>
+        </Transition>
+
+        <!-- Volume OSD Overlay -->
+        <Transition name="volume-osd-fade">
+          <div v-if="showVolumeOSD" class="volume-osd-overlay" :style="{ color: subtitleFontColor }">
+            <div class="volume-osd-inner">
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <template v-if="currentVolume === 0">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </template>
+                <template v-else-if="currentVolume <= 50">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                </template>
+                <template v-else>
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </template>
+              </svg>
+              <span class="volume-osd-value">{{ currentVolume }}%</span>
+            </div>
+            <div class="volume-osd-bar-track">
+              <div class="volume-osd-bar-fill" :style="{ width: `${currentVolume}%` }" />
+            </div>
+          </div>
+        </Transition>
+
+        <!-- Watermark Overlay -->
+        <div v-if="watermarkText && watermarkVisible" class="watermark-overlay"
+          :style="{ top: watermarkPosition.top, left: watermarkPosition.left, color: watermarkColor }">
+          {{ watermarkText }}
+        </div>
+
+        <!-- Network Error Reconnect Overlay -->
+        <div v-if="isNetworkReconnecting" class="network-error-overlay">
+          <div class="network-error-content">
+            <div class="network-error-spinner" />
+            <p class="network-error-text">網路不穩定，正嘗試取得影片資源，若還是無法播放請檢查網路。</p>
+          </div>
+        </div>
+      </Teleport>
+      <Teleport v-if="showOrientationPrompt" to="body">
+        <!-- 行動裝置直向提示覆蓋層 -->
+        <div class="orientation-prompt-overlay">
+          <i class="pi pi-mobile rotate-icon" />
+          <span class="prompt-text">請旋轉裝置以獲得最佳體驗</span>
+        </div>
+      </Teleport>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import videojs from 'video.js'
+import 'video.js/dist/video-js.css'
+import { useAuthStore } from '~/stores/auth'
+import type Player from 'video.js/dist/types/player'
+import { useToast } from 'primevue/usetoast'
+
+const toast = useToast()
+
+const props = defineProps<{
+  src: string
+  poster?: string
+  isTheaterMode?: boolean
+  isFakeFullscreen?: boolean
+  activeSubtitle?: string // Receive active subtitle text
+  watermarkText?: string
+  initialQuality?: 'HD' | 'SD' // 父層同步的畫質狀態（自動 fallback 後更新）
+}>()
+
+const emit = defineEmits([
+  'timeupdate',
+  'ended',
+  'loadedmetadata',
+  'toggle-theater',
+  'open-drawer',
+  'toggle-fake-fullscreen',
+  'exit-fake-fullscreen',
+  'quality-change',
+  'play-error'
+])
+
+const videoPlayer = ref<HTMLVideoElement | null>(null)
+let player: Player | null = null
+const isPlayerReady = ref(false)
+const subtitleFontSize = ref(22) // 字幕 font size
+const subtitlesVisible = ref(true) // 字幕預設顯示
+const isNativeFullscreen = ref(false) // Video.js 原生全螢幕狀態
+
+// 設定選單與子選單狀態
+const isSettingsOpen = ref(false)
+const currentMenu = ref<'main' | 'quality' | 'playbackRate' | 'subtitleSettings' | 'subtitleFontSize' | 'subtitleFontColor'>('main')
+const selectedQuality = ref<'HD' | 'SD'>(props.initialQuality || 'HD')
+const playbackRates = [0.75, 1, 1.25, 1.5, 1.75, 2]
+const currentPlaybackRate = ref<number>(1)
+let settingsActivityInterval: ReturnType<typeof setInterval> | null = null
+
+// 字幕設定：字體大小與顏色
+const fontSizeOptions = [
+  { label: '小', value: 22 },
+  { label: '中', value: 27.5 },
+  { label: '特大', value: 38.5 }
+]
+const fontColorOptions = [
+  { label: '白', value: '#ffffff' },
+  { label: '黃', value: '#FFD600' },
+  { label: '藍', value: '#1565C0' }
+]
+const subtitleCustomFontSize = ref(22) // 預設：小 22px
+const subtitleFontColor = ref('#ffffff') // 預設：白色
+
+// 根據字幕字體顏色計算對應的背景色與文字陰影
+const subtitleComputedStyle = computed(() => {
+  const color = subtitleFontColor.value
+  switch (color) {
+    case '#FFD600': // 黃色字：深黑背景
+      return {
+        color,
+        backgroundColor: 'rgba(0, 0, 0, 0.85)',
+        textShadow: '1px 1px 3px rgba(0, 0, 0, 0.9)'
+      }
+    case '#1565C0': // 藍色字：白色半透明背景
+      return {
+        color,
+        backgroundColor: 'rgba(255, 255, 255, 0.88)',
+        textShadow: '1px 1px 2px rgba(0, 0, 0, 0.1)'
+      }
+    default: // 白色字：深色半透明背景
+      return {
+        color,
+        backgroundColor: 'rgba(0, 0, 0, 0.7)',
+        textShadow: '2px 2px 4px rgba(0, 0, 0, 0.8)'
+      }
+  }
+})
+
+const currentFontSizeLabel = computed(() => {
+  return fontSizeOptions.find(o => o.value === subtitleCustomFontSize.value)?.label ?? '小'
+})
+const currentFontColorLabel = computed(() => {
+  return fontColorOptions.find(o => o.value === subtitleFontColor.value)?.label ?? '白'
+})
+
+const selectSubtitleFontSize = (size: number) => {
+  subtitleCustomFontSize.value = size
+}
+
+const selectSubtitleFontColor = (color: string) => {
+  subtitleFontColor.value = color
+}
+
+const toggleSubtitles = () => {
+  subtitlesVisible.value = !subtitlesVisible.value
+}
+
+// 監聽父層 initialQuality 變更（自動 fallback 後同步 UI）
+watch(() => props.initialQuality, (newQ: 'HD' | 'SD' | undefined) => {
+  if (newQ && newQ !== selectedQuality.value) {
+    selectedQuality.value = newQ
+  }
+})
+
+const selectQuality = (quality: 'HD' | 'SD') => {
+  selectedQuality.value = quality
+  emit('quality-change', quality)
+  isSettingsOpen.value = false
+}
+
+const selectPlaybackRate = (rate: number) => {
+  currentPlaybackRate.value = rate
+  if (player) {
+    player.playbackRate(rate)
+  }
+  isSettingsOpen.value = false
+}
+
+// 點擊選單外部時關閉選單
+const handleGlobalClick = (e: MouseEvent) => {
+  if (!isSettingsOpen.value) return
+  const target = e.target as HTMLElement
+  if (target.closest('.settings-menu-container') || target.closest('.vjs-settings-button')) {
+    return
+  }
+  isSettingsOpen.value = false
+}
+
+// 監聽 isSettingsOpen 控制使用者活躍度回報與按鈕樣式同步
+watch(isSettingsOpen, (open: boolean) => {
+  const settingsBtn = document.querySelector('.vjs-settings-button')
+  if (settingsBtn) {
+    if (open) {
+      settingsBtn.classList.add('vjs-settings-active')
+    } else {
+      settingsBtn.classList.remove('vjs-settings-active')
+    }
+  }
+
+  if (open && player) {
+    player.reportUserActivity({} as any)
+    settingsActivityInterval = setInterval(() => {
+      player?.reportUserActivity({} as any)
+    }, 2000)
+  } else {
+    if (settingsActivityInterval) {
+      clearInterval(settingsActivityInterval)
+      settingsActivityInterval = null
+    }
+  }
+})
+
+// 合併判斷：原生全螢幕或模擬全螢幕
+const isAnyFullscreen = computed(() => isNativeFullscreen.value || !!props.isFakeFullscreen)
+const authStore = useAuthStore()
+
+// 音量 OSD 相關
+const showVolumeOSD = ref(false)
+const currentVolume = ref(100)
+let volumeOSDTimer: ReturnType<typeof setTimeout> | null = null
+
+const showVolumeIndicator = () => {
+  showVolumeOSD.value = true
+  if (volumeOSDTimer) clearTimeout(volumeOSDTimer)
+  volumeOSDTimer = setTimeout(() => {
+    showVolumeOSD.value = false
+  }, 1500)
+}
+
+// 網路錯誤自動重連相關
+const isNetworkReconnecting = ref(false)
+const networkRetryCount = ref(0)
+const MAX_NETWORK_RETRIES = 5
+let networkRetryTimeout: ReturnType<typeof setTimeout> | null = null
+
+// 防呆機制相關
+const watermarkVisible = ref(true)
+const isFirstShow = ref(true)
+let watermarkObserver: MutationObserver | null = null
+let watermarkInterval: ReturnType<typeof setInterval> | null = null
+let watermarkCycleTimeout: ReturnType<typeof setTimeout> | null = null
+let watermarkHighlightTimeout: ReturnType<typeof setTimeout> | null = null
+
+// 浮水印顏色相關
+const WATERMARK_COLOR_DEFAULT = 'rgba(255, 255, 255, 0.38)'
+const WATERMARK_COLOR_HIGHLIGHT = 'rgba(255, 163, 3, 0.61)'
+const watermarkColor = ref(WATERMARK_COLOR_DEFAULT)
+
+// 浮水印動態位置
+const watermarkPosition = ref({ top: '3%', left: '3%' })
+
+// 偵測是否為行動裝置尺寸與方向
+const isMobile = ref(false)
+const isPortrait = ref(false)
+let portraitMediaQuery: MediaQueryList | null = null
+let mobileMediaQuery: MediaQueryList | null = null
+
+// const showOrientationPrompt = computed(() => isMobile.value && isPortrait.value)
+const showOrientationPrompt = computed(() => false) // 暫時關閉直向轉橫向提示遮罩
+const wasPlayingBeforeOrientation = ref(false)
+
+watch(showOrientationPrompt, (show: boolean) => {
+  if (import.meta.client) {
+    if (show) {
+      document.body.style.overflow = 'hidden'
+      if (player && !player.paused()) {
+        wasPlayingBeforeOrientation.value = true
+        player.pause()
+      } else {
+        wasPlayingBeforeOrientation.value = false
+      }
+    } else {
+      document.body.style.overflow = ''
+      if (wasPlayingBeforeOrientation.value && player) {
+        player.play()
+        wasPlayingBeforeOrientation.value = false
+      }
+    }
+  }
+})
+
+const checkMobileAndOrientation = () => {
+  isMobile.value = window.innerWidth < 1024
+  // 判斷是否為直向 (高度大於寬度視為直向)
+  isPortrait.value = window.innerHeight > window.innerWidth
+}
+
+// matchMedia 變化處理：使用 requestAnimationFrame 確保視窗尺寸與佈局已完全更新
+const handleMediaChange = () => {
+  requestAnimationFrame(() => {
+    checkMobileAndOrientation()
+  })
+}
+
+// 偵測是否為 Apple 裝置（macOS / iOS）
+const isAppleDevice = computed(() => {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent
+  return /Macintosh|MacIntel|iPhone|iPad|iPod/.test(ua)
+})
+
+// === 鍵盤快捷鍵控制 ===
+const handleKeydown = (e: KeyboardEvent) => {
+  // 避免在輸入框內觸發快捷鍵
+  const tag = (e.target as HTMLElement)?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return
+  if (!player) return
+
+  switch (e.key) {
+    case 'ArrowLeft':
+      e.preventDefault()
+      player.currentTime(Math.max((player.currentTime() ?? 0) - 10, 0))
+      break
+    case 'ArrowRight':
+      e.preventDefault()
+      player.currentTime(Math.min((player.currentTime() ?? 0) + 10, player.duration() ?? Infinity))
+      break
+    case 'ArrowUp': {
+      e.preventDefault()
+      const volUp = Math.min((player.volume() ?? 1) + 0.05, 1)
+      player.volume(volUp)
+      player.muted(false)
+      currentVolume.value = Math.round(volUp * 100)
+      showVolumeIndicator()
+      break
+    }
+    case 'ArrowDown': {
+      e.preventDefault()
+      const volDown = Math.max((player.volume() ?? 1) - 0.05, 0)
+      player.volume(volDown)
+      currentVolume.value = Math.round(volDown * 100)
+      showVolumeIndicator()
+      break
+    }
+    case ' ':
+      e.preventDefault()
+      if (player.paused()) {
+        player.play()
+      } else {
+        player.pause()
+      }
+      break
+  }
+}
+
+onMounted(() => {
+  checkMobileAndOrientation()
+  // 使用 matchMedia 監控方向與裝置尺寸變化，比 resize/orientationchange 更精準
+  portraitMediaQuery = window.matchMedia('(orientation: portrait)')
+  mobileMediaQuery = window.matchMedia('(max-width: 1023px)')
+  portraitMediaQuery.addEventListener('change', handleMediaChange)
+  mobileMediaQuery.addEventListener('change', handleMediaChange)
+  // 保留 resize 作為 fallback
+  window.addEventListener('resize', checkMobileAndOrientation)
+
+  // 註冊鍵盤快捷鍵
+  window.addEventListener('keydown', handleKeydown)
+  // 註冊點擊外部關閉設定選單
+  window.addEventListener('click', handleGlobalClick)
+
+  if (videoPlayer.value) {
+    player = videojs(videoPlayer.value, {
+      controls: true,
+      playbackRates: [0.75, 1, 1.25, 1.5, 1.75, 2],
+      controlBar: {
+        playbackRateMenuButton: false,
+        skipButtons: {
+          forward: 10,
+          backward: 10
+        },
+        pictureInPictureToggle: false
+      },
+      fluid: true,
+      sources: [{
+        src: props.src,
+        type: props.src.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4'
+      }],
+      poster: props.poster,
+      html5: {
+        vhs: {
+          overrideNative: false // 在支援的瀏覽器上優先使用原生硬體解碼
+        }
+      }
+    }, () => {
+      // Player ready - 新增自訂按鈕
+      isPlayerReady.value = true
+      addCustomButtons()
+
+      // 啟動浮水印防竄改保護
+      if (props.watermarkText) {
+        // 使用 nextTick 確保 Teleport 已經將浮水印掛載到 DOM 上
+        nextTick(() => {
+          initWatermarkProtection()
+        })
+      }
+    })
+
+    // 監聽 Video.js 全螢幕狀態變更
+    player.on('fullscreenchange', () => {
+      isNativeFullscreen.value = player?.isFullscreen() ?? false
+    })
+
+    player.on('timeupdate', () => {
+      emit('timeupdate', player?.currentTime())
+    })
+
+    player.on('ended', () => {
+      emit('ended')
+    })
+
+    player.on('loadedmetadata', () => {
+      // 🔍 Debug: 印出影片原始解析度與播放器顯示尺寸，用於排查畫質模糊問題
+      const videoEl = player?.tech?.({ IWillNotUseThisInPlugins: true })?.el() as HTMLVideoElement | undefined
+      if (videoEl) {
+        console.log(
+          `[VideoPlayer] 影片原始解析度: ${videoEl.videoWidth} x ${videoEl.videoHeight}`,
+          `| 播放器顯示尺寸: ${videoEl.clientWidth} x ${videoEl.clientHeight}`,
+          `| 縮放比: ${(videoEl.clientWidth / videoEl.videoWidth).toFixed(2)}x`
+        )
+      }
+      emit('loadedmetadata', player?.duration() || 0)
+    })
+
+    // 強化 play/pause 狀態同步，避免圖示卡住無法切換
+    player.on(['play', 'playing'], () => {
+      if (player) {
+        player.removeClass('vjs-paused')
+        player.addClass('vjs-playing')
+      }
+    })
+
+    player.on(['pause', 'ended'], () => {
+      if (player) {
+        player.removeClass('vjs-playing')
+        player.addClass('vjs-paused')
+      }
+    })
+
+    // 監聽影片錯誤並啟動自動重連或通知父層
+    player.on('error', () => {
+      const error = player?.error()
+      if (!error) return
+      // MediaError.MEDIA_ERR_NETWORK === 2
+      if (error.code === 2) {
+        handleNetworkError()
+      } else {
+        // 非網路錯誤（解碼失敗、格式不支援等），直接通知父層嘗試其他畫質
+        emit('play-error')
+      }
+    })
+
+    // 字幕字體大小：直接使用使用者選擇的 subtitleCustomFontSize
+    // 使用 watchEffect 自動同步
+    watchEffect(() => {
+      subtitleFontSize.value = subtitleCustomFontSize.value
+    })
+
+  }
+})
+
+/**
+ * 新增自訂控制列按鈕
+ */
+//播放器全螢幕 icon
+const fullscreenSvg = `
+  <span class="vjs-icon-placeholder" aria-hidden="true">
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="15 3 21 3 21 9"/>
+      <polyline points="9 21 3 21 3 15"/>
+      <line x1="21" x2="14" y1="3" y2="10"/>
+      <line x1="3" x2="10" y1="21" y2="14"/>
+    </svg>
+  </span>`
+
+const addCustomButtons = () => {
+  if (!player) return
+
+  const controlBar = player.getChild('controlBar')
+  if (!controlBar) return
+
+  // 建立劇院模式按鈕（電腦版顯示）
+  const theaterBtn = document.createElement('button')
+  theaterBtn.className = 'vjs-control vjs-button vjs-theater-button vjs-desktop-only'
+  theaterBtn.setAttribute('type', 'button')
+  theaterBtn.setAttribute('title', '劇院模式')
+  theaterBtn.setAttribute('aria-label', '劇院模式')
+  // 使用 RectangleHorizontal SVG
+  theaterBtn.innerHTML = `
+    <span class="vjs-icon-placeholder" aria-hidden="true">
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect width="20" height="12" x="2" y="6" rx="2"/>
+      </svg>
+    </span>`
+  theaterBtn.addEventListener('click', () => {
+    emit('toggle-theater')
+  })
+
+  // 建立課程列表按鈕（行動版顯示）
+  const drawerBtn = document.createElement('button')
+  drawerBtn.className = 'vjs-control vjs-button vjs-drawer-button vjs-mobile-only'
+  drawerBtn.setAttribute('type', 'button')
+  drawerBtn.setAttribute('title', '課程列表')
+  drawerBtn.setAttribute('aria-label', '課程列表')
+  // 使用 Menu (pi-menu 相似風格) SVG
+  drawerBtn.innerHTML = `
+    <span class="vjs-icon-placeholder" aria-hidden="true">
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>
+      </svg>
+    </span>`
+  drawerBtn.addEventListener('click', () => {
+    emit('open-drawer')
+  })
+
+  // 建立設定按鈕（齒輪圖示）
+  const settingsBtn = document.createElement('button')
+  settingsBtn.className = 'vjs-control vjs-button vjs-settings-button'
+  if (isSettingsOpen.value) {
+    settingsBtn.classList.add('vjs-settings-active')
+  }
+  settingsBtn.setAttribute('type', 'button')
+  settingsBtn.setAttribute('title', '設定')
+  settingsBtn.setAttribute('aria-label', '設定')
+  // 使用 Settings / Gear SVG
+  settingsBtn.innerHTML = `
+    <span class="vjs-icon-placeholder" aria-hidden="true">
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>
+    </span>`
+
+  settingsBtn.addEventListener('click', (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+    isSettingsOpen.value = !isSettingsOpen.value
+    if (isSettingsOpen.value) {
+      currentMenu.value = 'main'
+    }
+  })
+
+  // 將按鈕加入控制列
+  const controlBarEl = controlBar.el()
+  const fullscreenBtn = controlBarEl.querySelector('.vjs-fullscreen-control')
+  if (fullscreenBtn) {
+    // 插入到全螢幕按鈕前
+    controlBarEl.insertBefore(settingsBtn, fullscreenBtn)
+    controlBarEl.insertBefore(theaterBtn, fullscreenBtn)
+    controlBarEl.insertBefore(drawerBtn, fullscreenBtn)
+
+    // Apple 裝置：攔截全螢幕按鈕，改為模擬全螢幕
+    if (isAppleDevice.value) {
+      const clonedBtn = fullscreenBtn.cloneNode(true) as HTMLElement
+      // 替換為模擬全螢幕圖示（Maximize SVG）
+      clonedBtn.innerHTML = fullscreenSvg
+      clonedBtn.setAttribute('title', '全螢幕')
+      clonedBtn.setAttribute('aria-label', '全螢幕')
+      clonedBtn.classList.add('vjs-fake-fullscreen-button')
+      fullscreenBtn.parentNode?.replaceChild(clonedBtn, fullscreenBtn)
+      clonedBtn.addEventListener('click', (e: Event) => {
+        e.preventDefault()
+        e.stopPropagation()
+        emit('toggle-fake-fullscreen')
+      })
+    }
+  } else {
+    // 否則直接附加到最後
+    controlBarEl.appendChild(theaterBtn)
+    controlBarEl.appendChild(settingsBtn)
+    controlBarEl.appendChild(drawerBtn)
+  }
+
+  // 點擊控制列按鈕後自動移除焦點，避免 Video.js 攔截鍵盤事件（如音量上下鍵）
+  controlBarEl.addEventListener('mouseup', () => {
+    requestAnimationFrame(() => {
+      const focused = document.activeElement as HTMLElement
+      if (focused && controlBarEl.contains(focused)) {
+        focused.blur()
+      }
+    })
+  })
+}
+
+/**
+ * 網路錯誤自動重連機制
+ * 當偵測到網路錯誤 (MediaError code 2) 時，自動嘗試重新載入影片
+ * 使用指數退避策略：2s, 4s, 8s, 16s, 32s
+ */
+const handleNetworkError = () => {
+  if (networkRetryCount.value >= MAX_NETWORK_RETRIES) {
+    // 已達最大重試次數，通知父層嘗試其他畫質
+    isNetworkReconnecting.value = true
+    emit('play-error')
+    return
+  }
+
+  isNetworkReconnecting.value = true
+  networkRetryCount.value++
+
+  const delay = Math.pow(2, networkRetryCount.value) * 1000 // 指數退避: 2s, 4s, 8s...
+
+  networkRetryTimeout = setTimeout(() => {
+    if (!player) return
+
+    // 記住當前播放位置以便重連後恢復
+    const currentTime = player.currentTime() ?? 0
+
+    // 清除 error 狀態以便重新載入
+    player.error(null as any)
+
+    // 重新載入影片來源
+    player.src({
+      src: props.src,
+      type: props.src.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4'
+    })
+
+    // 等待影片載入成功後恢復播放位置
+    player.one('loadedmetadata', () => {
+      if (player && currentTime > 0) {
+        player.currentTime(currentTime)
+      }
+    })
+
+    // 成功載入後清除重連狀態
+    player.one('canplay', () => {
+      isNetworkReconnecting.value = false
+      networkRetryCount.value = 0
+      player?.play()?.catch(() => {
+        // 忽略自動播放限制
+      })
+    })
+
+    // 若再次失敗，error 事件會再觸發 handleNetworkError
+    player.load()
+  }, delay)
+}
+
+const cleanUpNetworkRetry = () => {
+  if (networkRetryTimeout) {
+    clearTimeout(networkRetryTimeout)
+    networkRetryTimeout = null
+  }
+}
+
+const pause = () => {
+  if (player) {
+    player.pause()
+  }
+}
+
+const seek = (time: number) => {
+  if (player) {
+    player.currentTime(time)
+  }
+}
+
+defineExpose({
+  pause,
+  seek
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', checkMobileAndOrientation)
+  window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('click', handleGlobalClick)
+  portraitMediaQuery?.removeEventListener('change', handleMediaChange)
+  mobileMediaQuery?.removeEventListener('change', handleMediaChange)
+  // 離開播放器時恢復全域 touch-action 為預設值
+  if (import.meta.client) {
+    document.body.style.touchAction = 'manipulation'
+    document.body.style.overflow = ''
+  }
+  if (settingsActivityInterval) {
+    clearInterval(settingsActivityInterval)
+    settingsActivityInterval = null
+  }
+  if (volumeOSDTimer) {
+    clearTimeout(volumeOSDTimer)
+    volumeOSDTimer = null
+  }
+  cleanUpNetworkRetry()
+  cleanUpWatermarkProtection()
+  if (player) {
+    player.dispose()
+  }
+})
+
+watch(() => props.src, (newSrc: string) => {
+  if (player) {
+    // 切換影片來源時，清除網路重連狀態
+    cleanUpNetworkRetry()
+    isNetworkReconnecting.value = false
+    networkRetryCount.value = 0
+
+    // 影片若曾載入失敗會進入 error 狀態，需先清除才能正常載入新影片並恢復控制列功能
+    if (player.error()) {
+      player.error(null as any)
+    }
+    player.src({ src: newSrc, type: newSrc.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4' })
+    player.load() // 確保載入新來源並重置播放器內部狀態
+  }
+})
+
+// 監聽劇院模式變化，更新按鈕樣式
+watch(() => props.isTheaterMode, (isActive: boolean | undefined) => {
+  const theaterBtn = document.querySelector('.vjs-theater-button')
+  if (theaterBtn) {
+    if (isActive) {
+      theaterBtn.classList.add('vjs-theater-active')
+    } else {
+      theaterBtn.classList.remove('vjs-theater-active')
+    }
+  }
+})
+
+// === 浮水印防竄改保護邏輯 ===
+const handleTamperingDetected = () => {
+  // 發現竄改，立即停止監聽避免無窮迴圈
+  cleanUpWatermarkProtection()
+
+  // 停止影片、解除全螢幕
+  if (player) {
+    player.pause()
+    if (player.isFullscreen()) {
+      player.exitFullscreen()
+    }
+  }
+
+  // 通知父元件解除模擬全螢幕
+  emit('exit-fake-fullscreen')
+
+  console.error('偵測到竄改行為, 強制登出!')
+  toast.add({
+    severity: 'error',
+    summary: '警告',
+    detail: '偵測到非法行為, 強制登出!',
+    life: 5000
+  })
+  // 直接觸發 Token 過期流程 (會清除資料並導向登入頁)
+  authStore.handleTokenExpired()
+}
+
+const cleanUpWatermarkProtection = () => {
+  if (watermarkObserver) {
+    watermarkObserver.disconnect()
+    watermarkObserver = null
+  }
+  if (watermarkInterval) {
+    clearInterval(watermarkInterval)
+    watermarkInterval = null
+  }
+  if (watermarkCycleTimeout) {
+    clearTimeout(watermarkCycleTimeout)
+    watermarkCycleTimeout = null
+  }
+  if (watermarkHighlightTimeout) {
+    clearTimeout(watermarkHighlightTimeout)
+    watermarkHighlightTimeout = null
+  }
+}
+
+/**
+ * 隨機更新浮水印位置
+ * 產生一組不超出容器範圍的 top / left 百分比
+ */
+const updateWatermarkPosition = () => {
+  // 預留 15% 邊距避免貼邊或遮擋控制列
+  const maxTop = 80 // 最大 top 百分比 (留底部空間給控制列)
+  const maxLeft = 80 // 最大 left 百分比 (留右側空間給浮水印寬度)
+  const minOffset = 2 // 最小偏移百分比
+
+  const randomTop = Math.floor(Math.random() * (maxTop - minOffset)) + minOffset
+  const randomLeft = Math.floor(Math.random() * (maxLeft - minOffset)) + minOffset
+
+  watermarkPosition.value = {
+    top: `${randomTop}%`,
+    left: `${randomLeft}%`
+  }
+}
+
+/**
+ * 實作浮水印顯示 3 分鐘、消失 10 分鐘的循環邏輯
+ */
+const startWatermarkCycle = () => {
+  // 1. 顯示 3 分鐘
+  watermarkVisible.value = true
+
+  // 若不是第一次顯示，則在出現時隨機變換位置
+  if (!isFirstShow.value) {
+    updateWatermarkPosition()
+  }
+
+  // 顯示時前 5 秒使用橘色高亮，第 6 秒恢復為預設白色
+  watermarkColor.value = WATERMARK_COLOR_HIGHLIGHT
+  watermarkHighlightTimeout = setTimeout(() => {
+    watermarkColor.value = WATERMARK_COLOR_DEFAULT
+  }, 5 * 1000) // 5 秒
+
+  watermarkCycleTimeout = setTimeout(() => {
+    // 2. 消失 10 分鐘
+    watermarkVisible.value = false
+    isFirstShow.value = false // 第一次顯示結束
+
+    watermarkCycleTimeout = setTimeout(() => {
+      // 3. 重新開始循環
+      startWatermarkCycle()
+    }, 10 * 60 * 1000) // 10 分鐘
+  }, 3 * 60 * 1000) // 3 分鐘
+}
+
+// === 全螢幕時切換全域 touch-action 與更新按鈕圖示 ===
+const exitFullscreenSvg = `
+  <span class="vjs-icon-placeholder" aria-hidden="true">
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="4 14 10 14 10 20"/>
+      <polyline points="20 10 14 10 14 4"/>
+      <line x1="14" x2="21" y1="10" y2="3"/>
+      <line x1="3" x2="10" y1="21" y2="14"/>
+    </svg>
+  </span>`
+
+watch(isAnyFullscreen, (fullscreen: boolean) => {
+  // 1. 切換全域 touch-action
+  if (import.meta.client) {
+    document.body.style.touchAction = fullscreen ? 'none' : 'manipulation'
+  }
+
+  // 2. 更新 Apple 裝置模擬全螢幕按鈕圖示
+  const fakeBtn = document.querySelector('.vjs-fullscreen-control') as HTMLElement | null
+  if (fakeBtn && isAppleDevice.value) {
+    fakeBtn.innerHTML = fullscreen ? exitFullscreenSvg : fullscreenSvg
+    fakeBtn.setAttribute('title', fullscreen ? '離開全螢幕' : '模擬全螢幕')
+    fakeBtn.setAttribute('aria-label', fullscreen ? '離開全螢幕' : '模擬全螢幕')
+  }
+})
+
+const initWatermarkProtection = () => {
+  const container = document.querySelector('.video-js')
+  if (!container) return
+
+  // 監聽影片載入完成事件後才正式啟動防呆機制，給予影片與 CSS 初始動畫充分的讀取時間
+  let isProtectionReady = false
+
+  if (player) {
+    // 若影片已經有足夠資料可播放 (避免快取跳過事件)
+    if (player.readyState() >= 2) {
+      isProtectionReady = true
+    } else {
+      // 否則等待載入完成事件
+      player.on('canplay', () => {
+        isProtectionReady = true
+      })
+    }
+  } else {
+    // 預防萬一沒有 player 的 fallback
+    setTimeout(() => { isProtectionReady = true }, 3000)
+  }
+
+  // 1. 使用 MutationObserver 監聽 DOM 節點增刪
+  watermarkObserver = new MutationObserver((mutations: MutationRecord[]) => {
+    if (!isProtectionReady) return // 忽略載入期間的 DOM/Style 變化
+    if (!watermarkVisible.value) return // 隱藏期間不檢查節點移除 (因為 v-if 會主動移除)
+
+    let triggered = false
+    mutations.forEach((mutation: MutationRecord) => {
+      // 防禦節點被移除
+      if (mutation.type === 'childList') {
+        mutation.removedNodes.forEach((node: Node) => {
+          if ((node as HTMLElement).classList && (node as HTMLElement).classList.contains('watermark-overlay')) {
+            triggered = true
+          }
+        })
+      }
+    })
+
+    if (triggered) {
+      handleTamperingDetected()
+    }
+  })
+
+  // 監聽影片容器的子節點變動
+  watermarkObserver.observe(container, {
+    childList: true,
+    subtree: true
+  })
+
+  // 2. 定期輪詢驗證浮水印是否被隱藏或移出容器範圍
+  watermarkInterval = setInterval(() => {
+    if (!isProtectionReady) return // 忽略載入期間的排版變動
+    if (!watermarkVisible.value) return // 隱藏期間不進行竄改檢查 (使用者自行顯示不觸發保護)
+
+    const wmNode = document.querySelector('.watermark-overlay') as HTMLElement
+    if (!wmNode || !container) {
+      handleTamperingDetected()
+      return
+    }
+
+    const computedStyle = window.getComputedStyle(wmNode)
+
+    // 優先檢查樣式，防止被惡意隱藏 (如 display: none 導致寬高為 0 誤報尚未載入完成)
+    if (
+      computedStyle.display === 'none' ||
+      computedStyle.visibility === 'hidden' ||
+      computedStyle.visibility === 'collapse' ||
+      parseFloat(computedStyle.opacity) < 0.1 ||
+      parseInt(computedStyle.zIndex) < 0 ||
+      computedStyle.position !== 'absolute'
+    ) {
+      handleTamperingDetected()
+      return
+    }
+
+    // 檢查顏色值是否被竄改：僅允許預設白色與橘色高亮兩種合法顏色
+    const currentColor = computedStyle.color.replace(/\s/g, '')
+    const allowedDefault = WATERMARK_COLOR_DEFAULT.replace(/\s/g, '')
+    const allowedHighlight = WATERMARK_COLOR_HIGHLIGHT.replace(/\s/g, '')
+    if (currentColor !== allowedDefault && currentColor !== allowedHighlight) {
+      handleTamperingDetected()
+      return
+    }
+
+    const containerRect = container.getBoundingClientRect()
+    const wmRect = wmNode.getBoundingClientRect()
+
+    // 如果影片容器尚未完全出現或浮水印尚未取得正確寬高，跳過此次檢查，預防剛載入時的誤差誤判
+    if (containerRect.width === 0 || containerRect.height === 0 || wmRect.width === 0) return
+
+    // 邊界檢查：浮水印四邊必須落在容器內應。給予 20px 的誤差寬容度，避免 CSS transition 動畫過程或捲軸計算產生瞬時溢出
+    const tolerance = 20
+    const isOutOfBounds =
+      wmRect.top < containerRect.top - tolerance ||
+      wmRect.left < containerRect.left - tolerance ||
+      wmRect.bottom > containerRect.bottom + tolerance ||
+      wmRect.right > containerRect.right + tolerance
+
+    if (isOutOfBounds) {
+      handleTamperingDetected()
+    }
+  }, 1000)
+
+  // 3. 啟動顯示/隱藏循環
+  startWatermarkCycle()
+}
+
+</script>
+
+<style scoped>
+.video-wrapper {
+  width: 100%;
+  max-width: 100%;
+}
+
+.relative-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.custom-subtitle-overlay {
+  position: absolute;
+  bottom: 10%;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+  z-index: 999;
+  padding: 0 20px;
+}
+
+.subtitle-text {
+  color: white;
+  padding: 4px 14px;
+  border-radius: 8px;
+  display: inline-block;
+  line-height: 1.5;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.watermark-overlay {
+  position: absolute;
+  /* top 與 left 由 JS 動態綁定 */
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 1.5rem;
+  font-weight: bold;
+  pointer-events: none;
+  z-index: 999;
+  /* text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); */
+  user-select: none;
+  transition: top 1s ease-in-out, left 1s ease-in-out;
+}
+
+/* ============================
+   音量 OSD 覆蓋層
+   ============================ */
+.volume-osd-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1000;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 24px;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  min-width: 120px;
+  user-select: none;
+}
+
+.volume-osd-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.volume-osd-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.volume-osd-bar-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.volume-osd-bar-fill {
+  height: 100%;
+  background: currentColor;
+  border-radius: 2px;
+  transition: width 0.15s ease;
+}
+
+/* 音量 OSD 淡入/淡出動畫 */
+.volume-osd-fade-enter-active {
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.volume-osd-fade-leave-active {
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.volume-osd-fade-enter-from,
+.volume-osd-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.92);
+}
+
+.volume-osd-fade-enter-to,
+.volume-osd-fade-leave-from {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+/* 直向提示覆蓋層 - 使用 :global() 確保 Teleported 至 body 的內容樣式正確套用 */
+:global(.orientation-prompt-overlay) {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background-color: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  color: white;
+  pointer-events: auto;
+}
+
+:global(.orientation-prompt-overlay .rotate-icon) {
+  font-size: 4rem;
+  margin-bottom: 1.5rem;
+  animation: rotate-phone 2s infinite ease-in-out;
+}
+
+:global(.orientation-prompt-overlay .prompt-text) {
+  font-size: 1.4rem;
+  font-weight: bold;
+}
+
+@keyframes rotate-phone {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  50% {
+    transform: rotate(-90deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+/* Video.js 自訂樣式*/
+.video-js :deep(.vjs-current-time),
+.video-js :deep(.vjs-time-control),
+.video-js :deep(.vjs-time-divider) {
+  display: block !important;
+}
+
+.video-js :deep(.vjs-remaining-time) {
+  display: none !important;
+}
+
+/* 設定、劇院模式、課程列表按鈕共通置中樣式 (僅對齊，不包含顯隱) */
+.video-js :deep(.vjs-settings-button),
+.video-js :deep(.vjs-theater-button),
+.video-js :deep(.vjs-drawer-button) {
+  justify-content: center;
+  align-items: center;
+}
+
+/* 設定按鈕始終顯示並置中 */
+.video-js :deep(.vjs-settings-button) {
+  display: flex !important;
+}
+
+.video-js :deep(.vjs-settings-button .vjs-icon-placeholder),
+.video-js :deep(.vjs-theater-button .vjs-icon-placeholder),
+.video-js :deep(.vjs-drawer-button .vjs-icon-placeholder),
+.video-js :deep(.vjs-fake-fullscreen-button .vjs-icon-placeholder) {
+  display: flex !important;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.video-js :deep(.vjs-settings-button svg),
+.video-js :deep(.vjs-theater-button svg),
+.video-js :deep(.vjs-drawer-button svg),
+.video-js :deep(.vjs-fake-fullscreen-button svg) {
+  transition: color 0.2s, transform 0.2s;
+}
+
+/* 清除 Video.js 預設圖示內容，避免擠壓自訂 SVG */
+.video-js :deep(.vjs-settings-button .vjs-icon-placeholder:before),
+.video-js :deep(.vjs-theater-button .vjs-icon-placeholder:before),
+.video-js :deep(.vjs-drawer-button .vjs-icon-placeholder:before),
+.video-js :deep(.vjs-fake-fullscreen-button .vjs-icon-placeholder:before) {
+  content: none !important;
+}
+
+.video-js :deep(.vjs-settings-button.vjs-settings-active svg),
+.video-js :deep(.vjs-theater-button.vjs-theater-active svg) {
+  color: #f97316;
+  /* 橘色高亮表示開啟狀態 */
+}
+
+/* 全螢幕時隱藏劇院模式按鈕與課程列表按鈕 */
+.video-js.vjs-fullscreen :deep(.vjs-theater-button),
+.video-js.vjs-fullscreen :deep(.vjs-drawer-button) {
+  display: none !important;
+}
+
+/* 響應式顯隱與排版控制 */
+.video-js :deep(.vjs-desktop-only) {
+  display: none !important;
+}
+
+.video-js :deep(.vjs-mobile-only) {
+  display: flex !important;
+  justify-content: center;
+  align-items: center;
+}
+
+@media (min-width: 1024px) {
+  .video-js :deep(.vjs-desktop-only) {
+    display: flex !important;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .video-js :deep(.vjs-mobile-only) {
+    display: none !important;
+  }
+}
+
+/* ============================
+   設定選單（毛玻璃風格）
+   ============================ */
+.settings-menu-container {
+  position: absolute;
+  bottom: 50px;
+  right: 12px;
+  z-index: 1001;
+  width: 210px;
+  background: rgba(24, 24, 28, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6);
+  user-select: none;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.settings-menu {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background 0.15s;
+}
+
+.settings-header:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.settings-header .back-icon {
+  stroke: #94a3b8;
+}
+
+.settings-divider {
+  height: 0;
+  margin: 0;
+}
+
+.settings-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  cursor: pointer;
+  transition: background 0.15s;
+  color: #e2e8f0;
+}
+
+.settings-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.settings-item.active {
+  color: #f97316;
+  font-weight: 500;
+}
+
+.settings-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-item-icon {
+  stroke: #94a3b8;
+  flex-shrink: 0;
+}
+
+.settings-item:hover .settings-item-icon {
+  stroke: #fff;
+}
+
+.settings-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-value-badge {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.chevron-icon {
+  stroke: #64748b;
+}
+
+.settings-item:hover .chevron-icon {
+  stroke: #cbd5e1;
+}
+
+.settings-toggle-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+  font-weight: 500;
+  transition: all 0.2s;
+}
+
+.settings-toggle-badge.active {
+  background: rgba(249, 115, 22, 0.2);
+  color: #f97316;
+  border: 1px solid rgba(249, 115, 22, 0.4);
+}
+
+.check-icon {
+  stroke: #f97316;
+}
+
+.color-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  flex-shrink: 0;
+}
+
+/* 設定選單淡入/滑動動畫 */
+.settings-fade-enter-active,
+.settings-fade-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.settings-fade-enter-from,
+.settings-fade-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+}
+
+/* 網路錯誤重連遮罩 */
+.network-error-overlay {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.75);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.network-error-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.5rem 2rem;
+  max-width: 80%;
+}
+
+.network-error-spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #f97316;
+  border-radius: 50%;
+  animation: network-spin 0.8s linear infinite;
+}
+
+.network-error-text {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  text-align: center;
+  margin: 0;
+  user-select: none;
+}
+
+@keyframes network-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ============================
+   小螢幕手機直向 (Portrait) 控制列修正
+   進度條獨立置頂（雙行佈局），參照 YouTube / Bilibili 主流做法
+   ============================ */
+@media (max-width: 640px) {
+
+  /* 1. 控制列允許換行，高度自適應 */
+  .video-js :deep(.vjs-control-bar) {
+    flex-wrap: wrap !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+
+  /* 2. 進度條獨立為第一行，佔滿整個寬度 */
+  .video-js :deep(.vjs-progress-control) {
+    width: 100% !important;
+    flex: 0 0 100% !important;
+    order: -1 !important;
+    height: 12px !important;
+    margin: 0 !important;
+  }
+
+  /* 進度條 hover 時略微加高以便拖曳 */
+  .video-js :deep(.vjs-progress-control:hover) {
+    height: 16px !important;
+  }
+
+  /* 3. 手機直向隱藏音量控制面板（使用硬體按鍵即可） */
+  .video-js :deep(.vjs-volume-panel) {
+    display: none !important;
+  }
+
+  /* 4. 第二行的按鈕與時間緊湊化 */
+  .video-js :deep(.vjs-control) {
+    width: 30px !important;
+    min-width: 30px !important;
+    height: 34px !important;
+  }
+
+  /* 時間文字縮小並減少內邊距 */
+  .video-js :deep(.vjs-current-time),
+  .video-js :deep(.vjs-duration) {
+    font-size: 0.7rem !important;
+    padding: 0 3px !important;
+    line-height: 34px !important;
+    min-width: auto !important;
+    width: auto !important;
+  }
+
+  .video-js :deep(.vjs-time-divider) {
+    font-size: 0.7rem !important;
+    padding: 0 1px !important;
+    min-width: auto !important;
+    width: auto !important;
+    line-height: 34px !important;
+  }
+
+  /* 5. 快進/快退按鈕稍微縮小 */
+  .video-js :deep(.vjs-skip-forward-10),
+  .video-js :deep(.vjs-skip-backward-10) {
+    width: 28px !important;
+    min-width: 28px !important;
+  }
+
+  /* 6. Spacer 彈性填充，把右側按鈕推到最右 */
+  .video-js :deep(.vjs-custom-control-spacer),
+  .video-js :deep(.vjs-spacer) {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+  }
+
+  /* 7. 自訂按鈕 (設定、選單、全螢幕) 也緊湊化 */
+  .video-js :deep(.vjs-settings-button),
+  .video-js :deep(.vjs-drawer-button),
+  .video-js :deep(.vjs-fullscreen-control),
+  .video-js :deep(.vjs-fake-fullscreen-button) {
+    width: 30px !important;
+    min-width: 30px !important;
+  }
+
+  /* 8. 自訂按鈕內 SVG 尺寸稍微縮小以配合緊湊佈局 */
+  .video-js :deep(.vjs-settings-button svg),
+  .video-js :deep(.vjs-drawer-button svg),
+  .video-js :deep(.vjs-fake-fullscreen-button svg) {
+    width: 16px !important;
+    height: 16px !important;
+  }
+
+  /* 9. 設定選單定位：手機版上移至雙行控制列上方 */
+  .settings-menu-container {
+    bottom: 80px !important;
+    right: 6px !important;
+    width: 190px !important;
+    max-height: 50vh !important;
+    overflow-y: auto !important;
+  }
+
+  /* 10. 字幕定位：位於進度條 (34px~46px) 上方，完全不遮擋時間軸 */
+  .custom-subtitle-overlay {
+    bottom: 54px !important;
+  }
+}
+
+/* ============================
+   全全螢幕 / 全尺寸通用自動隱藏控制列規則
+   ============================ */
+/* 播放中使用者未操作 (vjs-user-inactive) 時，控制列與時間軸自動隱藏 */
+.video-js.vjs-has-started.vjs-user-inactive.vjs-playing :deep(.vjs-control-bar) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: visibility 1s ease, opacity 1s ease !important;
+}
+
+/* 控制列顯示時的淡入動畫 */
+.video-js :deep(.vjs-control-bar) {
+  transition: visibility 0.3s ease, opacity 0.3s ease !important;
+}
+
+/* 控制列隱藏時，字幕自動降至影片底部 */
+.video-js.vjs-has-started.vjs-user-inactive.vjs-playing .custom-subtitle-overlay {
+  bottom: 12px !important;
+  transition: bottom 0.4s ease !important;
+}
+
+/* 控制列顯示時字幕上移過渡 */
+.custom-subtitle-overlay {
+  transition: bottom 0.3s ease !important;
+}
+</style>

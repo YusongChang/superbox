@@ -1,0 +1,62 @@
+import Aura from '@primevue/themes/aura'
+
+// https://nuxt.com/docs/api/configuration/nuxt-config
+export default defineNuxtConfig({
+  compatibilityDate: '2026-01-21',
+  devtools: { enabled: true },
+  app: {
+    head: {
+      link: [
+        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block' },
+        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Lexend:wght@100..900&family=Noto+Sans:ital,wght@0,100..900;1,100..900&display=swap' }
+      ]
+    }
+  },
+  css: [
+    'primeicons/primeicons.css',
+    '~/assets/styles/main.scss'
+  ],
+  modules: [
+    '@pinia/nuxt',
+    '@primevue/nuxt-module',
+    '@nuxt/eslint',
+    'pinia-plugin-persistedstate/nuxt',
+    '@nuxtjs/tailwindcss'
+  ],
+  eslint: {
+    config: {
+      typescript: true
+    }
+  },
+  primevue: {
+    options: {
+      theme: {
+        preset: Aura
+      }
+    }
+  },
+  vite: {
+    build: {
+      chunkSizeWarningLimit: 1500,
+      rollupOptions: {
+        onwarn(warning, warn) {
+          if (
+            warning.code === 'SOURCEMAP_BROKEN' &&
+            warning.message.includes('nuxt:module-preload-polyfill')
+          ) {
+            return
+          }
+          warn(warning)
+        }
+      }
+    },
+    optimizeDeps: {
+      include: [
+        '@primevue/forms',
+        'axios',
+        'lz-string',
+        'video.js'
+      ]
+    }
+  }
+})
