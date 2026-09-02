@@ -528,8 +528,8 @@ const initPage = async () => {
       videoPlayUrlSD.value = urls.sd
       videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
       // 載入該影片的字幕
-      await loadSubtitles(`https://${authStore.website || 'superbox'}.aivod.com.tw/backend/api/caption/${activeVideoFile.value}.vtt`) //* 正式需開啟
-      // await loadSubtitles(`https://superbox.aivod.com.tw/backend/api/caption/358022ABK0844671.vtt`) //* 測試
+      await loadSubtitles(activeVideoFile.value) //* 正式需開啟
+      // await loadSubtitles('358022ABK0844671') //* 測試
     } catch (err: any) {
       console.error('載入影片播放網址失敗:', err)
     } finally {
@@ -581,7 +581,7 @@ const handleVideoSwitch = async (videoFileId: string) => {
     videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
 
     // 載入該影片的字幕
-    await loadSubtitles(`https://${authStore.website || 'superbox'}.aivod.com.tw/backend/api/caption/${videoFileId}.vtt`)
+    await loadSubtitles(videoFileId)
 
     const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), videoFileId)
     seekWhenReady(cacheRecord?.now_length || 0)

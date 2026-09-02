@@ -63,7 +63,9 @@ export const useApiRoute = () => {
 
         if (domainConfig) {
             const baseDomain = domainConfig[currentEnvironment.value as keyof typeof domainConfig] || domainConfig.production
-            return baseDomain
+            // production 環境加上站別編號 (superbox3, easylearn5…)；test 環境維持 POC 前綴不加站別
+            const shouldAppendSiteId = siteId && currentEnvironment.value === 'production'
+            return shouldAppendSiteId ? `${baseDomain}${siteId}` : baseDomain
         }
 
         // 安全回退

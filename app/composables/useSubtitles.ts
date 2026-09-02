@@ -1,4 +1,4 @@
-import axios from 'axios'
+
 
 export interface ParsedSubtitle {
     startTime: number // 開始時間（秒）
@@ -77,19 +77,15 @@ const loadError = ref<string | null>(null)
 
 export const useSubtitles = () => {
     const toast = useToast()
+    const backendApi = useBackendApi()
 
     // 載入並解析 VTT 字幕檔
-    const loadSubtitles = async (vttUrl: string) => {
+    const loadSubtitles = async (videoFileId: string) => {
         isLoading.value = true
         loadError.value = null
 
-        const authStore = useAuthStore()
-
         try {
-            const response = await axios.get(vttUrl, {
-                headers: {
-                    Authorization: authStore.token ? `Bearer ${authStore.token}` : ''
-                },
+            const response = await backendApi.get(`/caption/${videoFileId}.vtt`, {
                 responseType: 'text'
             })
             const vttContent = response.data

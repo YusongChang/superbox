@@ -49,9 +49,7 @@
     "tailwindcss-primeui": "^0.6.1",
     "vitest": "^4.1.6"
   },
-  "pnpm": {
-    "overrides": {
-      "hookable": "^6.1.1"
-    }
+  "overrides": {
+    "hookable": "^6.1.1"
   }
 }

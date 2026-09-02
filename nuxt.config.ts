@@ -3,6 +3,17 @@ import Aura from '@primevue/themes/aura'
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2026-01-21',
+  nitro: {
+    externals: {
+      inline: [
+        'hookable',
+        'unhead',
+        '@unhead/vue',
+        '@unhead/ssr',
+        '@unhead/shared'
+      ]
+    }
+  },
   devtools: { enabled: true },
   app: {
     head: {

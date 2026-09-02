@@ -59,9 +59,7 @@
 
 <script setup lang="ts">
 import { useToast } from 'primevue/usetoast'
-import axios from 'axios'
 import { marked } from 'marked'
-import { useAuthStore } from '~/stores/auth'
 
 // --- 介面定義 ---
 interface Message {
@@ -84,7 +82,7 @@ const emit = defineEmits<{
 
 // --- 狀態 ---
 const toast = useToast()
-const authStore = useAuthStore()
+const backendApi = useBackendApi()
 const chatAreaRef = ref<HTMLDivElement | null>(null)
 const inputValue = ref('')
 const isSending = ref(false)
@@ -134,15 +132,11 @@ const sendMessage = async () => {
 
     isSending.value = true
     try {
-        const response = await axios.post(`https://${authStore.website || 'superbox'}.aivod.com.tw/backend/api/ai-talk/ask`, {
+        const response = await backendApi.post('/ai-talk/ask', {
             video_name: props.videoName, // 改傳影片編碼
             course_seq: props.courseSeq,
             question: userQuestion,
             session_id: sessionId.value
-        }, {
-            headers: {
-                Authorization: `Bearer ${authStore.token}`
-            }
         })
 
         const data = response.data
