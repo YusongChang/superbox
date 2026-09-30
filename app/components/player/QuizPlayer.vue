@@ -246,6 +246,7 @@ import type { QuizQuestion, QuizQuestionOption, QuizApiResponse, QuizResult, Qui
 import { useAuthStore } from '~/stores/auth'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useToast } from 'primevue/usetoast'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 const props = defineProps<{
   videoName: string
@@ -321,7 +322,7 @@ const fetchQuiz = async () => {
   try {
     const res = await backendApi.post<QuizApiResponse>('/exam/questions', {
       video_name: props.videoName
-    })
+    }, { timeout: API_TIMEOUT.ai })
     if (res.data.success && res.data.data?.length) {
       quiz.value = { questions: res.data.data }
     } else {

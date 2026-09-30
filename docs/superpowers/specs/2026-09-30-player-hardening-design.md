@@ -85,6 +85,20 @@ export function expectedWatermarkState(
 ): 'visible' | 'hidden' | 'uncertain'
 ```
 
+### 契約修訂 R1（2026-09-30，依整體審查結果）
+
+`inspectWatermark` 的簽章不變，判定規則修訂如下（取代上方註解中的對應門檻）：
+
+| reason | 修訂後規則 |
+|---|---|
+| `hidden` | 自身或任一祖先（含容器）`opacity < 0.5`（原為 0.1；避免 0.1～0.3 這種「幾乎看不見」的繞過，並涵蓋多層透明度疊加） |
+| `color` | 解析 computed `color` 為 RGBA：alpha `< 0.2`，或 RGB 與 `allowedColors` 中任一色的每個通道差距都超過 48，即判定（容許 Dark Reader 等外掛的小幅調色）。無法解析也判定。 |
+| `fill` | `-webkit-text-fill-color` 為空或 `currentcolor` 時通過；否則以與 `color` 相同的規則判定（alpha `< 0.2` 或偏離所有允許色）。 |
+| `clipped` | `clip-path` 非 none，或 `overflow` / `overflow-x` / `overflow-y` 任一不是 `visible`（缺值視為 `visible`），或 `text-indent` 解析後不是 0（缺值視為 0）。 |
+| `out-of-bounds` | 浮水印與容器的**交集面積 / 浮水印面積 < 0.8**（取代原本「超出邊緣 20px」的規則，避免窄螢幕誤判）。 |
+
+元件端配合：浮水印設定 `white-space: nowrap`、`forced-color-adjust: none`、`translate="no"`。每次偵測前先把位置夾回容器內；若本次調整了位置，1500ms 內（transition 期間）略過偵測。登出流程開始（token 被清除）時立即停止保護。
+
 ## 設計
 
 ### A. 播放優先 + timeout（#4、#5）

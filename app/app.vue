@@ -21,7 +21,7 @@
 
     <!-- 全域課程資料同步遮罩 -->
     <Transition name="slide-down">
-      <div v-if="isSyncing || isFavoriteSyncing" class="fullscreen-loading">
+      <div v-if="(isSyncing || isFavoriteSyncing) && !isPlayerRoute" class="fullscreen-loading">
         <ProgressSpinner style="width: 60px; height: 60px" stroke-width="4" />
         <p class="loading-text">獲取資料中請稍後...</p>
       </div>
@@ -51,6 +51,9 @@ const { isSyncing: isFavoriteSyncing } = useFavoriteCache() // 未來若有更�
 const uiStore = useUiStore()
 const { isLoggingOut } = storeToRefs(uiStore) // 使用 storeToRefs 進行解構
 const progressCache = useProgressCache()
+
+// 看課頁以播放為主：課程與收藏快取在背景同步，不顯示全螢幕遮罩
+const isPlayerRoute = computed(() => route.path.startsWith('/courses/'))
 
 // 設定 Viewport Meta 標籤，停用使用者手動縮放（全域）
 useHead({

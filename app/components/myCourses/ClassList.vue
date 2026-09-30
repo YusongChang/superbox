@@ -66,6 +66,7 @@ import type { Class, Course, ApiSubject, AnnouncementItem, AnnouncementListRespo
 import CourseCard from './CourseCard.vue'
 import AdCarousel from './AdCarousel.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 const props = defineProps<{
     classes: Class[]
@@ -77,19 +78,34 @@ const api = useBackendApi()
 const pinnedAnnouncements = ref<AnnouncementItem[]>([])
 const loadingPinned = ref(false)
 
+/** 置頂公告快取：跨頁面保留 5 分鐘，避免每次進入課程列表都重抓 */
+const PINNED_CACHE_MS = 5 * 60 * 1000
+const pinnedCache = useState<{ list: AnnouncementItem[]; fetchedAt: number } | null>(
+    'pinned-announcements-cache',
+    () => null,
+)
+
 /**
- * 取得置頂公告
+ * 取得置頂公告（5 分鐘內重用快取）
  */
 const fetchPinnedAnnouncements = async () => {
+    if (pinnedCache.value && Date.now() - pinnedCache.value.fetchedAt < PINNED_CACHE_MS) {
+        pinnedAnnouncements.value = pinnedCache.value.list
+        return
+    }
+
     loadingPinned.value = true
     try {
         const payload: Record<string, unknown> = {
             isTop: 1,
             per_page: 1
         }
-        const response = await api.post<AnnouncementListResponse>('/announcements/list', payload)
+        const response = await api.post<AnnouncementListResponse>('/announcements/list', payload, {
+            timeout: API_TIMEOUT.background,
+        })
         if (response.data.success) {
             pinnedAnnouncements.value = response.data.data.list
+            pinnedCache.value = { list: response.data.data.list, fetchedAt: Date.now() }
         }
     } catch (error: unknown) {
         console.error('取得置頂公告失敗:', error)

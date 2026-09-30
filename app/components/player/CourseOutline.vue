@@ -30,6 +30,7 @@
 <script setup lang="ts">
 import { marked } from 'marked'
 import { useAuthStore } from '~/stores/auth'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 const authStore = useAuthStore()
 
@@ -60,14 +61,15 @@ const renderedHtml = computed(() => {
 
 /** 取得課程大綱 (GET /summary/{videoCode}) */
 const fetchCourseOutline = async () => {
-  if (!props.videoName) return
+  const requestedVideo = props.videoName
+  if (!requestedVideo) return
 
   loading.value = true
   errorMsg.value = ''
   outlineText.value = ''
 
   try {
-    const res = await backendApi.get(`/summary/${props.videoName}`, {
+    const res = await backendApi.get(`/summary/${requestedVideo}`, {
       headers: {
         Authorization: `Bearer ${authStore.token}`
       },
@@ -75,7 +77,11 @@ const fetchCourseOutline = async () => {
       responseType: 'text',
       // 避免 axios 自動將回應視為 JSON 解析
       transformResponse: [(data: string) => data],
+      timeout: API_TIMEOUT.background,
     })
+
+    // 影片已切換，丟棄舊影片的回應
+    if (props.videoName !== requestedVideo) return
 
     // 成功時 res.data 為純文字字串
     if (typeof res.data === 'string' && res.data.trim()) {
@@ -94,10 +100,13 @@ const fetchCourseOutline = async () => {
       errorMsg.value = '此影片尚無課程大綱'
     }
   } catch (err: any) {
+    if (props.videoName !== requestedVideo) return
     errorMsg.value = '尚未上架，敬請期待'
     console.error('取得課程大綱失敗:', err)
   } finally {
-    loading.value = false
+    if (props.videoName === requestedVideo) {
+      loading.value = false
+    }
   }
 }
 

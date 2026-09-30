@@ -129,6 +129,7 @@ import AiAssistantModal from '~/components/player/AiAssistantModal.vue'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 import axios from 'axios'
+import { API_TIMEOUT, withNetworkRetry } from '~/utils/apiPolicy'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore } from '~/stores/course'
@@ -198,6 +199,16 @@ const isFavoriteLoading = ref(false)
 const favoriteCache = useFavoriteCache()
 const progressCache = useProgressCache()
 
+// 收藏快取於背景同步完成後，重新讀取此科目的收藏狀態
+watch(() => favoriteCache.isSyncing.value, (syncing: boolean, wasSyncing: boolean) => {
+  if (wasSyncing && !syncing) {
+    favoriteIds.value = favoriteCache.getFavoriteVideoNames(
+      subjectstring.value,
+      Number(courseseq.value),
+    )
+  }
+})
+
 // 計算進度百分比 (>= 95% 視為 100%)
 const calculateProgress = (now: number, total: number): number => {
   if (!total || total <= 0) return 0
@@ -241,40 +252,6 @@ watch(() => progressCache.progressData.value, () => {
     })
   }
 }, { deep: true, immediate: true })
-
-/**
- * 載入或重載時，從 API /play-record/info 取得每堂課影片的觀看紀錄並計算進度
- */
-const fetchAllVideoProgress = async (videoItems: ApiVideoItem[]) => {
-  if (!videoItems || videoItems.length === 0) return
-
-  const results = await Promise.allSettled(
-    videoItems.map(v => progressCache.fetchSingleVideoProgress(subjectstring.value, v.VideoFile))
-  )
-
-  results.forEach((res, index) => {
-    const video = siblingCourses.value[index]
-    if (!video) return
-
-    if (res.status === 'fulfilled' && res.value) {
-      const record = res.value
-      const totalLen = (record.total_length && record.total_length > 0)
-        ? record.total_length
-        : Number(video.VideoLength || 0) * 60
-      const nowLen = record.now_length || 0
-
-      // total_length 若大於 0 則更新 VideoLength（分），若為 0 則維持原本取得方式
-      if (record.total_length && record.total_length > 0) {
-        video.VideoLength = Math.round(record.total_length / 60)
-      }
-
-      video.progress = calculateProgress(nowLen, totalLen)
-
-      // 同步更新本地暫存，以供後續即時計算與其他組件讀取
-      progressCache.updateVideoProgress(courseseq.value, video.VideoFile, totalLen, nowLen)
-    }
-  })
-}
 
 const requestURL = useRequestURL()
 
@@ -321,11 +298,17 @@ const fetchVideoList = async () => { // 須改在 pinia 管理
     throw new Error('無法取得帳號資訊，請重新登入')
   }
 
-  const response = await backendApi.post<ApiVideoListResponse>('/video-list', {
-    studentpid,
-    courseseq: courseseq.value,
-    subjectstring: subjectstring.value,
-  })
+  const response = await withNetworkRetry(() =>
+    backendApi.post<ApiVideoListResponse>(
+      '/video-list',
+      {
+        studentpid,
+        courseseq: courseseq.value,
+        subjectstring: subjectstring.value,
+      },
+      { timeout: API_TIMEOUT.critical },
+    ),
+  )
 
   const data = response.data
   if (data.error_code === 3) {
@@ -349,11 +332,16 @@ const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: s
   // 第一階段：取得 gen_path
   let genPath = ''
   try {
-    const response = await backendApi.post<ApiGenLinkResponse>('/vod/gen-link', {
-      file: videoFile,
-      // file: '358022ABK0844671', //* 測試
-      site_id: siteId,
-    })
+    const response = await withNetworkRetry(() =>
+      backendApi.post<ApiGenLinkResponse>(
+        '/vod/gen-link',
+        {
+          file: videoFile,
+          site_id: siteId,
+        },
+        { timeout: API_TIMEOUT.critical },
+      ),
+    )
 
     const data = response.data
     // 優先處理 API 回傳的邏輯錯誤
@@ -380,8 +368,10 @@ const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: s
   }
 
   // 第二階段：取得實際播放位址（不帶 Authorization，僅靠 URL 金鑰驗證）
-  const playUrlRes = await axios.get<ApiPlayUrlResponse>(
-    `${currentSiteDomain.value}${genPath}`
+  const playUrlRes = await withNetworkRetry(() =>
+    axios.get<ApiPlayUrlResponse>(`${currentSiteDomain.value}${genPath}`, {
+      timeout: API_TIMEOUT.critical,
+    }),
   )
 
   if (playUrlRes.data.error_code !== 0 || !playUrlRes.data.play_url) {
@@ -556,9 +546,6 @@ const initPage = async () => {
       }
     })
 
-    // 每次載入或重載網頁時，透過 API /play-record/info 取得每部影片最新觀看紀錄與進度
-    await fetchAllVideoProgress(videoItems)
-
     // 從收藏快取中取得此科目+選課序下已收藏的影片
     favoriteIds.value = favoriteCache.getFavoriteVideoNames(
       subjectstring.value,
@@ -587,21 +574,22 @@ const initPage = async () => {
     activeVideoFile.value = targetVideo
     courseStore.setActiveVideoFile(targetVideo)
 
-    // 載入第一支影片的播放網址
+    // 載入目標影片的播放網址（播放優先：只等待播放網址）
     videoLoading.value = true
     try {
       const urls = await fetchVideoPlayUrl(activeVideoFile.value)
       videoPlayUrlHD.value = urls.hd
       videoPlayUrlSD.value = urls.sd
       videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
-      // 載入該影片的字幕
-      await loadSubtitles(activeVideoFile.value) //* 正式需開啟
-      // await loadSubtitles('358022ABK0844671') //* 測試
     } catch (err: any) {
       console.error('載入影片播放網址失敗:', err)
     } finally {
       videoLoading.value = false
     }
+
+    // 背景載入字幕與播放進度，失敗時略過，不阻擋播放
+    loadSubtitles(activeVideoFile.value)
+    resumeFromProgressInBackground(activeVideoFile.value)
 
   } catch (e: any) {
     const errCode = e?.response?.data?.error_code
@@ -650,8 +638,8 @@ const handleVideoSwitch = async (videoFileId: string) => {
       videoPlayUrlSD.value = urls.sd
       videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
 
-      // 載入該影片的字幕
-      await loadSubtitles(videoFileId)
+      // 背景載入該影片的字幕，不阻擋播放
+      loadSubtitles(videoFileId)
 
       const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), videoFileId)
       seekWhenReady(cacheRecord?.now_length || 0)
@@ -881,23 +869,34 @@ const seekWhenReady = (time: number) => {
   })
 }
 
+/**
+ * 背景同步播放紀錄後，跳轉到上次觀看位置
+ * - 網址帶有 ?t= 時不處理（由 onMounted 立即跳轉）
+ * - 使用者已切換影片，或已觀看／跳轉超過 5 秒時不處理，避免打斷使用者
+ * - 播放紀錄取得失敗時略過，從頭播放
+ */
+const RESUME_MAX_CURRENT_TIME = 5
+const resumeFromProgressInBackground = async (videoFile: string) => {
+  if (Number(route.query.t) > 0) return
+
+  await progressCache.checkAndRefreshCache()
+
+  if (activeVideoFile.value !== videoFile) return
+  if (currentTime.value >= RESUME_MAX_CURRENT_TIME) return
+
+  const record = progressCache.getVideoProgress(Number(courseseq.value), videoFile)
+  if (record && record.now_length > 0) {
+    seekWhenReady(record.now_length)
+  }
+}
+
 // 頁面初始化
 onMounted(async () => {
   await initPage()
 
-  // 讀取 URL 參數 ?t=秒數，自動跳轉播放進度
-  // 若沒有帶 t 參數，嘗試從快取中取回最後觀看進度
-  let jumpTime = Number(route.query.t)
-  if (!jumpTime || jumpTime <= 0) {
-    const targetVideo = courseStore.activeVideoFile || siblingCourses.value[0]?.VideoFile
-    if (targetVideo) {
-      const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), targetVideo)
-      if (cacheRecord && cacheRecord.now_length > 0) {
-        jumpTime = cacheRecord.now_length
-      }
-    }
-  }
-
+  // 讀取 URL 參數 ?t=秒數，立即跳轉播放進度
+  // 未帶 t 參數時，由 resumeFromProgressInBackground 在播放紀錄同步後處理
+  const jumpTime = Number(route.query.t)
   if (jumpTime > 0) {
     seekWhenReady(jumpTime)
   }

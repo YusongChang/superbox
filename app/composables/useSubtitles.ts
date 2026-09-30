@@ -1,4 +1,5 @@
 import type { ParsedSubtitle } from '~/types'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 
 // 解析 VTT 時間格式 (00:00.000 或 00:00:00.000) 為秒數
@@ -70,35 +71,35 @@ const parsedSubtitles = ref<ParsedSubtitle[]>([])
 const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 
+// 最新一次字幕請求的編號；快速切換影片時只套用最新請求的結果
+let latestSubtitleRequestId = 0
+
 export const useSubtitles = () => {
-    const toast = useToast()
     const backendApi = useBackendApi()
 
-    // 載入並解析 VTT 字幕檔
+    // 載入並解析 VTT 字幕檔（背景載入，失敗時略過，不打擾使用者）
     const loadSubtitles = async (videoFileId: string) => {
+        const requestId = ++latestSubtitleRequestId
         isLoading.value = true
         loadError.value = null
 
         try {
             const response = await backendApi.get(`/caption/${videoFileId}.vtt`, {
-                responseType: 'text'
+                responseType: 'text',
+                timeout: API_TIMEOUT.background,
             })
-            const vttContent = response.data
-            parsedSubtitles.value = parseVttContent(vttContent)
+            if (requestId !== latestSubtitleRequestId) return
+            parsedSubtitles.value = parseVttContent(response.data)
         } catch (error: unknown) {
+            if (requestId !== latestSubtitleRequestId) return
             const err = error as { response?: { status?: number; data?: { message?: string } }; message?: string }
-            const message = err.response?.status === 404 ? '字幕未上架' : err.response?.data?.message || err.message || '載入字幕時發生錯誤'
-            loadError.value = message
-            console.error('字幕載入失敗:', error)
+            loadError.value = err.response?.status === 404 ? '字幕未上架' : err.response?.data?.message || err.message || '載入字幕時發生錯誤'
             parsedSubtitles.value = []
-            toast.add({
-                severity: 'warn',
-                summary: '提示',
-                detail: message,
-                life: 5000
-            })
+            console.error('字幕載入失敗:', error)
         } finally {
-            isLoading.value = false
+            if (requestId === latestSubtitleRequestId) {
+                isLoading.value = false
+            }
         }
     }
 

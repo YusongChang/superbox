@@ -86,6 +86,7 @@ icon="pi pi-check" label="儲存" size="small" class="save-btn" :loading="updati
 <script setup lang="ts">
 import type { Note, NoteListResponse, NoteCreateUpdateResponse, NoteDeleteResponse } from '~/types'
 import { useToast } from 'primevue/usetoast'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 import { useConfirm } from 'primevue/useconfirm'
 
 const props = defineProps<{
@@ -155,17 +156,24 @@ const formatDate = (dateStr: string) => {
 
 /** 取得筆記列表 */
 const fetchNotes = async () => {
-  if (!props.videoName) return
+  const requestedVideo = props.videoName
+  if (!requestedVideo) return
   loading.value = true
   try {
-    const res = await backendApi.post<NoteListResponse>('/note/list', {
-      subject_string: props.subjectString,
-      course_seq: Number(props.courseSeq),
-      video_name: props.videoName,
-      page: 1,
-      per_page: 100,
-      sort: 'desc'
-    })
+    const res = await backendApi.post<NoteListResponse>(
+      '/note/list',
+      {
+        subject_string: props.subjectString,
+        course_seq: Number(props.courseSeq),
+        video_name: requestedVideo,
+        page: 1,
+        per_page: 100,
+        sort: 'desc'
+      },
+      { timeout: API_TIMEOUT.background },
+    )
+    // 影片已切換，丟棄舊影片的回應
+    if (props.videoName !== requestedVideo) return
     if (res.data.error_code === 0 && res.data.data) {
       notes.value = res.data.data.list
       totalCount.value = res.data.data.pagination.total
@@ -173,7 +181,9 @@ const fetchNotes = async () => {
   } catch (e) {
     console.error('取得筆記失敗', e)
   } finally {
-    loading.value = false
+    if (props.videoName === requestedVideo) {
+      loading.value = false
+    }
   }
 }
 

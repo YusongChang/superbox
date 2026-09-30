@@ -60,6 +60,7 @@
 <script setup lang="ts">
 import { useToast } from 'primevue/usetoast'
 import { marked } from 'marked'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 import type { AiAssistantMessage } from '~/types'
 
 type Message = AiAssistantMessage
@@ -132,7 +133,7 @@ const sendMessage = async () => {
             course_seq: props.courseSeq,
             question: userQuestion,
             session_id: sessionId.value
-        })
+        }, { timeout: API_TIMEOUT.ai })
 
         const data = response.data
         if (data.error_code === 0) {

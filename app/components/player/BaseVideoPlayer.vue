@@ -288,8 +288,8 @@
         </Transition>
 
         <!-- Watermark Overlay -->
-        <div v-if="watermarkText && watermarkVisible" class="watermark-overlay"
-          :style="{ top: watermarkPosition.top, left: watermarkPosition.left, color: watermarkColor }">
+        <div v-if="watermarkText && watermarkVisible" ref="watermarkEl" :class="watermarkClass"
+          :style="watermarkStyle">
           {{ watermarkText }}
         </div>
 
@@ -498,6 +498,12 @@ import { useToast } from 'primevue/usetoast'
 import { useSubtitles } from '~/composables/useSubtitles'
 import { useBackendApi } from '~/composables/useBackendApi'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
+import {
+  inspectWatermark,
+  expectedWatermarkState,
+  type WatermarkExpectation,
+  type WatermarkTamperReason,
+} from '~/composables/useWatermarkGuard'
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -993,10 +999,30 @@ let networkRetryTimeout: ReturnType<typeof setTimeout> | null = null
 // 防呆機制相關
 const watermarkVisible = ref(true)
 const isFirstShow = ref(true)
+const watermarkEl = ref<HTMLElement | null>(null)
+/** 每次掛載隨機產生的 class，讓外部既成的 CSS 選擇器失效 */
+const watermarkClass = `wm-${Math.random().toString(36).slice(2, 10)}`
 let watermarkObserver: MutationObserver | null = null
 let watermarkInterval: ReturnType<typeof setInterval> | null = null
-let watermarkCycleTimeout: ReturnType<typeof setTimeout> | null = null
 let watermarkHighlightTimeout: ReturnType<typeof setTimeout> | null = null
+
+// 浮水印時程與偵測門檻
+const WATERMARK_SHOW_MS = 3 * 60 * 1000 // 顯示 3 分鐘
+const WATERMARK_HIDE_MS = 10 * 60 * 1000 // 隱藏 10 分鐘
+const WATERMARK_GRACE_MS = 2000 // 切換點前後不判定
+const WATERMARK_SETTLE_MS = 2000 // 顯示後穩定時間，之後才開始偵測
+const WATCHDOG_STALL_MS = 5000 // 偵測迴圈停止超過此時間即列為可疑
+const WATCHDOG_CONFIRM_MS = 5000 // 可疑狀態持續超過此時間即判定竄改
+
+// 偵測狀態（刻意使用非響應式變數，避免被 Vue DevTools 修改）
+let watermarkContainer: HTMLElement | null = null
+let watermarkExpectation: WatermarkExpectation | null = null
+let isProtectionActive = false
+let isProtectionReady = false
+let cycleStartedAt = 0
+let shownByGuardAt = 0
+let lastIntervalTickAt = 0
+let stallSuspectedAt = 0
 
 // 浮水印顏色相關
 const WATERMARK_COLOR_DEFAULT = 'rgba(255, 255, 255, 0.38)'
@@ -1005,6 +1031,20 @@ const watermarkColor = ref(WATERMARK_COLOR_DEFAULT)
 
 // 浮水印動態位置
 const watermarkPosition = ref({ top: '3%', left: '3%' })
+
+// 浮水印樣式以 inline style 綁定（不依賴固定 class，配合隨機 class 防止外部 CSS 覆寫）
+const watermarkStyle = computed(() => ({
+  position: 'absolute' as const,
+  top: watermarkPosition.value.top,
+  left: watermarkPosition.value.left,
+  color: watermarkColor.value,
+  fontSize: '1.5rem',
+  fontWeight: 'bold',
+  pointerEvents: 'none' as const,
+  zIndex: 999,
+  userSelect: 'none' as const,
+  transition: 'top 1s ease-in-out, left 1s ease-in-out',
+}))
 
 // 偵測是否為行動裝置尺寸與方向
 const isMobile = ref(false)
@@ -1159,6 +1199,7 @@ onMounted(() => {
 
     player.on('timeupdate', () => {
       emit('timeupdate', player?.currentTime())
+      checkWatermarkWatchdog()
     })
 
     player.on('ended', () => {
@@ -1471,7 +1512,7 @@ watch(() => props.isTheaterMode, (isActive: boolean | undefined) => {
 })
 
 // === 浮水印防竄改保護邏輯 ===
-const handleTamperingDetected = () => {
+const handleTamperingDetected = (reason: WatermarkTamperReason) => {
   // 發現竄改，立即停止監聽避免無窮迴圈
   cleanUpWatermarkProtection()
 
@@ -1486,7 +1527,7 @@ const handleTamperingDetected = () => {
   // 通知父元件解除模擬全螢幕
   emit('exit-fake-fullscreen')
 
-  console.error('偵測到竄改行為, 強制登出!')
+  console.error(`偵測到竄改行為 (${reason}), 強制登出!`)
   toast.add({
     severity: 'error',
     summary: '警告',
@@ -1498,6 +1539,7 @@ const handleTamperingDetected = () => {
 }
 
 const cleanUpWatermarkProtection = () => {
+  isProtectionActive = false
   if (watermarkObserver) {
     watermarkObserver.disconnect()
     watermarkObserver = null
@@ -1505,10 +1547,6 @@ const cleanUpWatermarkProtection = () => {
   if (watermarkInterval) {
     clearInterval(watermarkInterval)
     watermarkInterval = null
-  }
-  if (watermarkCycleTimeout) {
-    clearTimeout(watermarkCycleTimeout)
-    watermarkCycleTimeout = null
   }
   if (watermarkHighlightTimeout) {
     clearTimeout(watermarkHighlightTimeout)
@@ -1535,34 +1573,134 @@ const updateWatermarkPosition = () => {
   }
 }
 
-/**
- * 實作浮水印顯示 3 分鐘、消失 10 分鐘的循環邏輯
- */
-const startWatermarkCycle = () => {
-  // 1. 顯示 3 分鐘
-  watermarkVisible.value = true
+/** 目前時程下是否應該執行偵測：應顯示、且迴圈顯示後已穩定 */
+const shouldInspectWatermark = (now: number): boolean => {
+  if (!isProtectionReady || shownByGuardAt === 0) return false
+  const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, WATERMARK_HIDE_MS, WATERMARK_GRACE_MS)
+  return phase === 'visible' && now - shownByGuardAt >= WATERMARK_SETTLE_MS
+}
 
-  // 若不是第一次顯示，則在出現時隨機變換位置
+/** 進入顯示階段：顯示、換位置（非首次）、前 5 秒橘色高亮 */
+const showWatermarkPhase = (now: number) => {
   if (!isFirstShow.value) {
     updateWatermarkPosition()
   }
+  watermarkVisible.value = true
+  shownByGuardAt = now
 
-  // 顯示時前 5 秒使用橘色高亮，第 6 秒恢復為預設白色
   watermarkColor.value = WATERMARK_COLOR_HIGHLIGHT
+  if (watermarkHighlightTimeout) clearTimeout(watermarkHighlightTimeout)
   watermarkHighlightTimeout = setTimeout(() => {
     watermarkColor.value = WATERMARK_COLOR_DEFAULT
-  }, 5 * 1000) // 5 秒
+  }, 5 * 1000)
+}
 
-  watermarkCycleTimeout = setTimeout(() => {
-    // 2. 消失 10 分鐘
+/**
+ * 單一驅動迴圈：先偵測、再依獨立時程驅動顯示／隱藏
+ * 由 setInterval 每秒呼叫；watchdog 在迴圈停擺時也會代為呼叫
+ */
+const runWatermarkTick = () => {
+  if (!isProtectionActive || !watermarkContainer || !watermarkExpectation) return
+  const now = Date.now()
+
+  // 1. 偵測
+  if (shouldInspectWatermark(now)) {
+    const reason = inspectWatermark(watermarkEl.value, watermarkContainer, watermarkExpectation)
+    if (reason) {
+      handleTamperingDetected(reason)
+      return
+    }
+  }
+
+  // 2. 驅動顯示／隱藏
+  if (!isProtectionReady) return
+  const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, WATERMARK_HIDE_MS, WATERMARK_GRACE_MS)
+  if (phase === 'visible' && shownByGuardAt === 0) {
+    showWatermarkPhase(now)
+  } else if (phase === 'hidden' && shownByGuardAt !== 0) {
     watermarkVisible.value = false
-    isFirstShow.value = false // 第一次顯示結束
+    shownByGuardAt = 0
+    isFirstShow.value = false
+  }
+}
 
-    watermarkCycleTimeout = setTimeout(() => {
-      // 3. 重新開始循環
-      startWatermarkCycle()
-    }, 10 * 60 * 1000) // 10 分鐘
-  }, 3 * 60 * 1000) // 3 分鐘
+/**
+ * Watchdog：由影片 timeupdate 觸發
+ * 偵測迴圈停擺（例如計時器被全部清除）時先代為執行偵測；
+ * 停擺持續超過 WATCHDOG_CONFIRM_MS 仍未恢復，才判定為竄改
+ * （休眠喚醒、背景分頁恢復時迴圈約 1 秒內就會恢復，不會誤判）
+ */
+const checkWatermarkWatchdog = () => {
+  if (!isProtectionActive || !isProtectionReady) return
+  if (document.visibilityState !== 'visible') return
+  if (!player || player.paused()) return
+
+  const now = Date.now()
+  if (now - lastIntervalTickAt <= WATCHDOG_STALL_MS) return
+
+  if (stallSuspectedAt === 0) {
+    stallSuspectedAt = now
+  } else if (now - stallSuspectedAt > WATCHDOG_CONFIRM_MS) {
+    handleTamperingDetected('stalled')
+    return
+  }
+  runWatermarkTick()
+}
+
+const initWatermarkProtection = () => {
+  const container = (player?.el() as HTMLElement | undefined) ?? document.querySelector<HTMLElement>('.video-js')
+  if (!container || !props.watermarkText) return
+
+  const now = Date.now()
+  watermarkContainer = container
+  watermarkExpectation = {
+    text: props.watermarkText,
+    allowedColors: [WATERMARK_COLOR_DEFAULT, WATERMARK_COLOR_HIGHLIGHT],
+  }
+  isProtectionActive = true
+  isProtectionReady = false
+  cycleStartedAt = now
+  lastIntervalTickAt = now
+  stallSuspectedAt = 0
+
+  // 首次顯示（初始 watermarkVisible 已為 true）
+  showWatermarkPhase(now)
+
+  // 影片可播放後才正式啟動偵測，給予影片與 CSS 初始動畫充分的讀取時間
+  if (player) {
+    if (player.readyState() >= 2) {
+      isProtectionReady = true
+    } else {
+      player.one('canplay', () => {
+        isProtectionReady = true
+      })
+    }
+  } else {
+    setTimeout(() => { isProtectionReady = true }, 3000)
+  }
+
+  // 1. 監聽浮水印節點被移除
+  watermarkObserver = new MutationObserver((mutations: MutationRecord[]) => {
+    if (!shouldInspectWatermark(Date.now())) return // 隱藏階段由迴圈自行移除，不視為竄改
+
+    const removed = mutations.some((mutation: MutationRecord) =>
+      mutation.type === 'childList' &&
+      Array.from(mutation.removedNodes).some((node: Node) =>
+        (node as HTMLElement).classList?.contains(watermarkClass),
+      ),
+    )
+    if (removed) {
+      handleTamperingDetected('missing')
+    }
+  })
+  watermarkObserver.observe(container, { childList: true, subtree: true })
+
+  // 2. 每秒執行偵測與顯示驅動
+  watermarkInterval = setInterval(() => {
+    lastIntervalTickAt = Date.now()
+    stallSuspectedAt = 0
+    runWatermarkTick()
+  }, 1000)
 }
 
 // === 全螢幕時切換全域 touch-action 與更新按鈕圖示 ===
@@ -1590,114 +1728,6 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
     fakeBtn.setAttribute('aria-label', fullscreen ? '離開全螢幕' : '模擬全螢幕')
   }
 })
-
-const initWatermarkProtection = () => {
-  const container = document.querySelector('.video-js')
-  if (!container) return
-
-  // 監聽影片載入完成事件後才正式啟動防呆機制，給予影片與 CSS 初始動畫充分的讀取時間
-  let isProtectionReady = false
-
-  if (player) {
-    // 若影片已經有足夠資料可播放 (避免快取跳過事件)
-    if (player.readyState() >= 2) {
-      isProtectionReady = true
-    } else {
-      // 否則等待載入完成事件
-      player.on('canplay', () => {
-        isProtectionReady = true
-      })
-    }
-  } else {
-    // 預防萬一沒有 player 的 fallback
-    setTimeout(() => { isProtectionReady = true }, 3000)
-  }
-
-  // 1. 使用 MutationObserver 監聽 DOM 節點增刪
-  watermarkObserver = new MutationObserver((mutations: MutationRecord[]) => {
-    if (!isProtectionReady) return // 忽略載入期間的 DOM/Style 變化
-    if (!watermarkVisible.value) return // 隱藏期間不檢查節點移除 (因為 v-if 會主動移除)
-
-    let triggered = false
-    mutations.forEach((mutation: MutationRecord) => {
-      // 防禦節點被移除
-      if (mutation.type === 'childList') {
-        mutation.removedNodes.forEach((node: Node) => {
-          if ((node as HTMLElement).classList && (node as HTMLElement).classList.contains('watermark-overlay')) {
-            triggered = true
-          }
-        })
-      }
-    })
-
-    if (triggered) {
-      handleTamperingDetected()
-    }
-  })
-
-  // 監聽影片容器的子節點變動
-  watermarkObserver.observe(container, {
-    childList: true,
-    subtree: true
-  })
-
-  // 2. 定期輪詢驗證浮水印是否被隱藏或移出容器範圍
-  watermarkInterval = setInterval(() => {
-    if (!isProtectionReady) return // 忽略載入期間的排版變動
-    if (!watermarkVisible.value) return // 隱藏期間不進行竄改檢查 (使用者自行顯示不觸發保護)
-
-    const wmNode = document.querySelector('.watermark-overlay') as HTMLElement
-    if (!wmNode || !container) {
-      handleTamperingDetected()
-      return
-    }
-
-    const computedStyle = window.getComputedStyle(wmNode)
-
-    // 優先檢查樣式，防止被惡意隱藏 (如 display: none 導致寬高為 0 誤報尚未載入完成)
-    if (
-      computedStyle.display === 'none' ||
-      computedStyle.visibility === 'hidden' ||
-      computedStyle.visibility === 'collapse' ||
-      parseFloat(computedStyle.opacity) < 0.1 ||
-      parseInt(computedStyle.zIndex) < 0 ||
-      computedStyle.position !== 'absolute'
-    ) {
-      handleTamperingDetected()
-      return
-    }
-
-    // 檢查顏色值是否被竄改：僅允許預設白色與橘色高亮兩種合法顏色
-    const currentColor = computedStyle.color.replace(/\s/g, '')
-    const allowedDefault = WATERMARK_COLOR_DEFAULT.replace(/\s/g, '')
-    const allowedHighlight = WATERMARK_COLOR_HIGHLIGHT.replace(/\s/g, '')
-    if (currentColor !== allowedDefault && currentColor !== allowedHighlight) {
-      handleTamperingDetected()
-      return
-    }
-
-    const containerRect = container.getBoundingClientRect()
-    const wmRect = wmNode.getBoundingClientRect()
-
-    // 如果影片容器尚未完全出現或浮水印尚未取得正確寬高，跳過此次檢查，預防剛載入時的誤差誤判
-    if (containerRect.width === 0 || containerRect.height === 0 || wmRect.width === 0) return
-
-    // 邊界檢查：浮水印四邊必須落在容器內應。給予 20px 的誤差寬容度，避免 CSS transition 動畫過程或捲軸計算產生瞬時溢出
-    const tolerance = 20
-    const isOutOfBounds =
-      wmRect.top < containerRect.top - tolerance ||
-      wmRect.left < containerRect.left - tolerance ||
-      wmRect.bottom > containerRect.bottom + tolerance ||
-      wmRect.right > containerRect.right + tolerance
-
-    if (isOutOfBounds) {
-      handleTamperingDetected()
-    }
-  }, 1000)
-
-  // 3. 啟動顯示/隱藏循環
-  startWatermarkCycle()
-}
 
 </script>
 
@@ -1731,19 +1761,6 @@ const initWatermarkProtection = () => {
   display: inline-block;
   line-height: 1.5;
   transition: background-color 0.3s ease, color 0.3s ease;
-}
-
-.watermark-overlay {
-  position: absolute;
-  /* top 與 left 由 JS 動態綁定 */
-  color: rgba(255, 255, 255, 0.38);
-  font-size: 1.5rem;
-  font-weight: bold;
-  pointer-events: none;
-  z-index: 999;
-  /* text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); */
-  user-select: none;
-  transition: top 1s ease-in-out, left 1s ease-in-out;
 }
 
 /* ============================

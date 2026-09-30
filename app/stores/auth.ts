@@ -7,6 +7,7 @@ import { useUiStore } from '~/stores/ui'
 import { clearCourseCache } from '~/composables/useCourseCache'
 import { clearFavoriteCache } from '~/composables/useFavoriteCache'
 import type { ApiAppConfig } from '~/types'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 // API 端點常數
 const ASSIGN_SITE_API = 'https://cms89.aivod.com.tw:4431/api/assign-site'
@@ -73,7 +74,8 @@ export const useAuthStore = defineStore('auth', () => {
       const response = await axios.get<AssignSiteResponse>(ASSIGN_SITE_API, {
         headers: {
           Authorization: token.value ? `Bearer ${token.value}` : undefined
-        }
+        },
+        timeout: API_TIMEOUT.background,
       })
 
       const data = response.data
@@ -234,7 +236,8 @@ export const useAuthStore = defineStore('auth', () => {
       const response = await axios.post<HeartbeatResponse>(HEARTBEAT_API, { site_id: assignedSiteId.value, client: 'web' }, {
         headers: {
           Authorization: `Bearer ${token.value}`
-        }
+        },
+        timeout: API_TIMEOUT.background,
       })
 
       const data = response.data

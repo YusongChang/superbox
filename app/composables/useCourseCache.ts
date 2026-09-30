@@ -3,6 +3,7 @@ import { compressionUtils } from '~/utils/compression'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore } from '~/stores/course'
 import { useBackendApi } from '~/composables/useBackendApi'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 import type {
   CachedVideoItem,
   CachedCourseItem,
@@ -142,7 +143,9 @@ export const useCourseCache = (): UseCourseCacheReturn => {
 
     // 並行發送
     const promises = flatRequests.map(req =>
-      api.post<ApiVideoListResponse>('/video-list', req.payload).then((res) => ({
+      api.post<ApiVideoListResponse>('/video-list', req.payload, {
+        timeout: API_TIMEOUT.background,
+      }).then((res) => ({
         req,
         data: res.data
       }))

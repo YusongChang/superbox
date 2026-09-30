@@ -2,6 +2,7 @@ import { ref, type Ref } from 'vue'
 import LZString from 'lz-string'
 import { useAuthStore } from '~/stores/auth'
 import { useBackendApi } from '~/composables/useBackendApi'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 import type { CachedFavoriteItem, FavoriteListResponse } from '~/types'
 
 const isSyncing: Ref<boolean> = ref(false)
@@ -85,7 +86,7 @@ export const useFavoriteCache = (): UseFavoriteCacheReturn => {
   const fetchFavoriteList = async () => {
     const response = await api.post<FavoriteListResponse>('/favorite-list/list', {
       per_page: 1000
-    })
+    }, { timeout: API_TIMEOUT.background })
 
     const data = response.data
     if (data.error_code !== 0) {
