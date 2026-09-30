@@ -7,7 +7,7 @@
 
 | # | 需求 | 成功條件 |
 |---|---|---|
-| 1 | 移除浮水印即自動登出 | 下列任一竄改在 ≤ 2 秒內觸發強制登出：移除節點、隱藏（任一祖先）、改文字、縮小/裁切/濾鏡/透明填色、用 Vue DevTools 改 `watermarkVisible`、清除所有計時器後繼續播放。正常觀看不誤觸。 |
+| 1 | 移除浮水印即自動登出 | 浮水印顯示期間，下列任一竄改在 ≤ 2 秒內觸發強制登出：移除節點、隱藏（任一祖先）、改文字、縮小/裁切/濾鏡/透明填色、用 Vue DevTools 改 `watermarkVisible`。清除所有計時器後繼續播放，則在 ≤ 10 秒內觸發（需與電腦休眠喚醒、背景分頁節流區分）。正常觀看不誤觸。 |
 | 2 | 精簡不當/過多的 API 請求 | 進入看課頁不再逐部影片打 `/play-record/info`；頁面切換不重複下載 5 分鐘內已取得的播放紀錄；公告置頂 5 分鐘內不重抓；切換影片後舊回應不覆蓋新資料。 |
 | 3 | 不讓 UI 暴露 API 位置 | 正式版 console 無任何輸出；無 client source map；`useBackendApi` 不再印出網址。（Network 分頁仍可見請求，這是瀏覽器本質，不在範圍內。） |
 | 4 | 資料讀不到就略過，以播放為主 | 取得播放網址後即可播放；進度、字幕、收藏、課程快取任一失敗或變慢都不阻擋播放，也不跳出阻擋式遮罩。 |
@@ -102,7 +102,7 @@ export function expectedWatermarkState(
 
 **`handleVideoSwitch`**：`loadSubtitles` 不 await。其餘不變。
 
-**`useSubtitles`**：失敗時不再跳 toast，只設定 `loadError` 並清空字幕；timeout 用 background。
+**`useSubtitles`**：失敗時不再跳 toast，只設定 `loadError` 並清空字幕；timeout 用 background。字幕改為不 await 之後，快速切換影片時舊影片的字幕回應可能晚到，因此加上遞增的請求編號，只套用最新一次請求的結果。
 
 **`app.vue` 全螢幕同步遮罩**：路徑以 `/courses/` 開頭時不顯示（同步仍在背景進行）。其他頁面行為不變。
 
@@ -121,7 +121,7 @@ heartbeat 逾時屬於網路層錯誤，現有邏輯會保持登入，行為正�
 ### B. 請求精簡（#2）
 
 1. **移除逐部影片的進度請求**：刪除 `[id].vue` 的 `fetchAllVideoProgress`。若 `useProgressCache.fetchSingleVideoProgress` 沒有其他呼叫者，一併移除。進度一律來自 `/play-record/list`（由 `app.vue` 觸發同步），並由既有的 `watch(progressCache.progressData)` 套用到清單。
-2. **`useProgressCache` 5 分鐘新鮮期**：新增模組層級的 `lastFetchedAt`。`checkAndRefreshCache(force = false)` 在資料已存在且距上次成功抓取未滿 5 分鐘時直接返回；失敗不更新 `lastFetchedAt`。`student-area.vue` 維持不帶 `force` 的呼叫（本地儲存的進度已由 `updateVideoProgress` 即時寫入）。
+2. **`useProgressCache` 5 分鐘新鮮期**：新增模組層級的 `lastFetchedAt`。`checkAndRefreshCache(force = false)` 在距上次成功抓取未滿 5 分鐘時直接返回；失敗不更新 `lastFetchedAt`，且保留既有的 `progressData`（不再清空，避免蓋掉本地剛儲存的進度）。`student-area.vue` 維持不帶 `force` 的呼叫（本地儲存的進度已由 `updateVideoProgress` 即時寫入）。
 3. **置頂公告快取**：`ClassList.vue` 的置頂公告改用模組層級的 `{ data, fetchedAt }`，5 分鐘內重用；失敗不寫入快取。
 4. **舊回應防護**：`CourseOutline.vue` 與 `NoteTaker.vue` 在請求前記下 `videoName`，回應回來時若 `props.videoName` 已改變就丟棄。
 
@@ -144,7 +144,10 @@ heartbeat 逾時屬於網路層錯誤，現有邏輯會保持登入，行為正�
   2. **驅動顯示**：`'visible'` → 若 `watermarkVisible` 原本為 false，就設為 true、記錄 `shownByGuardAt`、隨機換位置（非首次）、橘色高亮 5 秒；`'hidden'` → 設為 false；`'uncertain'` → 不變。
   
   原本 `startWatermarkCycle` 的巢狀 `setTimeout` 移除（高亮 5 秒的 timeout 保留）。這樣背景分頁的計時器節流不會讓實際狀態與預期脫節；切回分頁時，第一次顯示後要滿 2 秒才偵測，避免誤判。
-- **Watchdog**：偵測迴圈每次執行時更新 `lastCheckAt`。在播放器的 `timeupdate` 中，若 `document.visibilityState === 'visible'`、影片正在播放、保護已就緒，且 `now - lastCheckAt > 5000`，就以 `stalled` 觸發。
+- **Watchdog**：只有 `setInterval` 的迴圈會更新 `lastIntervalTickAt`。在播放器的 `timeupdate` 中（僅在頁面可見、影片播放中、保護已就緒時判定）：
+  - 若 `now - lastIntervalTickAt > 5000`，先記下 `stallSuspectedAt`，並由 watchdog 代為執行一次偵測（讓保護持續有效）。
+  - 若懷疑狀態持續超過 5000ms，迴圈仍未恢復，就以 `stalled` 觸發。
+  - 迴圈恢復時清除懷疑狀態。休眠喚醒或背景分頁恢復後，迴圈會在約 1 秒內恢復，不會誤判。
 - **MutationObserver**：保留對節點移除的監聽。觸發條件與偵測步驟相同（狀態為 `'visible'` 且 `shownByGuardAt` 已滿 2 秒），不讀取 `watermarkVisible`。迴圈自己把浮水印設為隱藏時造成的移除，會因狀態為 `'hidden'` 而不觸發。
 - **觸發動作不變**：沿用現有的 `handleTamperingDetected()`（暫停、退出全螢幕、toast、`authStore.handleTokenExpired()`）。
 
