@@ -16,8 +16,13 @@ export const API_TIMEOUT = {
  * 是否為可重試的錯誤：axios 錯誤且沒有 response（網路層錯誤或逾時）。
  * 已取消的請求（ERR_CANCELED）、有 response 的 HTTP 錯誤、非 axios 錯誤皆回傳 false。
  */
-export function isRetryableNetworkError(_error: unknown): boolean {
-  throw new Error('not implemented')
+export function isRetryableNetworkError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const err = error as { isAxiosError?: boolean; response?: unknown; code?: string }
+  if (err.isAxiosError !== true) return false
+  if (err.code === 'ERR_CANCELED') return false
+  // 沒有 response 代表網路層錯誤（斷線、DNS、逾時 ECONNABORTED / ETIMEDOUT）
+  return !err.response
 }
 
 /**
@@ -25,6 +30,14 @@ export function isRetryableNetworkError(_error: unknown): boolean {
  * @param fn 要執行的請求
  * @param retries 額外重試次數，預設 1
  */
-export function withNetworkRetry<T>(_fn: () => Promise<T>, _retries = 1): Promise<T> {
-  throw new Error('not implemented')
+export async function withNetworkRetry<T>(fn: () => Promise<T>, retries = 1): Promise<T> {
+  let attempt = 0
+  for (;;) {
+    try {
+      return await fn()
+    } catch (error) {
+      if (attempt >= retries || !isRetryableNetworkError(error)) throw error
+      attempt++
+    }
+  }
 }
