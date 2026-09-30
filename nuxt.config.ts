@@ -15,6 +15,18 @@ export default defineNuxtConfig({
     }
   },
   devtools: { enabled: true },
+  // 正式版不輸出 client source map，避免暴露原始碼與 API 路徑
+  sourcemap: {
+    client: false
+  },
+  // 正式版移除所有 console 與 debugger，避免在瀏覽器 console 暴露 API 網址
+  $production: {
+    vite: {
+      esbuild: {
+        drop: ['console', 'debugger']
+      }
+    }
+  },
   app: {
     head: {
       link: [

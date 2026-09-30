@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { useAuthStore } from '~/stores/auth'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 export const useBackendApi = () => {
     const authStore = useAuthStore()
@@ -9,14 +10,10 @@ export const useBackendApi = () => {
 
     const api = axios.create({
         baseURL: `https://${apiDomainPrefix.value}.aivod.com.tw/backend/api`,
-        timeout: 10000, // 全域 API 超時 10 秒
+        timeout: API_TIMEOUT.critical, // 預設使用播放關鍵路徑的逾時；背景資料與 AI 請求由呼叫端覆寫
     })
 
     api.interceptors.request.use((config) => {
-
-        const env = import.meta.server ? `SERVER (PID: ${process.pid})` : 'CLIENT (Browser)'
-        console.log(`[API-CALL] [${env}] URL: ${config.baseURL}${config.url} | Time: ${new Date().toLocaleString()}`)
-
         if (authStore.token) {
             config.headers.Authorization = `Bearer ${authStore.token}`
         }

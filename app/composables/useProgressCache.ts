@@ -1,10 +1,15 @@
 import { useBackendApi } from '~/composables/useBackendApi'
-import type { ApiPlayRecordInfoResponse, ApiPlayRecordInfoData, ProgressRecord } from '~/types'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
+import type { ProgressRecord } from '~/types'
 
 // 模組層級狀態（單例共享）
 const isProgressSyncing = ref(false)
 const progressData = ref<ProgressRecord[]>([])
 let syncPromise: Promise<void> | null = null
+/** 播放紀錄新鮮期：5 分鐘內不重複下載（本地儲存的進度已由 updateVideoProgress 即時寫入） */
+const PROGRESS_FRESH_MS = 5 * 60 * 1000
+/** 上次成功取得播放紀錄的時間戳；失敗不更新 */
+let lastFetchedAt = 0
 
 /**
  * 播放紀錄記憶體同步 Composable
@@ -16,11 +21,16 @@ export const useProgressCache = () => {
 
   /**
    * 檢查並同步播放紀錄
-   * 進入學生專區時觸發，強制抓取最新資料
+   * @param force 是否忽略新鮮期強制重新抓取
    */
-  const checkAndRefreshCache = async (): Promise<void> => {
+  const checkAndRefreshCache = async (force = false): Promise<void> => {
     //只在瀏覽器端執行，SSR 伺服器端直接中斷！
     if (!import.meta.client) return
+
+    // 5 分鐘內已成功取得過，直接使用記憶體資料
+    if (!force && lastFetchedAt > 0 && Date.now() - lastFetchedAt < PROGRESS_FRESH_MS) {
+      return
+    }
 
     // 如果已有正在進行中的同步 Promise，直接共用
     if (syncPromise) {
@@ -45,46 +55,24 @@ export const useProgressCache = () => {
   const fetchProgress = async (): Promise<void> => {
     isProgressSyncing.value = true
     try {
-      const response = await api.post('/play-record/list', {
-        per_page: 3000
-      })
+      const response = await api.post(
+        '/play-record/list',
+        { per_page: 3000 },
+        { timeout: API_TIMEOUT.background },
+      )
 
       if (response.data?.error_code === 0 && Array.isArray(response.data.data)) {
         progressData.value = response.data.data
+        lastFetchedAt = Date.now()
       } else {
-        progressData.value = []
+        // 失敗時保留既有資料，避免蓋掉本地剛儲存的進度
         console.error('[useProgressCache] 取得播放紀錄失敗:', response.data?.message)
       }
     } catch (error) {
-      progressData.value = []
+      // 失敗時保留既有資料，避免蓋掉本地剛儲存的進度
       console.error('[useProgressCache] 取得播放紀錄失敗:', error)
     } finally {
       isProgressSyncing.value = false
-    }
-  }
-
-  /**
-   * 取得單一影片播放紀錄 (/backend/api/play-record/info)
-   * @param subjectstring 科目編碼
-   * @param videoName 影片編碼
-   */
-  const fetchSingleVideoProgress = async (
-    subject_string: string,
-    videoName: string
-  ): Promise<ApiPlayRecordInfoData | null> => {
-    try {
-      const response = await api.post<ApiPlayRecordInfoResponse>('/play-record/info', {
-        subject_string,
-        video_name: videoName
-      })
-
-      if (response.data?.error_code === 0 && response.data?.data) {
-        return response.data.data
-      }
-      return null
-    } catch (error) {
-      console.error(`[useProgressCache] 取得單一影片播放紀錄失敗 (${videoName}):`, error)
-      return null
     }
   }
 
@@ -143,7 +131,6 @@ export const useProgressCache = () => {
     isProgressSyncing,
     progressData,
     checkAndRefreshCache,
-    fetchSingleVideoProgress,
     getVideoProgress,
     getCourseName,
     updateVideoProgress
