@@ -269,6 +269,87 @@ describe('inspectWatermark', () => {
   })
 })
 
+describe('inspectWatermark 契約修訂 R1', () => {
+  const fillOf = (v: string) => ({
+    getPropertyValue: (n: string) => (n === '-webkit-text-fill-color' ? v : ''),
+  })
+  const NARROW = { left: 0, top: 0, right: 360, bottom: 203, width: 360, height: 203 }
+  const run = (opts: Opts) => {
+    const { node, container } = setup(opts)
+    return inspectWatermark(node, container, expected)
+  }
+
+  it('R1-1 node opacity 0.3 回傳 hidden', () => {
+    expect(run({ node: { opacity: '0.3' } })).toBe('hidden')
+  })
+  it('R1-2 node opacity 0.5 回傳 null', () => {
+    expect(run({ node: { opacity: '0.5' } })).toBeNull()
+  })
+  it('R1-3 祖先 wrapper opacity 0.4 回傳 hidden', () => {
+    expect(run({ wrapper: { opacity: '0.4' } })).toBe('hidden')
+  })
+  it('R1-4 Dark Reader 類調色 rgba(232, 230, 227, 0.38) 回傳 null', () => {
+    expect(run({ node: { color: 'rgba(232, 230, 227, 0.38)' } })).toBeNull()
+  })
+  it('R1-5 rgb(255, 255, 255)（alpha 1）回傳 null', () => {
+    expect(run({ node: { color: 'rgb(255, 255, 255)' } })).toBeNull()
+  })
+  it('R1-6 alpha 0.1 回傳 color', () => {
+    expect(run({ node: { color: 'rgba(255, 255, 255, 0.1)' } })).toBe('color')
+  })
+  it('R1-7 偏離允許色 rgba(0, 0, 255, 0.38) 回傳 color', () => {
+    expect(run({ node: { color: 'rgba(0, 0, 255, 0.38)' } })).toBe('color')
+  })
+  it('R1-8 空白/斜線語法 rgb(255 255 255 / 0.38) 回傳 null', () => {
+    expect(run({ node: { color: 'rgb(255 255 255 / 0.38)' } })).toBeNull()
+  })
+  it('R1-9 無法解析的顏色回傳 color', () => {
+    expect(run({ node: { color: 'not-a-color' } })).toBe('color')
+  })
+  it('R1-10 fill rgba(240, 240, 240, 0.4) 回傳 null', () => {
+    expect(run({ node: fillOf('rgba(240, 240, 240, 0.4)') })).toBeNull()
+  })
+  it('R1-11 fill currentcolor 回傳 null', () => {
+    expect(run({ node: fillOf('currentcolor') })).toBeNull()
+  })
+  it('R1-12 fill alpha 0.05 回傳 fill', () => {
+    expect(run({ node: fillOf('rgba(255, 255, 255, 0.05)') })).toBe('fill')
+  })
+  it('R1-13 overflow hidden 回傳 clipped', () => {
+    expect(run({ node: { overflow: 'hidden' } })).toBe('clipped')
+  })
+  it('R1-14 overflowX clip 回傳 clipped', () => {
+    expect(run({ node: { overflowX: 'clip' } })).toBe('clipped')
+  })
+  it('R1-15 overflow 三者皆 visible 回傳 null', () => {
+    expect(run({ node: { overflow: 'visible', overflowX: 'visible', overflowY: 'visible' } })).toBeNull()
+  })
+  it('R1-16 textIndent -9999px 回傳 clipped', () => {
+    expect(run({ node: { textIndent: '-9999px' } })).toBe('clipped')
+  })
+  it('R1-17 textIndent 0px 回傳 null', () => {
+    expect(run({ node: { textIndent: '0px' } })).toBeNull()
+  })
+  it('R1-18 窄容器內可見比例 0.4 回傳 out-of-bounds', () => {
+    expect(run({
+      containerRect: NARROW,
+      nodeRect: { left: 300, top: 20, right: 450, bottom: 52, width: 150, height: 32 },
+    })).toBe('out-of-bounds')
+  })
+  it('R1-19 窄容器內可見比例約 0.93 回傳 null', () => {
+    expect(run({
+      containerRect: NARROW,
+      nodeRect: { left: 220, top: 20, right: 370, bottom: 52, width: 150, height: 32 },
+    })).toBeNull()
+  })
+  it('R1-20 窄容器內可見比例約 0.72 回傳 out-of-bounds', () => {
+    expect(run({
+      containerRect: NARROW,
+      nodeRect: { left: 250, top: 180, right: 400, bottom: 212, width: 150, height: 32 },
+    })).toBe('out-of-bounds')
+  })
+})
+
 describe('expectedWatermarkState', () => {
   const show = 180000
   const hide = 600000

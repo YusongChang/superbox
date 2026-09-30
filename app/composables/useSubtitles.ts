@@ -80,6 +80,7 @@ export const useSubtitles = () => {
     // 載入並解析 VTT 字幕檔（背景載入，失敗時略過，不打擾使用者）
     const loadSubtitles = async (videoFileId: string) => {
         const requestId = ++latestSubtitleRequestId
+        parsedSubtitles.value = []
         isLoading.value = true
         loadError.value = null
 

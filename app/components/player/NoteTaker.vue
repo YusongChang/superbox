@@ -181,7 +181,7 @@ const fetchNotes = async () => {
   } catch (e) {
     console.error('取得筆記失敗', e)
   } finally {
-    if (props.videoName === requestedVideo) {
+    if (props.videoName === requestedVideo || !props.videoName) {
       loading.value = false
     }
   }

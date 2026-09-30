@@ -74,6 +74,20 @@ describe('useSubtitles', () => {
     expect(s.isLoading.value).toBe(false)
   })
 
+  it('S5 clears parsedSubtitles immediately when a new load starts', async () => {
+    const b = deferred()
+    mockGet.mockImplementation((url: string) =>
+      url.includes('/B.vtt') ? b.promise : Promise.resolve({ data: vtt('A字幕') }))
+    const s = await load()
+    await s.loadSubtitles('A')
+    expect(s.parsedSubtitles.value).toHaveLength(1)
+    const pB = s.loadSubtitles('B')
+    expect(s.parsedSubtitles.value).toEqual([])
+    b.resolve({ data: vtt('B字幕') })
+    await pB
+    expect(s.parsedSubtitles.value[0]!.text).toBe('B字幕')
+  })
+
   it('a stale rejection does not set loadError or clear the latest subtitles', async () => {
     const a = deferred()
     mockGet.mockImplementation((url: string) =>

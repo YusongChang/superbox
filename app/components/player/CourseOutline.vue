@@ -104,7 +104,7 @@ const fetchCourseOutline = async () => {
     errorMsg.value = '尚未上架，敬請期待'
     console.error('取得課程大綱失敗:', err)
   } finally {
-    if (props.videoName === requestedVideo) {
+    if (props.videoName === requestedVideo || !props.videoName) {
       loading.value = false
     }
   }

@@ -288,8 +288,8 @@
         </Transition>
 
         <!-- Watermark Overlay -->
-        <div v-if="watermarkText && watermarkVisible" ref="watermarkEl" :class="watermarkClass"
-          :style="watermarkStyle">
+        <div v-if="watermarkText && watermarkVisible" ref="watermarkEl" :class="['notranslate', watermarkClass]"
+          translate="no" :style="watermarkStyle">
           {{ watermarkText }}
         </div>
 
@@ -1016,6 +1016,10 @@ const WATCHDOG_CONFIRM_MS = 5000 // 可疑狀態持續超過此時間即判定�
 
 // 偵測狀態（刻意使用非響應式變數，避免被 Vue DevTools 修改）
 let watermarkContainer: HTMLElement | null = null
+/** 上次夾回位置的時間；top/left 的 CSS transition 為 1s，故 1500ms 內不偵測 */
+let lastClampAt = 0
+const WATERMARK_CLAMP_SETTLE_MS = 1500
+let isUnmounted = false
 let watermarkExpectation: WatermarkExpectation | null = null
 let isProtectionActive = false
 let isProtectionReady = false
@@ -1043,6 +1047,8 @@ const watermarkStyle = computed(() => ({
   pointerEvents: 'none' as const,
   zIndex: 999,
   userSelect: 'none' as const,
+  whiteSpace: 'nowrap' as const,
+  forcedColorAdjust: 'none',
   transition: 'top 1s ease-in-out, left 1s ease-in-out',
 }))
 
@@ -1458,6 +1464,7 @@ defineExpose({
 })
 
 onUnmounted(() => {
+  isUnmounted = true
   window.removeEventListener('resize', checkMobileAndOrientation)
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('click', handleGlobalClick)
@@ -1538,6 +1545,11 @@ const handleTamperingDetected = (reason: WatermarkTamperReason) => {
   authStore.handleTokenExpired()
 }
 
+// 登出（token 被清除）時立即停止保護，避免登出流程中誤判
+watch(() => authStore.token, (t) => {
+  if (!t) cleanUpWatermarkProtection()
+})
+
 const cleanUpWatermarkProtection = () => {
   isProtectionActive = false
   if (watermarkObserver) {
@@ -1573,9 +1585,42 @@ const updateWatermarkPosition = () => {
   }
 }
 
-/** 目前時程下是否應該執行偵測：應顯示、且迴圈顯示後已穩定 */
+/**
+ * 把浮水印位置夾回容器內（窄螢幕下 80% 的 left 可能讓文字溢出）
+ * 有調整位置時回傳 true
+ */
+const clampWatermarkPosition = (): boolean => {
+  const el = watermarkEl.value
+  const container = watermarkContainer
+  if (!el || !container) return false
+  const cRect = container.getBoundingClientRect()
+  if (cRect.width <= 0 || cRect.height <= 0) return false
+  const nRect = el.getBoundingClientRect()
+  const nw = nRect.right - nRect.left
+  const nh = nRect.bottom - nRect.top
+  const maxLeftPct = Math.max(0, ((cRect.width - nw) / cRect.width) * 100)
+  const maxTopPct = Math.max(0, ((cRect.height - nh) / cRect.height) * 100)
+  const curLeft = parseFloat(watermarkPosition.value.left)
+  const curTop = parseFloat(watermarkPosition.value.top)
+  let left = watermarkPosition.value.left
+  let top = watermarkPosition.value.top
+  let changed = false
+  if (curLeft > maxLeftPct) {
+    left = `${Math.floor(maxLeftPct)}%`
+    changed = true
+  }
+  if (curTop > maxTopPct) {
+    top = `${Math.floor(maxTopPct)}%`
+    changed = true
+  }
+  if (changed) watermarkPosition.value = { top, left }
+  return changed
+}
+
+/** 目前時程下是否應該執行偵測：應顯示、迴圈顯示後已穩定、且不在位置 transition 期間 */
 const shouldInspectWatermark = (now: number): boolean => {
   if (!isProtectionReady || shownByGuardAt === 0) return false
+  if (now - lastClampAt < WATERMARK_CLAMP_SETTLE_MS) return false
   const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, WATERMARK_HIDE_MS, WATERMARK_GRACE_MS)
   return phase === 'visible' && now - shownByGuardAt >= WATERMARK_SETTLE_MS
 }
@@ -1587,6 +1632,9 @@ const showWatermarkPhase = (now: number) => {
   }
   watermarkVisible.value = true
   shownByGuardAt = now
+  nextTick(() => {
+    if (clampWatermarkPosition()) lastClampAt = Date.now()
+  })
 
   watermarkColor.value = WATERMARK_COLOR_HIGHLIGHT
   if (watermarkHighlightTimeout) clearTimeout(watermarkHighlightTimeout)
@@ -1600,10 +1648,13 @@ const showWatermarkPhase = (now: number) => {
  * 由 setInterval 每秒呼叫；watchdog 在迴圈停擺時也會代為呼叫
  */
 const runWatermarkTick = () => {
+  if (!authStore.isAuthenticated) return
   if (!isProtectionActive || !watermarkContainer || !watermarkExpectation) return
   const now = Date.now()
 
-  // 1. 偵測
+  // 1. 偵測前先把位置夾回容器內；本次有調整時略過偵測直到 transition 結束
+  if (clampWatermarkPosition()) lastClampAt = now
+
   if (shouldInspectWatermark(now)) {
     const reason = inspectWatermark(watermarkEl.value, watermarkContainer, watermarkExpectation)
     if (reason) {
@@ -1631,6 +1682,7 @@ const runWatermarkTick = () => {
  * （休眠喚醒、背景分頁恢復時迴圈約 1 秒內就會恢復，不會誤判）
  */
 const checkWatermarkWatchdog = () => {
+  if (!authStore.isAuthenticated) return
   if (!isProtectionActive || !isProtectionReady) return
   if (document.visibilityState !== 'visible') return
   if (!player || player.paused()) return
@@ -1648,6 +1700,7 @@ const checkWatermarkWatchdog = () => {
 }
 
 const initWatermarkProtection = () => {
+  if (isUnmounted || player?.isDisposed?.()) return
   const container = (player?.el() as HTMLElement | undefined) ?? document.querySelector<HTMLElement>('.video-js')
   if (!container || !props.watermarkText) return
 
@@ -1681,6 +1734,7 @@ const initWatermarkProtection = () => {
 
   // 1. 監聽浮水印節點被移除
   watermarkObserver = new MutationObserver((mutations: MutationRecord[]) => {
+    if (!authStore.isAuthenticated) return
     if (!shouldInspectWatermark(Date.now())) return // 隱藏階段由迴圈自行移除，不視為竄改
 
     const removed = mutations.some((mutation: MutationRecord) =>

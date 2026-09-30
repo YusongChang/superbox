@@ -581,15 +581,15 @@ const initPage = async () => {
       videoPlayUrlHD.value = urls.hd
       videoPlayUrlSD.value = urls.sd
       videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
+
+      // 播放網址取得成功後，才於背景載入字幕與播放進度，失敗時略過，不阻擋播放
+      loadSubtitles(activeVideoFile.value)
+      resumeFromProgressInBackground(activeVideoFile.value)
     } catch (err: any) {
       console.error('載入影片播放網址失敗:', err)
     } finally {
       videoLoading.value = false
     }
-
-    // 背景載入字幕與播放進度，失敗時略過，不阻擋播放
-    loadSubtitles(activeVideoFile.value)
-    resumeFromProgressInBackground(activeVideoFile.value)
 
   } catch (e: any) {
     const errCode = e?.response?.data?.error_code
@@ -811,8 +811,8 @@ const handleTimeUpdate = (time: number) => {
   }
 }
 
-const handleJumpTime = (time: number) => {
-  if (videoPlayerRef.value?.pause) {
+const handleJumpTime = (time: number, pause = true) => {
+  if (pause && videoPlayerRef.value?.pause) {
     videoPlayerRef.value.pause()
   }
   if (videoPlayerRef.value?.seek) {
@@ -845,7 +845,7 @@ watch(() => authStore.isSessionExpired, (isExpired: any) => {
 }, { immediate: true })
 
 let pendingSeekUnwatch: (() => void) | null = null
-const seekWhenReady = (time: number) => {
+const seekWhenReady = (time: number, options: { pause?: boolean } = {}) => {
   // 如果影片已載入或載入中有總時長則跳轉
 
 
@@ -855,12 +855,12 @@ const seekWhenReady = (time: number) => {
     pendingSeekUnwatch = null
   }
   if (videoDurationSeconds.value > 0) {
-    nextTick(() => handleJumpTime(time))
+    nextTick(() => handleJumpTime(time, options.pause ?? true))
     return
   }
   pendingSeekUnwatch = watch(videoDurationSeconds, (duration: any) => {
     if (duration > 0) {
-      nextTick(() => handleJumpTime(time))
+      nextTick(() => handleJumpTime(time, options.pause ?? true))
       if (pendingSeekUnwatch) {
         pendingSeekUnwatch()
         pendingSeekUnwatch = null
@@ -886,7 +886,7 @@ const resumeFromProgressInBackground = async (videoFile: string) => {
 
   const record = progressCache.getVideoProgress(Number(courseseq.value), videoFile)
   if (record && record.now_length > 0) {
-    seekWhenReady(record.now_length)
+    seekWhenReady(record.now_length, { pause: false })
   }
 }
 
