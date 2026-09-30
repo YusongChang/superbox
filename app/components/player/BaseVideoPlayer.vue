@@ -98,6 +98,27 @@
                   </svg>
                 </div>
               </div>
+
+              <!-- Subtitle Issue Report Item -->
+              <div class="settings-item" @click="openSubtitleReport">
+                <div class="settings-item-left">
+                  <svg class="settings-item-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                  <span>字幕問題回報</span>
+                </div>
+                <div class="settings-item-right">
+                  <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </div>
+              </div>
             </div>
 
             <!-- Quality Submenu -->
@@ -279,6 +300,183 @@
             <p class="network-error-text">網路不穩定，正嘗試取得影片資源，若還是無法播放請檢查網路。</p>
           </div>
         </div>
+
+        <!-- Subtitle Issue Report Modal -->
+        <Transition name="subtitle-report-fade">
+          <div v-if="isSubtitleReportOpen" class="subtitle-report-overlay" @click.stop>
+            <div class="subtitle-report-modal" @click.stop>
+              <!-- Header -->
+              <div class="report-header">
+                <div class="report-header-title">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                  <span>字幕問題回報</span>
+                </div>
+                <button class="report-close-btn" type="button" aria-label="關閉" @click="closeSubtitleReport">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
+              <p class="report-description">
+                若你發現影片字幕有誤或缺少字幕，歡迎提供正確內容，平台人員將進行審核確認。
+              </p>
+
+              <!-- Form Body -->
+              <div class="report-body">
+                <!-- 問題時間軸 -->
+                <div class="report-field">
+                  <label class="report-label">
+                    問題時間軸
+                    <span class="required-mark">*</span>
+                  </label>
+                  <div class="report-time-row">
+                    <!-- 上一段按鈕 -->
+                    <button type="button" class="segment-nav-btn" :disabled="!hasPrevSubtitle" title="切換至上一段原字幕"
+                      @click="goToPrevSubtitle">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24"
+                        fill="currentColor">
+                        <polygon points="19 20 9 12 19 4 19 20" />
+                      </svg>
+                      <span>上一段</span>
+                    </button>
+
+                    <!-- 開始時間 -->
+                    <div class="time-input-group">
+                      <span class="time-label">開始時間</span>
+                      <input v-model="reportForm.startTime" type="text" class="report-input time-input"
+                        :class="{ 'input-warning': isTimeBothZero }" placeholder="00:00:00" maxlength="8"
+                        @input="formatTimeInput($event, 'startTime')">
+                    </div>
+
+                    <span class="time-separator">至</span>
+
+                    <!-- 結束時間 -->
+                    <div class="time-input-group">
+                      <span class="time-label">結束時間</span>
+                      <input v-model="reportForm.endTime" type="text" class="report-input time-input"
+                        :class="{ 'input-warning': isTimeBothZero }" placeholder="00:00:00" maxlength="8"
+                        @input="formatTimeInput($event, 'endTime')">
+                    </div>
+
+                    <!-- 下一段按鈕 -->
+                    <button type="button" class="segment-nav-btn" :disabled="!hasNextSubtitle" title="切換至下一段原字幕"
+                      @click="goToNextSubtitle">
+                      <span>下一段</span>
+                      <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24"
+                        fill="currentColor">
+                        <polygon points="5 4 15 12 5 20 5 4" />
+                      </svg>
+                    </button>
+
+                    <button class="use-current-time-btn" type="button" @click="fillCurrentTime">
+                      使用目前播放時間
+                    </button>
+                  </div>
+
+                  <!-- 00:00:00 警告訊息 -->
+                  <div v-if="isTimeBothZero" class="time-warning-msg">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="10" />
+                      <line x1="12" y1="8" x2="12" y2="12" />
+                      <line x1="12" y1="16" x2="12.01" y2="16" />
+                    </svg>
+                    <span>開始與結束時間不可皆為 00:00:00，請填寫或使用上下段按鈕選擇</span>
+                  </div>
+                  <div v-else-if="isTimeInvalid === 'reversed'" class="time-warning-msg">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="10" />
+                      <line x1="12" y1="8" x2="12" y2="12" />
+                      <line x1="12" y1="16" x2="12.01" y2="16" />
+                    </svg>
+                    <span>結束時間不可早於開始時間</span>
+                  </div>
+                </div>
+
+                <!-- 原字幕內容 -->
+                <div class="report-field">
+                  <label class="report-label">原字幕內容</label>
+                  <div class="original-subtitle-box">
+                    <span v-if="originalSubtitleText" class="original-subtitle-text">{{ originalSubtitleText }}</span>
+                    <span v-else class="original-subtitle-empty">（此時間區間無字幕）</span>
+                  </div>
+                </div>
+
+                <!-- 問題類型 -->
+                <div class="report-field">
+                  <label class="report-label">問題類型</label>
+                  <div class="report-radio-group">
+                    <label class="report-radio">
+                      <input v-model="reportForm.issueType" type="radio" name="issueType" value="content_error">
+                      <span class="radio-custom" />
+                      <span>字幕內容有誤</span>
+                    </label>
+                    <label class="report-radio">
+                      <input v-model="reportForm.issueType" type="radio" name="issueType" value="missing">
+                      <span class="radio-custom" />
+                      <span>此段沒有字幕</span>
+                    </label>
+                  </div>
+                </div>
+
+                <!-- 你認為正確的字幕 -->
+                <div class="report-field">
+                  <label class="report-label">
+                    你認為正確的字幕
+                    <span v-if="reportForm.issueType === 'content_error'" class="required-mark">*</span>
+                    <span v-else class="optional-mark">（選填）</span>
+                  </label>
+                  <div class="report-textarea-wrapper">
+                    <textarea v-model="reportForm.correctText" class="report-textarea"
+                      :placeholder="reportForm.issueType === 'content_error' ? '請輸入你認為正確的字幕內容（必填）' : '請輸入你認為正確的字幕內容（選填）'"
+                      rows="3" maxlength="500" />
+                    <span class="char-count">{{ reportForm.correctText.length }} / 500</span>
+                  </div>
+                </div>
+
+                <!-- 補充說明 -->
+                <div class="report-field">
+                  <label class="report-label">補充說明（選填）</label>
+                  <div class="report-textarea-wrapper">
+                    <textarea v-model="reportForm.description" class="report-textarea" placeholder="可補充說明錯誤原因或相關依據"
+                      rows="3" maxlength="500" />
+                    <span class="char-count">{{ reportForm.description.length }} / 500</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Footer Info -->
+              <div class="report-footer-info">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path
+                    d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                </svg>
+                <span>感謝同學的細心回饋！你的建議將由平台人員審核，確認字幕準確性後再進行更新。</span>
+              </div>
+
+              <!-- Action Buttons -->
+              <div class="report-actions">
+                <button class="report-btn report-btn-cancel" type="button" :disabled="isSubmittingReport"
+                  @click="closeSubtitleReport">
+                  取消
+                </button>
+                <button class="report-btn report-btn-submit" type="button"
+                  :disabled="!isReportFormValid || isSubmittingReport" @click="submitSubtitleReport">
+                  {{ isSubmittingReport ? '送出中...' : '送出字幕回報' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Transition>
       </Teleport>
       <Teleport v-if="showOrientationPrompt" to="body">
         <!-- 行動裝置直向提示覆蓋層 -->
@@ -297,8 +495,13 @@ import 'video.js/dist/video-js.css'
 import { useAuthStore } from '~/stores/auth'
 import type Player from 'video.js/dist/types/player'
 import { useToast } from 'primevue/usetoast'
+import { useSubtitles } from '~/composables/useSubtitles'
+import { useBackendApi } from '~/composables/useBackendApi'
+import type { CaptionReportRequest, ReportApiResponse } from '~/types'
 
 const toast = useToast()
+const authStore = useAuthStore()
+const backendApi = useBackendApi()
 
 const props = defineProps<{
   src: string
@@ -308,6 +511,10 @@ const props = defineProps<{
   activeSubtitle?: string // Receive active subtitle text
   watermarkText?: string
   initialQuality?: 'HD' | 'SD' // 父層同步的畫質狀態（自動 fallback 後更新）
+  videoCode?: string // 影片編碼
+  courName?: string // 課程中文(課堂名稱)
+  courseName?: string // 相容傳入之課程名稱
+  courseSeq?: number | string // 選課序
 }>()
 
 const emit = defineEmits([
@@ -395,6 +602,317 @@ const toggleSubtitles = () => {
   subtitlesVisible.value = !subtitlesVisible.value
 }
 
+// === 字幕問題回報 ===
+const isSubtitleReportOpen = ref(false)
+const isSubmittingReport = ref(false)
+const { parsedSubtitles, getActiveSubtitleIndex } = useSubtitles()
+const originalSubtitleText = ref('')
+const currentSubtitleIndex = ref(-1)
+const skipSubtitleLookup = ref(false)
+
+const reportForm = reactive({
+  startTime: '00:00:00',
+  endTime: '00:00:00',
+  issueType: 'content_error' as 'content_error' | 'missing',
+  correctText: '',
+  description: ''
+})
+
+/** 將秒數轉為 HH:MM:SS 格式 */
+const secondsToHMS = (totalSeconds: number): string => {
+  const h = Math.floor(totalSeconds / 3600)
+  const m = Math.floor((totalSeconds % 3600) / 60)
+  const s = Math.floor(totalSeconds % 60)
+  return [h, m, s].map(v => String(v).padStart(2, '0')).join(':')
+}
+
+/** 將 HH:MM:SS 或 MM:SS 格式轉為秒數 */
+const hmsToSeconds = (timeStr: string): number => {
+  if (!timeStr) return 0
+  const parts = timeStr.trim().split(':').map(Number)
+  if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+    return (parts[0] ?? 0) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0)
+  }
+  if (parts.length === 2 && parts.every(n => !isNaN(n))) {
+    return (parts[0] ?? 0) * 60 + (parts[1] ?? 0)
+  }
+  return 0
+}
+
+/** 判斷問題時間軸是否未填寫或兩個時間皆為 00:00:00 */
+const isTimeBothZero = computed(() => {
+  const s = reportForm.startTime?.trim() || ''
+  const e = reportForm.endTime?.trim() || ''
+  if (!s || !e) return true
+  return hmsToSeconds(s) === 0 && hmsToSeconds(e) === 0
+})
+
+/** 判斷問題時間軸是否無效（如未填、皆為 0 或結束早於開始） */
+const isTimeInvalid = computed(() => {
+  if (isTimeBothZero.value) return 'zero'
+  if (reportForm.startTime.length === 8 && reportForm.endTime.length === 8) {
+    if (hmsToSeconds(reportForm.endTime) < hmsToSeconds(reportForm.startTime)) {
+      return 'reversed'
+    }
+  }
+  return null
+})
+
+const isReportFormValid = computed(() => {
+  // 若兩個時間都為 00:00:00 則視為未填寫不得送出
+  if (isTimeBothZero.value) return false
+  if (reportForm.startTime.length < 8 || reportForm.endTime.length < 8) return false
+  if (hmsToSeconds(reportForm.endTime) < hmsToSeconds(reportForm.startTime)) return false
+  // 若為字幕內容有誤，正確字幕為必填
+  if (reportForm.issueType === 'content_error' && !reportForm.correctText.trim()) return false
+  return true
+})
+
+/** 套用特定索引的字幕至表單與原字幕欄位 */
+const applySubtitleByIndex = (index: number) => {
+  if (!parsedSubtitles.value || !parsedSubtitles.value[index]) return
+  currentSubtitleIndex.value = index
+  const sub = parsedSubtitles.value[index]!
+  reportForm.startTime = secondsToHMS(sub.startTime)
+  reportForm.endTime = secondsToHMS(sub.endTime)
+  originalSubtitleText.value = sub.text
+}
+
+/** 依據輸入的時間區間自動尋找並顯示對應的原字幕 */
+const findSubtitleByCurrentTimes = () => {
+  if (!parsedSubtitles.value || parsedSubtitles.value.length === 0) {
+    originalSubtitleText.value = ''
+    currentSubtitleIndex.value = -1
+    return
+  }
+
+  const startSec = hmsToSeconds(reportForm.startTime)
+  const endSec = hmsToSeconds(reportForm.endTime)
+
+  if (startSec === 0 && endSec === 0) {
+    originalSubtitleText.value = ''
+    currentSubtitleIndex.value = -1
+    return
+  }
+
+  // 1. 優先尋找開始時間落入的字幕
+  const idx = parsedSubtitles.value.findIndex(s => startSec >= s.startTime && startSec < s.endTime)
+
+  // 2. 若無，且結束時間大於開始時間，尋找時間區間內重疊的所有字幕
+  if (idx === -1 && endSec > startSec) {
+    const overlapping = parsedSubtitles.value.filter(s => s.endTime > startSec && s.startTime < endSec)
+    if (overlapping.length > 0) {
+      originalSubtitleText.value = overlapping.map(s => s.text).join('\n')
+      currentSubtitleIndex.value = parsedSubtitles.value.indexOf(overlapping[0]!)
+      return
+    }
+  }
+
+  if (idx !== -1) {
+    currentSubtitleIndex.value = idx
+    originalSubtitleText.value = parsedSubtitles.value[idx]!.text
+  } else {
+    currentSubtitleIndex.value = -1
+    originalSubtitleText.value = ''
+  }
+}
+
+/** 是否有上一段字幕 */
+const hasPrevSubtitle = computed(() => {
+  if (!parsedSubtitles.value || parsedSubtitles.value.length === 0) return false
+  if (currentSubtitleIndex.value > 0) return true
+  const startSec = hmsToSeconds(reportForm.startTime)
+  return parsedSubtitles.value.some(s => s.startTime < startSec)
+})
+
+/** 是否有下一段字幕 */
+const hasNextSubtitle = computed(() => {
+  if (!parsedSubtitles.value || parsedSubtitles.value.length === 0) return false
+  if (currentSubtitleIndex.value >= 0 && currentSubtitleIndex.value < parsedSubtitles.value.length - 1) return true
+  const startSec = hmsToSeconds(reportForm.startTime)
+  return parsedSubtitles.value.some(s => s.startTime > startSec)
+})
+
+/** 切換至上一段字幕 */
+const goToPrevSubtitle = () => {
+  if (!parsedSubtitles.value || parsedSubtitles.value.length === 0) return
+  let targetIndex = -1
+  if (currentSubtitleIndex.value > 0) {
+    targetIndex = currentSubtitleIndex.value - 1
+  } else {
+    const startSec = hmsToSeconds(reportForm.startTime)
+    for (let i = parsedSubtitles.value.length - 1; i >= 0; i--) {
+      if (parsedSubtitles.value[i]!.startTime < startSec) {
+        targetIndex = i
+        break
+      }
+    }
+  }
+
+  if (targetIndex >= 0) {
+    applySubtitleByIndex(targetIndex)
+  }
+}
+
+/** 切換至下一段字幕 */
+const goToNextSubtitle = () => {
+  if (!parsedSubtitles.value || parsedSubtitles.value.length === 0) return
+  let targetIndex = -1
+  if (currentSubtitleIndex.value >= 0 && currentSubtitleIndex.value < parsedSubtitles.value.length - 1) {
+    targetIndex = currentSubtitleIndex.value + 1
+  } else {
+    const startSec = hmsToSeconds(reportForm.startTime)
+    for (let i = 0; i < parsedSubtitles.value.length; i++) {
+      if (parsedSubtitles.value[i]!.startTime > startSec) {
+        targetIndex = i
+        break
+      }
+    }
+  }
+
+  if (targetIndex >= 0) {
+    applySubtitleByIndex(targetIndex)
+  }
+}
+
+/** 格式化時間輸入，自動補零與冒號 */
+const formatTimeInput = (e: Event, field: 'startTime' | 'endTime') => {
+  const input = e.target as HTMLInputElement
+  const raw = input.value.replace(/[^0-9]/g, '').slice(0, 6)
+  let formatted = ''
+  for (let i = 0; i < raw.length; i++) {
+    if (i === 2 || i === 4) formatted += ':'
+    formatted += raw[i]
+  }
+  reportForm[field] = formatted
+}
+
+// 監聽時間輸入變化，自動更新原字幕內容
+watch(
+  [() => reportForm.startTime, () => reportForm.endTime],
+  ([newStart, newEnd]) => {
+    if (skipSubtitleLookup.value) return
+    if (newStart && newStart.length === 8) {
+      findSubtitleByCurrentTimes()
+    } else if (hmsToSeconds(newStart) === 0 && hmsToSeconds(newEnd) === 0) {
+      originalSubtitleText.value = ''
+      currentSubtitleIndex.value = -1
+    }
+  }
+)
+
+const openSubtitleReport = () => {
+  // 關閉設定選單
+  isSettingsOpen.value = false
+  // 暫停影片
+  if (player) player.pause()
+
+  // 重置表單
+  reportForm.issueType = 'content_error'
+  reportForm.correctText = ''
+  reportForm.description = ''
+
+  // 取得當前播放時間並自動帶入當前段落字幕
+  const curTime = player ? (player.currentTime() ?? 0) : 0
+  const activeIdx = getActiveSubtitleIndex(curTime)
+
+  if (activeIdx !== -1 && parsedSubtitles.value[activeIdx]) {
+    applySubtitleByIndex(activeIdx)
+    reportForm.issueType = 'content_error'
+  } else {
+    currentSubtitleIndex.value = -1
+    originalSubtitleText.value = ''
+    reportForm.issueType = 'missing'
+    if (curTime > 0) {
+      const timeStr = secondsToHMS(curTime)
+      reportForm.startTime = timeStr
+      reportForm.endTime = timeStr
+    } else {
+      reportForm.startTime = '00:00:00'
+      reportForm.endTime = '00:00:00'
+    }
+  }
+
+  // 開啟 Modal
+  isSubtitleReportOpen.value = true
+}
+
+const closeSubtitleReport = () => {
+  isSubtitleReportOpen.value = false
+}
+
+/** 填入目前播放時間及對應字幕 */
+const fillCurrentTime = () => {
+  if (!player) return
+  const curTime = player.currentTime() ?? 0
+  const activeIdx = getActiveSubtitleIndex(curTime)
+
+  if (activeIdx !== -1 && parsedSubtitles.value[activeIdx]) {
+    applySubtitleByIndex(activeIdx)
+    reportForm.issueType = 'content_error'
+  } else {
+    currentSubtitleIndex.value = -1
+    originalSubtitleText.value = ''
+    reportForm.issueType = 'missing'
+    const timeStr = secondsToHMS(curTime)
+    reportForm.startTime = timeStr
+    reportForm.endTime = timeStr
+  }
+}
+
+const submitSubtitleReport = async () => {
+  if (!isReportFormValid.value || isSubmittingReport.value) return
+
+  isSubmittingReport.value = true
+  try {
+    const issueTypeStr = reportForm.issueType === 'content_error' ? '字幕內容有誤' : '此段沒有字幕'
+    const captionText = reportForm.correctText.trim() || (reportForm.issueType === 'missing' ? '此段沒有字幕' : '')
+
+    const payload: CaptionReportRequest = {
+      type: 'caption',
+      video_code: props.videoCode || '',
+      course_name: props.courName || props.courseName || '',
+      student_id: authStore.user?.studentpid || '',
+      course_seq: Number(props.courseSeq) || 0,
+      caption_start_ms: reportForm.startTime,
+      caption_end_ms: reportForm.endTime,
+      caption_issue_type: issueTypeStr,
+      caption_text: captionText,
+      ...(reportForm.description.trim() ? { caption_note: reportForm.description.trim() } : {})
+    }
+
+    const response = await backendApi.post<ReportApiResponse>('/reports', payload)
+
+    if (response.data?.success) {
+      toast.add({
+        severity: 'success',
+        summary: '回報已送出',
+        detail: response.data.message || '感謝您的字幕回饋，我們將盡快進行審核。',
+        life: 4000
+      })
+      closeSubtitleReport()
+    } else {
+      toast.add({
+        severity: 'error',
+        summary: '回報失敗',
+        detail: response.data?.message || '送出失敗，請稍後再試。',
+        life: 4000
+      })
+    }
+  } catch (error: any) {
+    console.error('[SubtitleReport] 送出失敗:', error)
+    const errorMsg = error.response?.data?.message || (error.response?.data?.errors ? Object.values(error.response.data.errors).flat().join('，') : '') || '送出失敗，請稍後再試。'
+    toast.add({
+      severity: 'error',
+      summary: '回報失敗',
+      detail: errorMsg,
+      life: 4000
+    })
+  } finally {
+    isSubmittingReport.value = false
+  }
+}
+
 // 監聽父層 initialQuality 變更（自動 fallback 後同步 UI）
 watch(() => props.initialQuality, (newQ: 'HD' | 'SD' | undefined) => {
   if (newQ && newQ !== selectedQuality.value) {
@@ -452,7 +970,6 @@ watch(isSettingsOpen, (open: boolean) => {
 
 // 合併判斷：原生全螢幕或模擬全螢幕
 const isAnyFullscreen = computed(() => isNativeFullscreen.value || !!props.isFakeFullscreen)
-const authStore = useAuthStore()
 
 // 音量 OSD 相關
 const showVolumeOSD = ref(false)
@@ -1752,5 +2269,501 @@ const initWatermarkProtection = () => {
 /* 控制列顯示時字幕上移過渡 */
 .custom-subtitle-overlay {
   transition: bottom 0.3s ease !important;
+}
+
+/* ============================
+   字幕問題回報 Modal
+   ============================ */
+.subtitle-report-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  pointer-events: auto;
+}
+
+.subtitle-report-modal {
+  width: 92%;
+  max-width: 680px;
+  max-height: 90%;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  color: #1e293b;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.report-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px 0;
+}
+
+.report-header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #312e81;
+}
+
+.report-header-title svg {
+  stroke: #6366f1;
+  flex-shrink: 0;
+}
+
+.report-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.report-close-btn:hover {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.report-close-btn:active {
+  transform: scale(0.95);
+}
+
+.report-description {
+  padding: 8px 24px 0;
+  font-size: 0.85rem;
+  color: #64748b;
+  margin: 0;
+}
+
+.report-body {
+  padding: 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.report-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.required-mark {
+  color: #ef4444;
+  font-weight: 700;
+}
+
+.optional-mark {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  font-weight: normal;
+}
+
+.report-time-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.time-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.time-label {
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.report-input {
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 0.875rem;
+  color: #1e293b;
+  background: #fff;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.report-input:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+}
+
+.time-input {
+  width: 120px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
+}
+
+.time-separator {
+  font-size: 0.875rem;
+  color: #64748b;
+  padding-bottom: 8px;
+}
+
+.use-current-time-btn {
+  padding: 8px 14px;
+  border: 1px solid #6366f1;
+  border-radius: 6px;
+  background: transparent;
+  color: #6366f1;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+  height: 38px;
+  box-sizing: border-box;
+}
+
+.use-current-time-btn:hover {
+  background: #6366f1;
+  color: #fff;
+}
+
+/* 上下段按鈕 */
+.segment-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+  height: 38px;
+  box-sizing: border-box;
+}
+
+.segment-nav-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+  color: #1e293b;
+  border-color: #94a3b8;
+}
+
+.segment-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
+
+.segment-nav-btn svg {
+  flex-shrink: 0;
+}
+
+/* 警告樣式 */
+.report-input.input-warning {
+  border-color: #ef4444;
+  background-color: #fef2f2;
+}
+
+.report-input.input-warning:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
+}
+
+.time-warning-msg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #ef4444;
+  margin-top: 2px;
+}
+
+.time-warning-msg svg {
+  flex-shrink: 0;
+}
+
+/* 原字幕內容唯讀框 */
+.original-subtitle-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 10px 14px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #1e293b;
+  box-sizing: border-box;
+}
+
+.original-subtitle-text {
+  color: #1e293b;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.original-subtitle-empty {
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* Radio Group */
+.report-radio-group {
+  display: flex;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+
+.report-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 0.875rem;
+  color: #475569;
+  user-select: none;
+}
+
+.report-radio input[type="radio"] {
+  display: none;
+}
+
+.radio-custom {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #cbd5e1;
+  position: relative;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+
+.report-radio input[type="radio"]:checked+.radio-custom {
+  border-color: #6366f1;
+}
+
+.report-radio input[type="radio"]:checked+.radio-custom::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6366f1;
+}
+
+/* Textarea */
+.report-textarea-wrapper {
+  position: relative;
+}
+
+.report-textarea {
+  width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 10px 12px;
+  padding-bottom: 28px;
+  font-size: 0.875rem;
+  color: #1e293b;
+  background: #fff;
+  outline: none;
+  resize: vertical;
+  min-height: 70px;
+  font-family: inherit;
+  transition: border-color 0.2s;
+  box-sizing: border-box;
+}
+
+.report-textarea:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+}
+
+.char-count {
+  position: absolute;
+  bottom: 8px;
+  right: 12px;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+/* Footer Info */
+.report-footer-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 24px;
+  padding: 12px 16px;
+  background: #f0f0ff;
+  border-radius: 8px;
+  border: 1px solid #e0e0ff;
+  font-size: 0.82rem;
+  color: #4338ca;
+  line-height: 1.5;
+}
+
+.report-footer-info svg {
+  stroke: #6366f1;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* Action Buttons */
+.report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 16px 24px 20px;
+}
+
+.report-btn {
+  padding: 10px 24px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+}
+
+.report-btn-cancel {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+
+.report-btn-cancel:hover {
+  background: #e2e8f0;
+}
+
+.report-btn-submit {
+  background: #6366f1;
+  color: #fff;
+}
+
+.report-btn-submit:hover:not(:disabled) {
+  background: #4f46e5;
+}
+
+.report-btn-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Modal transition */
+.subtitle-report-fade-enter-active,
+.subtitle-report-fade-leave-active {
+  transition: opacity 0.25s ease;
+}
+
+.subtitle-report-fade-enter-from,
+.subtitle-report-fade-leave-to {
+  opacity: 0;
+}
+
+.subtitle-report-fade-enter-active .subtitle-report-modal {
+  animation: report-slide-up 0.3s ease;
+}
+
+@keyframes report-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 手機版適配 */
+@media (max-width: 640px) {
+  .subtitle-report-modal {
+    width: 96%;
+    max-height: 85%;
+    font-size: 13px;
+  }
+
+  .report-header {
+    padding: 16px 16px 0;
+  }
+
+  .report-description {
+    padding: 6px 16px 0;
+  }
+
+  .report-body {
+    padding: 12px 16px;
+    gap: 14px;
+  }
+
+  .report-footer-info {
+    margin: 0 16px;
+  }
+
+  .report-actions {
+    padding: 12px 16px 16px;
+  }
+
+  .report-time-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .segment-nav-btn {
+    justify-content: center;
+    width: 100%;
+  }
+
+  .time-input {
+    width: 100%;
+  }
+
+  .time-separator {
+    display: none;
+  }
+
+  .use-current-time-btn {
+    align-self: flex-start;
+    width: 100%;
+    text-align: center;
+  }
 }
 </style>

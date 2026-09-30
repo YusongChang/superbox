@@ -85,6 +85,12 @@
               </div>
             </Message>
           </div>
+
+          <!-- 答案疑義回報按鈕 ---暫停使用 -->
+          <div class="dispute-btn-container">
+            <!-- <Button label="答案疑義回報" icon="pi pi-question-circle" severity="secondary" outlined size="small"
+              class="dispute-trigger-btn" @click="openDisputeModal(index, question)" /> -->
+          </div>
         </div>
       </div>
 
@@ -92,6 +98,94 @@
       <div class="result-actions">
         <!-- <Button label="重新測驗" icon="pi pi-refresh" @click="resetQuiz" class="retry-btn" /> -->
       </div>
+
+      <!-- 答案疑義回報 Modal -->
+      <Dialog v-model:visible="disputeDialogVisible" modal header="答案疑義回報" :style="{ width: '48rem', maxWidth: '95vw' }"
+        :draggable="false" class="dispute-dialog">
+        <!-- 題目訂正內容 -->
+        <div v-if="disputeQuestion" class="dispute-question-preview">
+          <div class="dispute-question-header">
+            <span>第 {{ disputeQuestionIndex + 1 }} 題</span>
+            <Tag v-if="getQuestionDetail(disputeQuestionIndex)"
+              :value="getQuestionDetail(disputeQuestionIndex)!.isCorrect ? '正確' : '錯誤'"
+              :severity="getQuestionDetail(disputeQuestionIndex)!.isCorrect ? 'success' : 'danger'"
+              :icon="getQuestionDetail(disputeQuestionIndex)!.isCorrect ? 'pi pi-check-circle' : 'pi pi-times-circle'" />
+          </div>
+          <div class="dispute-question-text">{{ disputeQuestion.Question }}</div>
+          <div class="dispute-options-list">
+            <div v-for="(option, optIndex) in disputeQuestion.Options" :key="option.id" class="dispute-option-item"
+              :class="getResultOptionClass(disputeQuestionIndex, option.id)">
+              <span class="option-icon">
+                <i v-if="isCorrectOption(disputeQuestionIndex, option.id)" class="pi pi-check-circle" />
+                <i v-else-if="isWrongSelection(disputeQuestionIndex, option.id)" class="pi pi-times-circle" />
+                <i v-else class="pi pi-circle" />
+              </span>
+              <span class="option-label">{{ optionLabels[optIndex] }}</span>
+              <span class="option-content">{{ option.text }}</span>
+            </div>
+          </div>
+          <!-- 解析 -->
+          <div
+            v-if="getQuestionDetail(disputeQuestionIndex) && getSelectedOptionReason(disputeQuestion, getQuestionDetail(disputeQuestionIndex)!.userOptionId)"
+            class="reason-container mt-3">
+            <Message :severity="getQuestionDetail(disputeQuestionIndex)!.isCorrect ? 'success' : 'error'"
+              :closable="false" class="reason-message m-0">
+              <div class="reason-content flex items-center gap-2">
+                <span class="font-bold">{{ getQuestionDetail(disputeQuestionIndex)!.isCorrect ? '正確原因：' : '錯誤原因：'
+                }}</span>
+                <span>{{ getSelectedOptionReason(disputeQuestion, getQuestionDetail(disputeQuestionIndex)!.userOptionId)
+                }}</span>
+              </div>
+            </Message>
+          </div>
+        </div>
+
+        <!-- 分隔線 -->
+        <Divider />
+
+        <!-- 回報區塊 -->
+        <div class="dispute-report-section">
+          <div class="dispute-report-title">
+            <i class="pi pi-question-circle" />
+            <span>答案疑義回報</span>
+          </div>
+          <p class="dispute-report-desc">如果你認為本題答案有誤，請填寫以下內容送交老師審核。</p>
+
+          <!-- 你覺得答案應該是哪一個 -->
+          <div class="dispute-field">
+            <label class="dispute-field-label">
+              你覺得這題的答案應該是哪一個？
+              <span class="required-mark">*</span>
+            </label>
+            <div class="dispute-answer-options">
+              <div v-for="(option, optIndex) in disputeQuestion?.Options ?? []" :key="option.id"
+                class="dispute-answer-option" :class="{ 'selected': disputeSelectedAnswer === option.id }"
+                @click="disputeSelectedAnswer = option.id">
+                <RadioButton :modelValue="disputeSelectedAnswer" :value="option.id" :name="'dispute-answer'"
+                  @update:modelValue="disputeSelectedAnswer = $event" />
+                <span class="dispute-answer-label">{{ optionLabels[optIndex] }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 原因為何 -->
+          <div class="dispute-field">
+            <label class="dispute-field-label">
+              原因為何？
+              <span class="required-mark">*</span>
+            </label>
+            <Textarea v-model="disputeReason" rows="4" placeholder="請說明你認為答案有誤的原因，或提供你的解題方式。" class="dispute-textarea"
+              auto-resize />
+          </div>
+
+          <!-- 底部提示 + 送出按鈕 -->
+          <div class="dispute-footer">
+            <span class="dispute-footer-note">送出後將由老師審核，答案不會立即變更。</span>
+            <Button label="送出回報" icon="pi pi-send" class="dispute-submit-btn" :loading="disputeSubmitting"
+              :disabled="!disputeSelectedAnswer || !disputeReason.trim()" @click="submitDispute" />
+          </div>
+        </div>
+      </Dialog>
     </div>
 
     <!-- 答題介面 -->
@@ -148,16 +242,26 @@
 </template>
 
 <script setup lang="ts">
-import type { QuizQuestion, QuizQuestionOption, QuizApiResponse, QuizResult, QuizResultDetail } from '~/types'
+import type { QuizQuestion, QuizQuestionOption, QuizApiResponse, QuizResult, QuizResultDetail, ExamReportRequest, ReportApiResponse } from '~/types'
 import { useAuthStore } from '~/stores/auth'
+import { useCourseCache } from '~/composables/useCourseCache'
+import { useToast } from 'primevue/usetoast'
 
 const props = defineProps<{
   videoName: string
   subjectString: string
   courseSeq: string | number
+  courName?: string // 課程中文(課堂名稱)
+  courseName?: string // 相容傳入之課程名稱
 }>()
 
 const authStore = useAuthStore()
+const courseCache = useCourseCache()
+const toast = useToast()
+
+const resolvedCourseName = computed(() => {
+  return props.courName || props.courseName || courseCache.getNames(Number(props.courseSeq), props.videoName)?.lesson || ''
+})
 
 const optionLabels = ['(A)', '(B)', '(C)', '(D)', '(E)', '(F)']
 
@@ -255,10 +359,15 @@ const submitQuiz = async () => {
       // 計算百分比總分
       const calculatedScore = total > 0 ? Math.round((correctCount / total) * 100) : 0
 
-      // 準備提交給 API 的題目與作答資料
+      // 準備提交給 API 的題目與作答資料（包含題目 ID 及選項 ID）
       const submitData = quiz.value.questions.map((q: QuizQuestion, index: number) => ({
         ...q,
-        Student_answer: answers.value[index] ?? ''
+        question_id: q.question_id,
+        Student_answer: answers.value[index] ?? '',
+        Options: q.Options.map((opt: QuizQuestionOption) => ({
+          ...opt,
+          option_id: opt.option_id
+        }))
       }))
 
       // 發送 API 請求
@@ -379,6 +488,98 @@ function formatSubmittedAt(dateStr: string): string {
     return d.toLocaleString('zh-TW')
   } catch {
     return dateStr
+  }
+}
+
+// ============ 答案疑義回報 ============
+
+const disputeDialogVisible = ref(false)
+const disputeQuestionIndex = ref(0)
+const disputeQuestion = ref<QuizQuestion | null>(null)
+const disputeSelectedAnswer = ref<string | null>(null)
+const disputeReason = ref('')
+const disputeSubmitting = ref(false)
+
+/** 開啟疑義回報 Modal */
+function openDisputeModal(index: number, question: QuizQuestion) {
+  disputeQuestionIndex.value = index
+  disputeQuestion.value = question
+  disputeSelectedAnswer.value = null
+  disputeReason.value = ''
+  disputeDialogVisible.value = true
+}
+
+/** 送出疑義回報 */
+async function submitDispute() {
+  if (!disputeSelectedAnswer.value || !disputeReason.value.trim() || disputeSubmitting.value) return
+
+  disputeSubmitting.value = true
+  try {
+    // 找出選取的選項及其 index
+    const selectedOptIndex = disputeQuestion.value?.Options.findIndex(opt => opt.id === disputeSelectedAnswer.value) ?? -1
+    const selectedOpt = selectedOptIndex >= 0 ? disputeQuestion.value?.Options[selectedOptIndex] : null
+
+    // 學生認為正確答案 (例如 A/B/C/D)
+    const suggestedAnswer = selectedOptIndex >= 0
+      ? String.fromCharCode(65 + selectedOptIndex)
+      : String(disputeSelectedAnswer.value)
+
+    // 選項 ID (整數) - 優先使用 option_id
+    let optionId = Number(selectedOpt?.option_id)
+    if (isNaN(optionId) || selectedOpt?.option_id == null || selectedOpt?.option_id === '') {
+      optionId = Number(selectedOpt?.id)
+    }
+    if (isNaN(optionId)) {
+      optionId = selectedOptIndex + 1
+    }
+
+    // 題目 ID (整數) - 使用 question_id
+    let questionId = Number(disputeQuestion.value?.question_id)
+    if (isNaN(questionId) || questionId === 0) {
+      questionId = disputeQuestionIndex.value + 1
+    }
+
+    const payload: ExamReportRequest = {
+      type: 'exam',
+      video_code: props.videoName,
+      course_name: resolvedCourseName.value,
+      student_id: authStore.user?.studentpid || '',
+      course_seq: Number(props.courseSeq),
+      question_id: questionId,
+      option_id: optionId,
+      suggested_answer: suggestedAnswer,
+      reason: disputeReason.value.trim()
+    }
+
+    const response = await backendApi.post<ReportApiResponse>('/reports', payload)
+
+    if (response.data?.success) {
+      toast.add({
+        severity: 'success',
+        summary: '回報成功',
+        detail: response.data.message || '答案疑義已送出，將由老師進行審核。',
+        life: 3000
+      })
+      disputeDialogVisible.value = false
+    } else {
+      toast.add({
+        severity: 'error',
+        summary: '回報失敗',
+        detail: response.data?.message || '送出失敗，請稍後再試。',
+        life: 3000
+      })
+    }
+  } catch (e: any) {
+    console.error('送出答案疑義回報失敗:', e)
+    const errorMsg = e.response?.data?.message || (e.response?.data?.errors ? Object.values(e.response.data.errors).flat().join('，') : '') || '送出失敗，請稍後再試。'
+    toast.add({
+      severity: 'error',
+      summary: '回報失敗',
+      detail: errorMsg,
+      life: 3000
+    })
+  } finally {
+    disputeSubmitting.value = false
   }
 }
 </script>
@@ -697,6 +898,236 @@ function formatSubmittedAt(dateStr: string): string {
   .reason-content {
     line-height: 1.5;
     font-size: 0.9rem;
+  }
+}
+
+/* ============ 答案疑義回報按鈕 ============ */
+
+.dispute-btn-container {
+  margin-top: 0.75rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dispute-trigger-btn {
+  font-size: 0.8rem !important;
+  color: #64748b !important;
+  border-color: #cbd5e1 !important;
+
+  &:hover {
+    color: #f97316 !important;
+    border-color: #f97316 !important;
+    background: #fff7ed !important;
+  }
+}
+
+/* ============ 答案疑義回報 Dialog ============ */
+
+:deep(.dispute-dialog) {
+  .p-dialog-header {
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid #e2e8f0;
+
+    .p-dialog-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+  }
+
+  .p-dialog-content {
+    padding: 1.5rem;
+  }
+}
+
+/* --- 題目預覽 --- */
+
+.dispute-question-preview {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 1.25rem;
+}
+
+.dispute-question-header {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dispute-question-text {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.7;
+  margin-bottom: 1rem;
+}
+
+.dispute-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dispute-option-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border: 2px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  color: #334155;
+  line-height: 1.5;
+
+  &.option-correct {
+    border-color: #22c55e;
+    background: #f0fdf4;
+
+    .option-icon i {
+      color: #22c55e;
+    }
+  }
+
+  &.option-wrong {
+    border-color: #ef4444;
+    background: #fef2f2;
+
+    .option-icon i {
+      color: #ef4444;
+    }
+  }
+
+  &.option-default {
+    .option-icon i {
+      color: #94a3b8;
+    }
+  }
+}
+
+/* --- 回報區塊 --- */
+
+.dispute-report-section {
+  padding: 0;
+}
+
+.dispute-report-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 0.375rem;
+
+  i {
+    color: #3b82f6;
+    font-size: 1.15rem;
+  }
+}
+
+.dispute-report-desc {
+  font-size: 0.85rem;
+  color: #64748b;
+  margin: 0 0 1.25rem 0;
+}
+
+.dispute-field {
+  margin-bottom: 1.25rem;
+}
+
+.dispute-field-label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #0f172a;
+  margin-bottom: 0.5rem;
+
+  .required-mark {
+    color: #ef4444;
+    margin-left: 0.125rem;
+  }
+}
+
+.dispute-answer-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.5rem;
+}
+
+.dispute-answer-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid #e2e8f0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  transition: all 0.15s;
+  background: white;
+
+  &:hover {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+  }
+
+  &.selected {
+    border-color: #3b82f6;
+    background: #eff6ff;
+  }
+
+  .dispute-answer-label {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #334155;
+  }
+}
+
+.dispute-textarea {
+  width: 100%;
+  border-color: #e2e8f0;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+
+  &:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 1px #3b82f6;
+  }
+}
+
+.dispute-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.dispute-footer-note {
+  font-size: 0.8rem;
+  color: #f97316;
+  font-weight: 500;
+}
+
+.dispute-submit-btn {
+  background: #1e3a5f !important;
+  border-color: #1e3a5f !important;
+  color: white !important;
+  font-weight: 600;
+  padding: 0.625rem 1.5rem;
+
+  &:hover:not(:disabled) {
+    background: #15294a !important;
+    border-color: #15294a !important;
+  }
+
+  &:disabled {
+    opacity: 0.5;
   }
 }
 </style>

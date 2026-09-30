@@ -1,6 +1,6 @@
 import { useAuthStore } from '~/stores/auth'
 
-export default defineNuxtRouteMiddleware((to, from) => {
+export default defineNuxtRouteMiddleware((to, _from) => {
   const authStore = useAuthStore()
   // 允許 login 頁面無需驗證
   const publicPaths = ['/login']

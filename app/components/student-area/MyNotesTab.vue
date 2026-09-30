@@ -190,8 +190,7 @@ v-if="totalDetailNotes > 0" v-model:first="detailFirstOffset" :rows="detailPerPa
 </template>
 
 <script setup lang="ts">
-import type { NoteGroup, NoteItem } from '~/types/student-area'
-import type { NoteGroupListResponse, NoteListResponse, NoteCreateUpdateResponse, NoteDeleteResponse, NoteGroupItem } from '~/types'
+import type { NoteGroup, NoteItem, NoteGroupListResponse, NoteListResponse, NoteCreateUpdateResponse, NoteDeleteResponse, NoteGroupItem, PaginatorPageEvent } from '~/types'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import { useCourseCache } from '~/composables/useCourseCache'
@@ -380,14 +379,14 @@ function backToList() {
     fetchGroups()
 }
 
-function onGroupPageChange(event: any) {
+function onGroupPageChange(event: PaginatorPageEvent) {
     groupFirstOffset.value = event.first
     groupPerPage.value = event.rows
     groupPage.value = event.page + 1
     fetchGroups()
 }
 
-function onDetailPageChange(event: any) {
+function onDetailPageChange(event: PaginatorPageEvent) {
     detailFirstOffset.value = event.first
     detailPerPage.value = event.rows
     detailPage.value = event.page + 1
@@ -530,7 +529,7 @@ async function downloadNotes() {
 
 // ============ 初始化 ============
 // 監聽快取同步完成事件
-watch(() => courseCache.isSyncing.value, (syncing) => {
+watch(() => courseCache.isSyncing.value, (syncing: boolean) => {
     if (!syncing && noteGroups.value.length === 0) {
         fetchGroups()
     }

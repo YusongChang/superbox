@@ -1,7 +1,7 @@
 import LZString from 'lz-string'
 import { useAuthStore } from '~/stores/auth'
 import { useBackendApi } from '~/composables/useBackendApi'
-import type { AnnouncementItem, AnnouncementListResponse } from '~/types/announcement'
+import type { AnnouncementItem, AnnouncementListResponse } from '~/types'
 
 // === 模組層級狀態（單例共享） ===
 /** 公告列表快取（僅用於 Navbar 紅點判斷，取第一頁即可） */

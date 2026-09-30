@@ -38,9 +38,10 @@
                 <span class="quality-switching-text">{{ videoUnavailable ? '請重新整理' : '畫質切換中...' }}</span>
               </div>
             </Transition>
-            <BaseVideoPlayer :key="videoPlayUrl" ref="videoPlayerRef" :src="videoPlayUrl"
-              :is-theater-mode="isTheaterMode" :is-fake-fullscreen="isFakeFullscreen"
-              :active-subtitle="activeSubtitleText" :initial-quality="selectedQuality"
+            <BaseVideoPlayer :key="videoPlayUrl" ref="videoPlayerRef" :src="videoPlayUrl" :video-code="activeVideoFile"
+              :cour-name="activeVideoTitle" :course-seq="courseseq" :is-theater-mode="isTheaterMode"
+              :is-fake-fullscreen="isFakeFullscreen" :active-subtitle="activeSubtitleText"
+              :initial-quality="selectedQuality"
               :watermark-text="authStore.user?.check || authStore.user?.name || '學員預覽'" @timeupdate="handleTimeUpdate"
               @ended="handleEnded" @loadedmetadata="handleLoadedMetadata" @toggle-theater="toggleTheaterMode"
               @open-drawer="openDrawer" @toggle-fake-fullscreen="toggleFakeFullscreen"
@@ -74,7 +75,8 @@
                   <CourseOutline :video-name="activeVideoFile" />
                 </TabPanel>
                 <TabPanel value="1">
-                  <QuizPlayer :video-name="activeVideoFile" :subject-string="subjectstring" :course-seq="courseseq" />
+                  <QuizPlayer :video-name="activeVideoFile" :subject-string="subjectstring" :course-seq="courseseq"
+                    :cour-name="activeVideoTitle" />
                 </TabPanel>
                 <TabPanel value="2">
                   <NoteTaker :subject-string="subjectstring" :course-seq="courseseq" :video-name="activeVideoFile"
@@ -141,6 +143,7 @@ const toast = useToast()
 const backendApi = useBackendApi()
 const authStore = useAuthStore()
 const courseStore = useCourseStore()
+const isSaving = ref(false)
 
 // 從路由取得參數
 const courseseq = computed(() => route.params.classId as string) // 班級選課序
@@ -165,6 +168,21 @@ const videoDurationSeconds = ref(0)
 const videoPlayerRef = ref<any>(null)
 const lastSaveTimestamp = ref(Date.now())
 const SAVE_INTERVAL = 5 * 60 * 1000 // 5 分鐘 (毫秒)
+
+// 上次成功儲存狀態快照
+const lastSavedState = ref<{
+  videoFile: string
+  nowLength: number
+  timestamp: number
+}>({
+  videoFile: '',
+  nowLength: -1,
+  timestamp: 0,
+})
+
+const MIN_SAVE_TIME_GAP = 5 * 1000 // 5 秒內不重複儲存 (毫秒)
+const MIN_SAVE_GAP_SECONDS = 2 // 進度差異小於 2 秒不重複儲存
+const isSwitchingVideo = ref(false) // 側邊欄切換課堂防連點鎖
 
 // 字幕功能
 const { loadSubtitles, getActiveSubtitleText } = useSubtitles()
@@ -258,13 +276,39 @@ const fetchAllVideoProgress = async (videoItems: ApiVideoItem[]) => {
   })
 }
 
+const requestURL = useRequestURL()
+
+/**
+ * 取得當前站點資訊
+ * 優先從當前網域 (hostname) 解析站號與品牌，避免 authStore 狀態未就緒時錯誤退回第 1 站
+ */
+const currentSiteId = computed(() => {
+  const hostname = requestURL.hostname
+  const hostnamePrefix = hostname.split('.')[0] ?? ''
+  const shardMatch = hostnamePrefix.match(/^(superbox|easylearn)(10|[1-9])$/)
+  return shardMatch ? shardMatch[2] : String(authStore.assignedSiteId || 1)
+})
+
+const currentBrand = computed(() => {
+  const hostname = requestURL.hostname
+  const hostnamePrefix = hostname.split('.')[0] ?? ''
+  const shardMatch = hostnamePrefix.match(/^(superbox|easylearn)(10|[1-9])$/)
+  return (shardMatch ? shardMatch[1] : authStore.website) || 'superbox'
+})
+
 /**
  * 組合當前分站網域
- * 使用者登入後已被導引至子網域，因此使用 assignedSiteId 組合
+ * 依據當前子網域站別與品牌組合，確保與所在分站 100% 一致
  */
 const currentSiteDomain = computed(() => {
-  const siteId = authStore.assignedSiteId || 1
-  const brand = authStore.website || 'superbox'
+  const siteId = currentSiteId.value
+  const brand = currentBrand.value
+
+  if (import.meta.dev && import.meta.client) {
+    const portStr = requestURL.port ? `:${requestURL.port}` : ''
+    const protocol = requestURL.protocol || 'http:'
+    return `${protocol}//${brand}${siteId}.localhost${portStr}`
+  }
   return `https://${brand}${siteId}.aivod.com.tw`
 })
 
@@ -300,7 +344,7 @@ const fetchVideoList = async () => { // 須改在 pinia 管理
  * 回傳 { hd, sd } 兩組完整播放路徑；若 API 未提供該畫質則為空字串
  */
 const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: string }> => {
-  const siteId = String(authStore.assignedSiteId || 1)
+  const siteId = currentSiteId.value
 
   // 第一階段：取得 gen_path
   let genPath = ''
@@ -398,6 +442,8 @@ const resolvePlayUrl = (hd: string, sd: string, preferQuality: 'HD' | 'SD'): str
  * 儲存播放紀錄 API
  */
 const savePlayRecord = async () => {
+  if (isSaving.value) return
+
   const activeVideo = siblingCourses.value.find((c: ApiVideoItem) => c.VideoFile === activeVideoFile.value)
   if (!activeVideo) return
   if (Number(Math.floor(currentTime.value)) <= 0) return
@@ -405,9 +451,20 @@ const savePlayRecord = async () => {
   const totalLen = videoDurationSeconds.value > 0 ? Math.floor(videoDurationSeconds.value) : Number(activeVideo.VideoLength || 0) * 60
   const nowLen = Number(Math.floor(currentTime.value))
 
+  // 🛡️ 防重複儲存過濾
+  const isSameVideo = lastSavedState.value.videoFile === activeVideo.VideoFile
+  const timeSinceLastSave = Date.now() - lastSavedState.value.timestamp
+  const isTooFrequent = timeSinceLastSave <= MIN_SAVE_TIME_GAP
+  const isProgressUnchanged = Math.abs(nowLen - lastSavedState.value.nowLength) < MIN_SAVE_GAP_SECONDS
+
+  if (isSameVideo && (isTooFrequent || isProgressUnchanged)) {
+    return
+  }
+
   // 同步更新本地端進度百分比，以便 CourseStructure.vue 即時顯示最新進度與打勾狀態
   activeVideo.progress = calculateProgress(nowLen, totalLen)
 
+  isSaving.value = true
   try {
     await backendApi.post('/play-record/save', {
       subject_string: subjectstring.value,
@@ -417,14 +474,24 @@ const savePlayRecord = async () => {
       total_length: totalLen,
       now_length: nowLen // 目前播放秒數
     })
-    lastSaveTimestamp.value = Date.now()
+    const nowTimestamp = Date.now()
+    lastSaveTimestamp.value = nowTimestamp
+    lastSavedState.value = {
+      videoFile: activeVideo.VideoFile,
+      nowLength: nowLen,
+      timestamp: nowTimestamp
+    }
 
     // 同步更新本地快取，以便其他組件即時反應
     progressCache.updateVideoProgress(courseseq.value, activeVideo.VideoFile, totalLen, nowLen)
 
     console.log(`播放進度已儲存: ${nowLen}秒, 進度: ${activeVideo.progress}%`)
   } catch (err) {
+    // 儲存失敗時仍更新時間戳，避免 timeupdate (~4次/秒) 持續重打 API
+    lastSaveTimestamp.value = Date.now()
     console.error('儲存播放紀錄失敗:', err)
+  } finally {
+    isSaving.value = false
   }
 }
 
@@ -481,7 +548,7 @@ const initPage = async () => {
 
       return {
         CourID: v.CourID, // 課堂 id
-        CourName: v.CourName,
+        CourName: v.CourName, // 課程中文(課堂名稱)
         VideoFile: v.VideoFile, // 影片編碼
         VideoLength: v.VideoLength,
         VideoPoints: v.VideoPoints,
@@ -554,46 +621,51 @@ const initPage = async () => {
  * 不改變網址，僅重新取得播放網址並更新播放器
  */
 const handleVideoSwitch = async (videoFileId: string) => {
-  if (videoFileId === activeVideoFile.value) return
+  if (videoFileId === activeVideoFile.value || isSwitchingVideo.value) return
 
-  // 切換影片前儲存目前進度
-  await savePlayRecord()
-
-  // 保留前一支影片編碼，以便 API 失敗時可回滾
-  const previousVideoFile = activeVideoFile.value
-
-  activeVideoFile.value = videoFileId
-  courseStore.setActiveVideoFile(videoFileId)
-  videoDurationSeconds.value = 0
-  hasTriedFallback.value = false // 切換影片時重置 fallback 狀態
-  videoUnavailable.value = false
-  qualitySwitching.value = false
-
-  // videoFileId = '358022ABK0844671' //* 測試
-
-  videoLoading.value = true
-  isDrawerVisible.value = false
-
+  isSwitchingVideo.value = true
   try {
-    const urls = await fetchVideoPlayUrl(videoFileId)
-    videoPlayUrlHD.value = urls.hd
-    videoPlayUrlSD.value = urls.sd
-    videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
+    // 切換影片前儲存目前進度
+    await savePlayRecord()
 
-    // 載入該影片的字幕
-    await loadSubtitles(videoFileId)
+    // 立即重置播放秒數與時長，避免換頁時殘留舊秒數污染新影片
+    currentTime.value = 0
+    videoDurationSeconds.value = 0
 
-    const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), videoFileId)
-    seekWhenReady(cacheRecord?.now_length || 0)
-  } catch (err: any) {
-    console.error('切換影片失敗:', err)
-    // gen-link 回傳 404 + error_code 5：影片未上架，回滾至前一支影片
-    if (err.genLinkNotFound) {
-      activeVideoFile.value = previousVideoFile
-      courseStore.setActiveVideoFile(previousVideoFile)
+    // 保留前一支影片編碼，以便 API 失敗時可回滾
+    const previousVideoFile = activeVideoFile.value
+
+    activeVideoFile.value = videoFileId
+    courseStore.setActiveVideoFile(videoFileId)
+    hasTriedFallback.value = false
+    videoUnavailable.value = false
+    qualitySwitching.value = false
+
+    videoLoading.value = true
+    isDrawerVisible.value = false
+
+    try {
+      const urls = await fetchVideoPlayUrl(videoFileId)
+      videoPlayUrlHD.value = urls.hd
+      videoPlayUrlSD.value = urls.sd
+      videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
+
+      // 載入該影片的字幕
+      await loadSubtitles(videoFileId)
+
+      const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), videoFileId)
+      seekWhenReady(cacheRecord?.now_length || 0)
+    } catch (err: any) {
+      console.error('切換影片失敗:', err)
+      if (err.genLinkNotFound) {
+        activeVideoFile.value = previousVideoFile
+        courseStore.setActiveVideoFile(previousVideoFile)
+      }
+    } finally {
+      videoLoading.value = false
     }
   } finally {
-    videoLoading.value = false
+    isSwitchingVideo.value = false
   }
 }
 

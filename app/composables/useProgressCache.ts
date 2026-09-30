@@ -1,17 +1,5 @@
 import { useBackendApi } from '~/composables/useBackendApi'
-import type { ApiPlayRecordInfoResponse, ApiPlayRecordInfoData } from '~/types'
-
-/**
- * 播放紀錄快取介面
- * 對應 API /play-record/list 回傳的 data 陣列元素
- */
-export interface ProgressRecord {
-  course_seq: number
-  video_name: string
-  course_name?: string
-  total_length: number // 影片總長度（秒）
-  now_length: number   // 已觀看長度（秒）
-}
+import type { ApiPlayRecordInfoResponse, ApiPlayRecordInfoData, ProgressRecord } from '~/types'
 
 // 模組層級狀態（單例共享）
 const isProgressSyncing = ref(false)
@@ -31,6 +19,9 @@ export const useProgressCache = () => {
    * 進入學生專區時觸發，強制抓取最新資料
    */
   const checkAndRefreshCache = async (): Promise<void> => {
+    //只在瀏覽器端執行，SSR 伺服器端直接中斷！
+    if (!import.meta.client) return
+
     // 如果已有正在進行中的同步 Promise，直接共用
     if (syncPromise) {
       return syncPromise

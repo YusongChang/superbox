@@ -44,13 +44,13 @@ describe('Auth Store', () => {
   })
 
   describe('分站分配與防範導引至第 7 站', () => {
-    it('setForcedSiteId 應拒絕設定為第 7 站', () => {
+    it('setForcedSiteId 應支援第 10 站並拒絕設定為第 7 站', () => {
       const store = useAuthStore()
       store.setForcedSiteId(7)
       expect(store.forcedSiteId).toBeNull()
 
-      store.setForcedSiteId(3)
-      expect(store.forcedSiteId).toBe(3)
+      store.setForcedSiteId(10)
+      expect(store.forcedSiteId).toBe(10)
 
       store.setForcedSiteId(7)
       expect(store.forcedSiteId).toBeNull()
@@ -84,7 +84,7 @@ describe('Auth Store', () => {
       expect(store.assignedSiteId).toBe(siteId)
     })
 
-    it('備援隨機分配在其他 IP 情況下絕不產生第 7 站', async () => {
+    it('備援隨機分配在其他 IP 情況下絕不產生第 7 站且包含 1~10 站', async () => {
       const store = useAuthStore()
       vi.mocked(axios.get).mockResolvedValue({
         data: { ip_suffix: '99' }
@@ -93,7 +93,7 @@ describe('Auth Store', () => {
       for (let i = 0; i < 50; i++) {
         const siteId = await store.getRandomSiteIdByIp()
         expect(siteId).not.toBe(7)
-        expect([1, 2, 3, 4, 5, 6, 8, 9]).toContain(siteId)
+        expect([1, 2, 3, 4, 5, 6, 8, 9, 10]).toContain(siteId)
       }
     })
   })

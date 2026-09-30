@@ -1,21 +1,5 @@
 import { defineStore } from 'pinia'
-import type { ApiCourse } from '~/types'
-
-/**
- * 課程科目列表 API 回應介面
- */
-interface CourseListResponse {
-    error_code: number
-    message: string
-    course_data?: {
-        Replycode: string
-        Depcode: string
-        Branch: string
-        Name: string
-        Course: ApiCourse[]
-    }
-    errors?: Record<string, string[]>
-}
+import type { ApiCourse, CourseListResponse } from '~/types'
 
 /**
  * 課程資料 Store (API 版本)
@@ -84,8 +68,9 @@ export const useCourseStore = defineStore('course', () => {
                 courses.value = []
                 console.warn('[CourseStore] API 回應錯誤:', data.message)
             }
-        } catch (e: any) {
-            error.value = e.response?.data?.message || '取得課程資料時發生錯誤'
+        } catch (e: unknown) {
+            const err = e as { response?: { data?: { message?: string } } }
+            error.value = err.response?.data?.message || '取得課程資料時發生錯誤'
             courses.value = []
             console.error('[CourseStore] 取得課程資料失敗:', e)
         } finally {

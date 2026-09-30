@@ -38,7 +38,7 @@ v-if="notification.status === 'unread'"
 </template>
 
 <script setup lang="ts">
-import type { NotificationItem } from '~/types/student-area'
+import type { NotificationItem } from '~/types'
 
 definePageMeta({
     middleware: 'auth'

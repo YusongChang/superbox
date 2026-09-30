@@ -68,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import type { StudentAreaTab } from '~/types/student-area'
+import type { StudentAreaTab } from '~/types'
 import DiagnosisTab from '~/components/student-area/DiagnosisTab.vue'
 import WatchHistoryTab from '~/components/student-area/WatchHistoryTab.vue'
 import SavedCoursesTab from '~/components/student-area/SavedCoursesTab.vue'

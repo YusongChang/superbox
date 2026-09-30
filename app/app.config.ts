@@ -1,11 +1,11 @@
 export default defineAppConfig({
-    version: '20260901',
+    version: '20260930001',
 
     /**
      * API 環境設定
-     * 僅影響分站 (superbox1~9 / easylearn1~9) 的 API 路由指向
+     * 僅影響分站 (superbox1~10 / easylearn1~10) 的 API 路由指向
      *
-     * - 'production': API 打向正式網域 (superbox1~9 / easylearn1~9)
+     * - 'production': API 打向正式網域 (superbox1~10 / easylearn1~10)
      * - 'test':       測試用 API 打向測試網域 (superpoc / easypoc)
      *
      * 注意：

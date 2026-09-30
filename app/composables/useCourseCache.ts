@@ -1,37 +1,19 @@
+import { ref, type Ref } from 'vue'
 import { compressionUtils } from '~/utils/compression'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore } from '~/stores/course'
 import { useBackendApi } from '~/composables/useBackendApi'
+import type {
+  CachedVideoItem,
+  CachedCourseItem,
+  CourseCacheData,
+  ApiCourse,
+  ApiSubject,
+  ApiVideoItem,
+  ApiVideoListResponse
+} from '~/types'
 
-/**
- * 課程科目列表本地暫存介面
- * 對應 API /course/list, /video-list 回傳的 data 陣列元素
- */
-export interface CachedVideoItem {
-  course_seq: number // 選課序
-  courseName: string // 課程科目名稱
-  lesson: string // 課堂名稱
-  video_name: string // 影片編碼
-  course_id: string // 課堂編碼（API 回傳的 CourID）
-  total_length: number // 影片總長度（秒）
-  is_expire: number // 0 表示未過期，1 表示已過期 
-}
-
-export interface CachedCourseItem {
-  seq: number
-  name: string
-  subjects?: {
-    subject_string: string
-    subject_sname: string
-  }[]
-}
-
-export interface CourseCacheData {
-  videos: CachedVideoItem[]
-  courseList: CachedCourseItem[]
-}
-
-const isSyncing = ref(false)
+const isSyncing: Ref<boolean> = ref(false)
 
 const CACHE_KEY_PREFIX = 'course_cache'
 
@@ -52,7 +34,28 @@ export const clearCourseCache = () => {
 
 let courseSyncPromise: Promise<void> | null = null
 
-export const useCourseCache = () => {
+export interface UseCourseCacheReturn {
+  isSyncing: Ref<boolean>
+  checkAndRefreshCache: () => Promise<void>
+  getNames: (courseSeq: number | string, videoName: string) => { courseName: string; lesson: string; is_expire: number } | null
+  getCourseList: () => CachedCourseItem[]
+  getSubjectStringsByKeyword: (keyword: string) => string[]
+  getCourseSearchConditionsByKeyword: (keyword: string) => { video_name: string[]; course_seq: number }[]
+  clearCache: () => void
+}
+
+interface FlatCourseVideoRequest {
+  courseSeqStr: string
+  courseName: string
+  is_expire: number
+  payload: {
+    studentpid: string
+    courseseq: string
+    subjectstring: string
+  }
+}
+
+export const useCourseCache = (): UseCourseCacheReturn => {
   const authStore = useAuthStore()
   const courseStore = useCourseStore()
   const api = useBackendApi() // 若要在這初始化必須將讓 pinia store 調用的功能 export 避免 PrimeVue 元件找不到
@@ -105,23 +108,23 @@ export const useCourseCache = () => {
     const courses = courseStore.courses || []
     if (courses.length === 0) return
 
-    const courseList: CachedCourseItem[] = courses.map((c: any) => ({
+    const courseList: CachedCourseItem[] = courses.map((c: ApiCourse) => ({
       seq: Number(c.CourseSeq),
       name: c.CourseName,
-      subjects: (c.Subject || []).map((s: any) => ({
+      subjects: (c.Subject || []).map((s: ApiSubject) => ({
         subject_string: s.SubjectString,
         subject_sname: s.SubjectSName
       }))
     }))
 
-    const flatRequests: any[] = []
+    const flatRequests: FlatCourseVideoRequest[] = []
 
-    courses.forEach((c: any) => {
+    courses.forEach((c: ApiCourse) => {
       const courseSeqStr = c.CourseSeq
       const courseName = c.CourseName
       const subjects = c.Subject || []
 
-      subjects.forEach((s: any) => {
+      subjects.forEach((s: ApiSubject) => {
         flatRequests.push({
           courseSeqStr,
           courseName,
@@ -139,7 +142,7 @@ export const useCourseCache = () => {
 
     // 並行發送
     const promises = flatRequests.map(req =>
-      api.post('/video-list', req.payload).then((res: { data: any }) => ({ // 須在 pinia 管理
+      api.post<ApiVideoListResponse>('/video-list', req.payload).then((res) => ({
         req,
         data: res.data
       }))
@@ -154,13 +157,13 @@ export const useCourseCache = () => {
         const item = res.value
         if (item.data?.error_code === 0 && item.data?.VideoS?.Video) {
           const videos = item.data.VideoS.Video
-          videos.forEach((v: any) => {
+          videos.forEach((v: ApiVideoItem) => {
             cachedData.push({
               course_seq: Number(item.req.courseSeqStr),
               video_name: v.VideoFile,
               course_id: v.CourID || '', // 課堂編碼
-              courseName: item.req.courseName,
-              lesson: v.CourName,
+              courseName: item.req.courseName, // 課程全名(班級名稱)
+              lesson: v.CourName, // 課程中文(課堂名稱)
               total_length: Number(v.VideoLength || 0) * 60, // 分鐘轉秒
               is_expire: item.req.is_expire ?? 0, // 科目過期狀態
             })
@@ -245,9 +248,9 @@ export const useCourseCache = () => {
 
     // 若快取中缺乏此參數，回退遍歷 courseStore.courses
     const courses = courseStore.courses || []
-    courses.forEach((c: any) => {
+    courses.forEach((c: ApiCourse) => {
       const subjects = c.Subject || []
-      subjects.forEach((s: any) => {
+      subjects.forEach((s: ApiSubject) => {
         // 模糊比對科目名稱（SubjectSName 格式如 "公民;韓菲"）
         if (s.SubjectSName && s.SubjectSName.toLowerCase().includes(normalizedKeyword)) {
           if (!result.includes(s.SubjectString)) {
@@ -262,7 +265,7 @@ export const useCourseCache = () => {
 
   /**
    * 根據中文關鍵字模糊匹配快取影片資訊，回傳 AI 問答搜尋條件陣列
-   * 比對快取 videos 中的課堂名稱（lesson）或課程名稱（courseName）
+   * 比對快取 videos 中的課程中文(課堂名稱)（lesson）或課程全名(班級名稱)（courseName）
    * 回傳 { video_name: string[], course_seq: number } 的陣列
    */
   const getCourseSearchConditionsByKeyword = (keyword: string): { video_name: string[], course_seq: number }[] => {

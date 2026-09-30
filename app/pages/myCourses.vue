@@ -10,11 +10,10 @@
         <!-- 錯誤狀態 -->
         <div v-else-if="courseStore.error" class="empty-state">
             <div class="empty-card">
-                <i class="pi pi-exclamation-triangle empty-icon" style="color: #f59e0b;"/>
+                <i class="pi pi-exclamation-triangle empty-icon" style="color: #f59e0b;" />
                 <h3 class="empty-title">載入失敗</h3>
                 <p class="empty-desc">{{ courseStore.error }}</p>
-                <Button
-label="重新載入" icon="pi pi-refresh" severity="secondary" class="mt-3"
+                <Button label="重新載入" icon="pi pi-refresh" severity="secondary" class="mt-3"
                     @click="courseStore.fetchCourses()" />
             </div>
         </div>
@@ -22,7 +21,7 @@ label="重新載入" icon="pi pi-refresh" severity="secondary" class="mt-3"
         <!-- 無資料狀態 -->
         <div v-else-if="classes.length === 0" class="empty-state">
             <div class="empty-card">
-                <i class="pi pi-book empty-icon"/>
+                <i class="pi pi-book empty-icon" />
                 <h3 class="empty-title">尚無班級</h3>
                 <p class="empty-desc">您目前尚未加入任何班級</p>
             </div>
@@ -60,7 +59,7 @@ const classes = computed<Class[]>(() => {
     const list = courseStore.courses || []
     return list.map((c: ApiCourse) => ({
         id: c.CourseSeq, // 班級選課序
-        title: c.CourseName, // 科目名稱
+        title: c.CourseName, // 課程全名
         expiryDate: '', // 課程結束日期
         subjects: c.Subject, // 科目列表
     }))

@@ -124,7 +124,14 @@ v-if="dialogTotalRecords > 0" v-model:first="dialogFirstOffset" :rows="dialogRow
 </template>
 
 <script setup lang="ts">
-import type { AiInteraction } from '~/types/student-area'
+import type {
+    AiInteraction,
+    ApiAiTalkListItem,
+    ApiAiTalkListResponse,
+    ApiAiHistoryMessageItem,
+    ApiAiHistoryResponse,
+    PaginatorPageEvent
+} from '~/types/student-area'
 import DateRangeFilter from './DateRangeFilter.vue'
 import { marked } from 'marked'
 import { useBackendApi } from '~/composables/useBackendApi'
@@ -186,7 +193,13 @@ const formatDate = (date: Date): string => {
 const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: string = '') => {
     loading.value = true
     try {
-        const payload: any = {
+        const payload: {
+            page: number
+            per_page: number
+            start_date?: string
+            end_date?: string
+            search_condition?: string[]
+        } = {
             page: currentPage.value,
             per_page: rowsPerPage.value
         }
@@ -206,21 +219,21 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
             }
         }
 
-        const response = await api.post('/ai-talk/list', payload)
+        const response = await api.post<ApiAiTalkListResponse>('/ai-talk/list', payload)
 
         if (response.data?.error_code === 0) {
             // 兼容兩種資料格式：
             // 1. { data: { list: [], pagination: {} } }
             // 2. { data: [], pagination: {} }
             const dataObj = response.data.data
-            const list = Array.isArray(dataObj) ? dataObj : (dataObj?.list || [])
-            const pagination = response.data.pagination || dataObj?.pagination
+            const list: ApiAiTalkListItem[] = Array.isArray(dataObj) ? dataObj : (dataObj?.list || [])
+            const pagination = response.data.pagination || (dataObj && !Array.isArray(dataObj) ? dataObj.pagination : undefined)
 
-            const filteredList = list.filter((item: any) => {
+            const filteredList = list.filter((item: ApiAiTalkListItem) => {
                 return courseCache.getNames(item.course_seq, item.video_name)
             })
 
-            historyList.value = filteredList.map((item: any) => ({
+            historyList.value = filteredList.map((item: ApiAiTalkListItem) => ({
                 id: `${item.course_seq}_${item.video_name}`, // 使用複合鍵確保唯一性
                 videoFile: item.video_name,  // 影片編碼(檔名)
                 date: item.last_question_time || '',
@@ -230,13 +243,13 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
                 question_count: item.question_count || 0,
                 messages: [] // 點擊詳情時再讀取
             }))
-            const filteredCount = list.length - filteredList.length;
+            const filteredCount = list.length - filteredList.length
             totalRecords.value = Math.max(0, (pagination?.total || 0) - filteredCount)
             currentPage.value = pagination?.current_page || 1
         } else {
             historyList.value = []
         }
-    } catch (error: any) {
+    } catch (error: unknown) {
         historyList.value = []
         console.error('Failed to fetch ai history list:', error)
     } finally {
@@ -248,7 +261,12 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
 const fetchHistoryDetail = async (courseSeq: number | string, videoFile: string) => {
     loadingDetail.value = true
     try {
-        const payload: any = {
+        const payload: {
+            video_name: string
+            page: number
+            per_page: number
+            course_seq?: number
+        } = {
             video_name: videoFile,
             page: dialogCurrentPage.value,
             per_page: dialogRowsPerPage.value
@@ -267,12 +285,12 @@ const fetchHistoryDetail = async (courseSeq: number | string, videoFile: string)
             }
         }
 
-        const response = await api.post('/ai-talk/history', payload)
+        const response = await api.post<ApiAiHistoryResponse>('/ai-talk/history', payload)
 
         if (response.data?.error_code === 0 && response.data?.data) {
             const dataObj = response.data.data
-            const list = Array.isArray(dataObj) ? dataObj : (dataObj.list || [])
-            const pagination = response.data.pagination || dataObj?.pagination
+            const list: ApiAiHistoryMessageItem[] = Array.isArray(dataObj) ? dataObj : (dataObj.list || [])
+            const pagination = response.data.pagination || (dataObj && !Array.isArray(dataObj) ? dataObj.pagination : undefined)
 
             // 更新對話框分頁資訊
             if (pagination) {
@@ -282,21 +300,15 @@ const fetchHistoryDetail = async (courseSeq: number | string, videoFile: string)
                 dialogFirstOffset.value = (dialogCurrentPage.value - 1) * dialogRowsPerPage.value
             }
 
-            return list.map((msg: any) => ({
+            return list.map((msg: ApiAiHistoryMessageItem) => ({
                 // API 定義：role 0:學生, 1:AI。
-                role: (msg.role_text === 'student' || msg.role === 0) ? 'user' : 'ai',
+                role: (msg.role_text === 'student' || msg.role === 0) ? ('user' as const) : ('ai' as const),
                 content: msg.context || ''
             }))
         } else {
-            // toast.add({
-            //     severity: 'error',
-            //     summary: '錯誤',
-            //     detail: response.data?.message || '取得對話詳情失敗',
-            //     life: 3000
-            // })
             return []
         }
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Failed to fetch ai history detail:', error)
         return []
     } finally {
@@ -328,7 +340,7 @@ async function openDialog(item: AiInteraction) {
 /**
  * 對話框內的分頁切換
  */
-const onDialogPageChange = async (event: any) => {
+const onDialogPageChange = async (event: PaginatorPageEvent) => {
     dialogFirstOffset.value = event.first
     dialogRowsPerPage.value = event.rows
     dialogCurrentPage.value = event.page + 1
@@ -350,7 +362,7 @@ const handleFilter = (start: Date | null, end: Date | null, keyword: string = ''
     fetchHistoryList(start, end, keyword)
 }
 
-const onPageChange = (event: any) => {
+const onPageChange = (event: PaginatorPageEvent) => {
     firstRecordOffset.value = event.first
     rowsPerPage.value = event.rows
     currentPage.value = event.page + 1
@@ -358,7 +370,7 @@ const onPageChange = (event: any) => {
 }
 
 // 監聽快取同步完成事件
-watch(() => courseCache.isSyncing.value, (syncing) => {
+watch(() => courseCache.isSyncing.value, (syncing: boolean) => {
     if (!syncing && historyList.value.length === 0) {
         fetchHistoryList(startDate.value, endDate.value, currentKeyword.value)
     }

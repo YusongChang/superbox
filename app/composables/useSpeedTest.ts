@@ -156,9 +156,10 @@ export const useSpeedTest = () => {
             } else {
                 speedStore.setSpeed(0);
             }
-        } catch (error: any) {
-            console.error('測速錯誤:', error);
-            errorMessage.value = error.message;
+        } catch (error: unknown) {
+            const err = error as Error
+            console.error('測速錯誤:', err);
+            errorMessage.value = err.message;
         } finally {
             speedStore.isTesting = false;
         }

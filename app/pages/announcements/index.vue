@@ -81,7 +81,7 @@ import type {
     AnnouncementCategory,
     AnnouncementListResponse,
     AnnouncementCategoryResponse
-} from '~/types/announcement'
+} from '~/types'
 import { useAnnouncementCache } from '~/composables/useAnnouncementCache'
 
 definePageMeta({

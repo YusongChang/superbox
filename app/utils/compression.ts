@@ -19,10 +19,11 @@ export const compressionUtils = {
       const compressed = LZString.compressToUTF16(jsonStr)
       localStorage.setItem(key, compressed)
       return true
-    } catch (e: any) {
-      console.error(`[compressionUtils] 寫入快取失敗 (key: ${key}):`, e.message || e)
+    } catch (e: unknown) {
+      const err = e as Error & { code?: number }
+      console.error(`[compressionUtils] 寫入快取失敗 (key: ${key}):`, err.message || err)
       // 若因容量不足 (QuotaExceededError) 失敗，可考慮清除舊快取
-      if (e.name === 'QuotaExceededError' || e.code === 22) {
+      if (err.name === 'QuotaExceededError' || err.code === 22) {
         console.warn('[compressionUtils] localStorage 空間不足')
       }
       return false
@@ -51,8 +52,9 @@ export const compressionUtils = {
       }
 
       return JSON.parse(jsonStr) as T
-    } catch (e: any) {
-      console.error(`[compressionUtils] 讀取/解析快取失敗 (key: ${key}):`, e.message || e)
+    } catch (e: unknown) {
+      const err = e as Error
+      console.error(`[compressionUtils] 讀取/解析快取失敗 (key: ${key}):`, err.message || err)
       // 資料損毀或解析失敗，自動清理該項目
       this.remove(key)
       return null

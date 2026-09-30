@@ -1,9 +1,5 @@
 import { useAuthStore } from '~/stores/auth'
-
-interface ApiAppConfig {
-    apiEnvironment?: 'production' | 'test'
-    apiDomains?: Record<string, { production: string; test: string }>
-}
+import type { ApiAppConfig } from '~/types'
 
 /**
  * API 路由解析 Composable
@@ -11,7 +7,7 @@ interface ApiAppConfig {
  * 判斷優先級：
  * 1. POC 入口站 (superpoc/easypoc) → 固定使用自身前綴
  * 2. 主站入口站 (superbox/easylearn) → 固定使用自身前綴
- * 3. 分站 (superbox1~9/easylearn1~9) → 依 apiEnvironment 設定 + 站別 1~9 決定
+ * 3. 分站 (superbox1~10/easylearn1~10) → 依 apiEnvironment 設定 + 站別 1~10 決定
  */
 export const useApiRoute = () => {
     const appConfig = useAppConfig() as ApiAppConfig
@@ -38,7 +34,7 @@ export const useApiRoute = () => {
      * 優先級：
      * 1. POC 入口站 (superpoc/easypoc) → 固定使用自身前綴，不受設定檔影響
      * 2. 主站入口站 (superbox/easylearn) → 固定使用自身前綴，不受設定檔影響
-     * 3. 分站 (superbox1~9/easylearn1~9) → 依 apiEnvironment 設定 + apiDomains 對應表 + 站別 1~9 決定
+     * 3. 分站 (superbox1~10/easylearn1~10) → 依 apiEnvironment 設定 + apiDomains 對應表 + 站別 1~10 決定
      */
     const apiDomainPrefix = computed(() => {
         const hostname = requestURL.hostname
@@ -54,8 +50,8 @@ export const useApiRoute = () => {
             return hostnamePrefix
         }
 
-        // 3. 分站 (superbox1~9 / easylearn1~9)：依設定檔與站別決定
-        const shardMatch = hostnamePrefix.match(/^(superbox|easylearn)([1-9])$/)
+        // 3. 分站 (superbox1~10 / easylearn1~10)：依設定檔與站別決定
+        const shardMatch = hostnamePrefix.match(/^(superbox|easylearn)(10|[1-9])$/)
         const siteId = shardMatch ? shardMatch[2] : (authStore.assignedSiteId ? String(authStore.assignedSiteId) : '')
 
         const brand = (shardMatch ? shardMatch[1] : authStore.website) || 'superbox'
@@ -68,7 +64,10 @@ export const useApiRoute = () => {
             return shouldAppendSiteId ? `${baseDomain}${siteId}` : baseDomain
         }
 
-        // 安全回退
+        // 安全回退：優先從網域前綴解析品牌與站別，避免 authStore 未就緒時誤回主網域
+        if (shardMatch) {
+            return `${shardMatch[1]}${shardMatch[2]}`
+        }
         return siteId ? `${brand}${siteId}` : brand
     })
 

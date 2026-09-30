@@ -1,0 +1,531 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '~/stores/auth'
+import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
+import QuizPlayer from '~/components/player/QuizPlayer.vue'
+import QuizHistoryTab from '~/components/student-area/QuizHistoryTab.vue'
+
+// Mock useBackendApi
+const mockPost = vi.fn()
+vi.mock('~/composables/useBackendApi', () => ({
+  useBackendApi: () => ({
+    post: mockPost,
+    get: vi.fn().mockResolvedValue({ data: '' })
+  })
+}))
+
+// Mock PrimeVue useToast
+const mockToastAdd = vi.fn()
+vi.mock('primevue/usetoast', async (importOriginal) => {
+  const actual = await importOriginal<any>()
+  return {
+    ...actual,
+    useToast: () => ({
+      add: mockToastAdd
+    })
+  }
+})
+
+// Mock useSubtitles
+vi.mock('~/composables/useSubtitles', () => ({
+  useSubtitles: () => ({
+    parsedSubtitles: { value: [] },
+    getActiveSubtitleIndex: () => -1,
+    getActiveSubtitleText: () => '',
+    loadSubtitles: vi.fn()
+  })
+}))
+
+// Mock useCourseCache
+vi.mock('~/composables/useCourseCache', () => ({
+  useCourseCache: () => ({
+    getNames: () => ({ courseName: '高中英文 第一冊', lesson: '第1堂', is_expire: 0 }),
+    isSyncing: { value: false },
+    getSubjectStringsByKeyword: () => []
+  })
+}))
+
+// Mock useProgressCache
+vi.mock('~/composables/useProgressCache', () => ({
+  useProgressCache: () => ({
+    getCourseName: () => '數學科模擬試卷',
+    checkAndRefreshCache: vi.fn()
+  })
+}))
+
+// Mock video.js
+vi.mock('video.js', () => ({
+  default: vi.fn(() => ({
+    on: vi.fn(),
+    one: vi.fn(),
+    off: vi.fn(),
+    pause: vi.fn(),
+    play: vi.fn(),
+    dispose: vi.fn(),
+    currentTime: vi.fn(() => 15),
+    duration: vi.fn(() => 300),
+    controlBar: {
+      addChild: vi.fn(() => ({ el: () => document.createElement('div') }))
+    }
+  }))
+}))
+
+describe('學習回報 API 對接測試 (POST /reports)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const authStore = useAuthStore()
+    authStore.setUser({
+      studentpid: 'Y123456789',
+      name: '王小明',
+      depcode: 'DEP01',
+      branch: 'B01'
+    })
+    mockPost.mockReset()
+    mockToastAdd.mockReset()
+  })
+
+  describe('BaseVideoPlayer - 字幕問題回報 (type=caption)', () => {
+    it('表單驗證：時間為 00:00:00 或未輸入正確字幕時不得送出', async () => {
+      const wrapper = mount(BaseVideoPlayer, {
+        props: {
+          src: 'https://example.com/test.mp4',
+          videoCode: 'VID123456',
+          courseName: '高中數學 第一冊',
+          courseSeq: 5
+        },
+        global: {
+          stubs: {
+            Teleport: true,
+            Transition: false
+          }
+        }
+      })
+
+      // 開啟字幕回報彈窗
+      const vm = wrapper.vm as any
+      vm.openSubtitleReport()
+      expect(vm.isSubtitleReportOpen).toBe(true)
+
+      // 預設 00:00:00 且 correctText 為空
+      vm.reportForm.startTime = '00:00:00'
+      vm.reportForm.endTime = '00:00:00'
+      expect(vm.isReportFormValid).toBe(false)
+
+      // 時間填寫但為字幕內容有誤，未填寫正確字幕時應無效
+      vm.reportForm.startTime = '00:01:00'
+      vm.reportForm.endTime = '00:01:05'
+      vm.reportForm.issueType = 'content_error'
+      vm.reportForm.correctText = '   '
+      expect(vm.isReportFormValid).toBe(false)
+
+      // 填寫正確字幕後應有效
+      vm.reportForm.correctText = '正確的字幕文字'
+      expect(vm.isReportFormValid).toBe(true)
+    })
+
+    it('成功送出字幕回報時發送符合規格之 CaptionReportRequest', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出',
+          data: { id: 101 }
+        }
+      })
+
+      const wrapper = mount(BaseVideoPlayer, {
+        props: {
+          src: 'https://example.com/test.mp4',
+          videoCode: 'B5B001C0D9D602E226B01A03000',
+          courseName: '國文 吳岳老師 第一堂',
+          courseSeq: 1
+        },
+        global: {
+          stubs: {
+            Teleport: true,
+            Transition: false
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      vm.openSubtitleReport()
+      vm.reportForm.startTime = '00:00:03'
+      vm.reportForm.endTime = '00:00:07'
+      vm.reportForm.issueType = 'content_error'
+      vm.reportForm.correctText = '正確字幕測試'
+      vm.reportForm.description = '發音與文字不合'
+
+      await vm.submitSubtitleReport()
+
+      expect(mockPost).toHaveBeenCalledWith('/reports', {
+        type: 'caption',
+        video_code: 'B5B001C0D9D602E226B01A03000',
+        course_name: '國文 吳岳老師 第一堂',
+        student_id: 'Y123456789',
+        course_seq: 1,
+        caption_start_ms: '00:00:03',
+        caption_end_ms: '00:00:07',
+        caption_issue_type: '字幕內容有誤',
+        caption_text: '正確字幕測試',
+        caption_note: '發音與文字不合'
+      })
+
+      expect(mockToastAdd).toHaveBeenCalledWith(expect.objectContaining({
+        severity: 'success',
+        summary: '回報已送出'
+      }))
+      expect(vm.isSubtitleReportOpen).toBe(false)
+    })
+
+    it('此段沒有字幕且未填寫建議內容時，自動帶入預設文字', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出'
+        }
+      })
+
+      const wrapper = mount(BaseVideoPlayer, {
+        props: {
+          src: 'https://example.com/test.mp4',
+          videoCode: 'VID999',
+          courseName: '物理課程',
+          courseSeq: 2
+        },
+        global: {
+          stubs: {
+            Teleport: true,
+            Transition: false
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      vm.openSubtitleReport()
+      vm.reportForm.startTime = '00:02:10'
+      vm.reportForm.endTime = '00:02:20'
+      vm.reportForm.issueType = 'missing'
+      vm.reportForm.correctText = ''
+
+      await vm.submitSubtitleReport()
+
+      expect(mockPost).toHaveBeenCalledWith('/reports', expect.objectContaining({
+        type: 'caption',
+        caption_issue_type: '此段沒有字幕',
+        caption_text: '此段沒有字幕'
+      }))
+    })
+  })
+
+  describe('QuizPlayer - 答案疑義回報 (type=exam)', () => {
+    it('成功送出答案疑義回報時發送符合規格之 ExamReportRequest', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出',
+          data: { id: 202 }
+        }
+      })
+
+      const wrapper = mount(QuizPlayer, {
+        props: {
+          videoName: 'VID_EXAM_001',
+          subjectString: 'MATH_01',
+          courseSeq: 3,
+          courseName: '數學科模擬試卷'
+        },
+        global: {
+          stubs: {
+            Dialog: true,
+            Divider: true,
+            RadioButton: true,
+            Textarea: true,
+            Button: true,
+            Tag: true,
+            Message: true
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      const mockQuestion = {
+        question_id: 10,
+        Question: '請問 1 + 1 等於多少？',
+        Options: [
+          { id: '1', text: '1', is_answer: false },
+          { id: '2', text: '2', is_answer: true },
+          { id: '3', text: '3', is_answer: false }
+        ],
+        Student_answer: '1'
+      }
+
+      vm.openDisputeModal(0, mockQuestion)
+      expect(vm.disputeDialogVisible).toBe(true)
+
+      // 學生選取第 2 個選項 (id: '2', 代表 B)
+      vm.disputeSelectedAnswer = '2'
+      vm.disputeReason = '依據數學定理 1+1 應為 2'
+
+      await vm.submitDispute()
+
+      expect(mockPost).toHaveBeenCalledWith('/reports', {
+        type: 'exam',
+        video_code: 'VID_EXAM_001',
+        course_name: '數學科模擬試卷',
+        student_id: 'Y123456789',
+        course_seq: 3,
+        question_id: 10,
+        option_id: 2,
+        suggested_answer: 'B',
+        reason: '依據數學定理 1+1 應為 2'
+      })
+
+      expect(mockToastAdd).toHaveBeenCalledWith(expect.objectContaining({
+        severity: 'success',
+        summary: '回報成功'
+      }))
+      expect(vm.disputeDialogVisible).toBe(false)
+    })
+
+    it('當題目無 id 時，以 1-based index 題號作為 question_id', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出'
+        }
+      })
+
+      const wrapper = mount(QuizPlayer, {
+        props: {
+          videoName: 'VID_NO_ID',
+          subjectString: 'ENG_01',
+          courseSeq: 1
+        },
+        global: {
+          stubs: {
+            Dialog: true,
+            Divider: true,
+            RadioButton: true,
+            Textarea: true,
+            Button: true,
+            Tag: true,
+            Message: true
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      const mockQuestionWithoutId = {
+        Question: '題目無 ID 測試',
+        Options: [
+          { id: 'A', text: '選項 A', is_answer: false },
+          { id: 'B', text: '選項 B', is_answer: true }
+        ],
+        Student_answer: ''
+      }
+
+      // 傳入第 4 題 (index: 3)
+      vm.openDisputeModal(3, mockQuestionWithoutId)
+      vm.disputeSelectedAnswer = 'A'
+      vm.disputeReason = '選項 A 才是正確答案'
+
+      await vm.submitDispute()
+
+      expect(mockPost).toHaveBeenCalledWith('/reports', expect.objectContaining({
+        type: 'exam',
+        question_id: 4, // index 3 + 1
+        option_id: 1,   // index 0 + 1
+        suggested_answer: 'A',
+        reason: '選項 A 才是正確答案'
+      }))
+    })
+
+    it('當題目含有 question_id 與選項含有 option_id 時，以 question_id 與 option_id 送出答案疑義回報', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出'
+        }
+      })
+
+      const wrapper = mount(QuizPlayer, {
+        props: {
+          videoName: 'VID_NEW_FORMAT',
+          subjectString: 'MATH_01',
+          courseSeq: 3,
+          courseName: '數學科模擬試卷'
+        },
+        global: {
+          stubs: {
+            Dialog: true,
+            Divider: true,
+            RadioButton: true,
+            Textarea: true,
+            Button: true,
+            Tag: true,
+            Message: true
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      const mockQuestionWithIds = {
+        question_id: 105,
+        Question: '新格式題目測試',
+        Options: [
+          { id: 'A', option_id: 201, text: '選項 A', is_answer: false },
+          { id: 'B', option_id: 202, text: '選項 B', is_answer: true }
+        ],
+        Student_answer: 'A'
+      }
+
+      vm.openDisputeModal(0, mockQuestionWithIds)
+      vm.disputeSelectedAnswer = 'B'
+      vm.disputeReason = '選項 B 是正確的'
+
+      await vm.submitDispute()
+
+      expect(mockPost).toHaveBeenCalledWith('/reports', expect.objectContaining({
+        type: 'exam',
+        question_id: 105,
+        option_id: 202,
+        suggested_answer: 'B',
+        reason: '選項 B 是正確的'
+      }))
+    })
+
+    it('提交答案 (submitQuiz) 時，發送之題目資料包含 question_id 與選項之 option_id', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '測驗提交成功'
+        }
+      })
+
+      const wrapper = mount(QuizPlayer, {
+        props: {
+          videoName: 'VID_SUBMIT_TEST',
+          subjectString: 'MATH_01',
+          courseSeq: 3,
+          courseName: '數學科模擬試卷'
+        },
+        global: {
+          stubs: {
+            Dialog: true,
+            Divider: true,
+            RadioButton: true,
+            Textarea: true,
+            Button: true,
+            Tag: true,
+            Message: true
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      vm.quiz = {
+        questions: [
+          {
+            question_id: 88,
+            Question: '題目 1',
+            Options: [
+              { id: 'A', option_id: 188, text: 'A', is_answer: true },
+              { id: 'B', option_id: 189, text: 'B', is_answer: false }
+            ],
+            Student_answer: ''
+          }
+        ]
+      }
+      vm.answers = { 0: 'A' }
+
+      await vm.submitQuiz()
+
+      expect(mockPost).toHaveBeenCalledWith('/exam/results', expect.objectContaining({
+        video_name: 'VID_SUBMIT_TEST',
+        score: 100,
+        data: [
+          expect.objectContaining({
+            question_id: 88,
+            Student_answer: 'A',
+            Options: expect.arrayContaining([
+              expect.objectContaining({ id: 'A', option_id: 188, is_answer: true }),
+              expect.objectContaining({ id: 'B', option_id: 189, is_answer: false })
+            ])
+          })
+        ]
+      }))
+    })
+  })
+
+  describe('QuizHistoryTab - 答案疑義回報 (type=exam)', () => {
+    it('成功送出答案疑義回報時發送包含 question_id 與 option_id 之 ExamReportRequest', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出'
+        }
+      })
+
+      const wrapper = mount(QuizHistoryTab, {
+        global: {
+          stubs: {
+            DateRangeFilter: true,
+            ProgressSpinner: true,
+            DataTable: true,
+            Column: true,
+            Card: true,
+            Paginator: true,
+            Dialog: true,
+            Divider: true,
+            RadioButton: true,
+            Textarea: true,
+            Button: true,
+            Tag: true,
+            Message: true
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      vm.selectedDetail = {
+        course_seq: 5,
+        video_name: 'VID_HIST_01',
+        course_name: '歷史專題',
+        score: 80,
+        data: []
+      }
+
+      const mockHistoryQuestion = {
+        question_id: 999,
+        Question: '歷史測驗題目',
+        Options: [
+          { id: 'A', option_id: 8001, text: '選項 A', is_answer: false },
+          { id: 'B', option_id: 8002, text: '選項 B', is_answer: true }
+        ],
+        Student_answer: 'A'
+      }
+
+      vm.openDisputeModal(2, mockHistoryQuestion)
+      expect(vm.disputeDialogVisible).toBe(true)
+
+      vm.disputeSelectedAnswer = 'B'
+      vm.disputeReason = '選項 B 更符合史實'
+
+      await vm.submitDispute()
+
+      expect(mockPost).toHaveBeenCalledWith('/reports', {
+        type: 'exam',
+        video_code: 'VID_HIST_01',
+        course_name: '第1堂',
+        student_id: 'Y123456789',
+        course_seq: 5,
+        question_id: 999,
+        option_id: 8002,
+        suggested_answer: 'B',
+        reason: '選項 B 更符合史實'
+      })
+      expect(vm.disputeDialogVisible).toBe(false)
+    })
+  })
+})

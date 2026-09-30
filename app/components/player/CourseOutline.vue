@@ -102,9 +102,15 @@ const fetchCourseOutline = async () => {
 }
 
 // ============ 監聽影片切換 ============
-watch(() => props.videoName, () => {
+onMounted(() => {
   fetchCourseOutline()
-}, { immediate: true })
+})
+// 之後若有切換影片，再觸發更新
+watch(() => props.videoName, (newVal, oldVal) => {
+  if (newVal && newVal !== oldVal) {
+    fetchCourseOutline()
+  }
+})
 </script>
 
 <style scoped lang="scss">
@@ -178,14 +184,18 @@ watch(() => props.videoName, () => {
     margin: 0;
 
     // markdown 內容樣式
-    :deep(h1), :deep(h2), :deep(h3), :deep(h4) {
+    :deep(h1),
+    :deep(h2),
+    :deep(h3),
+    :deep(h4) {
       margin-top: 1rem;
       margin-bottom: 0.5rem;
       font-weight: 600;
       color: #0f172a;
     }
 
-    :deep(ul), :deep(ol) {
+    :deep(ul),
+    :deep(ol) {
       padding-left: 1.5rem;
       margin: 0.5rem 0;
     }
@@ -232,7 +242,8 @@ watch(() => props.videoName, () => {
       border-collapse: collapse;
       margin: 0.75rem 0;
 
-      th, td {
+      th,
+      td {
         border: 1px solid #e2e8f0;
         padding: 0.5rem 0.75rem;
         text-align: left;

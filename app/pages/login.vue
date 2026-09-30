@@ -14,41 +14,36 @@
     </div>
 
     <!-- 登入 Dialog -->
-    <Dialog
-v-model:visible="displayLoginDialog" modal :header="dialogTitle" :style="{ width: '25rem' }"
+    <Dialog v-model:visible="displayLoginDialog" modal :header="dialogTitle" :style="{ width: '25rem' }"
       :draggable="false">
-      <LoginContent
-:website="currentWebsite ?? undefined" @login-click="displayLoginDialog = false"
+      <LoginContent :website="currentWebsite ?? undefined" @login-click="displayLoginDialog = false"
         @show-consent="handleShowConsent" />
     </Dialog>
 
     <!-- 同意書簽署 Dialog（獨立於登入 Dialog 之外） -->
-    <Dialog
-v-model:visible="showConsentDialog" modal header="使用者同意書" :style="{ width: '50rem', maxWidth: '95vw' }"
+    <Dialog v-model:visible="showConsentDialog" modal header="使用者同意書" :style="{ width: '50rem', maxWidth: '95vw' }"
       :draggable="false" :closable="true" @hide="handleConsentDialogClose">
       <!-- PDF 滾動容器 -->
       <div ref="markdownScrollContainer" class="consent-markdown-container" @scroll="handleMarkdownScroll">
-        <div class="consent-markdown-content" v-html="consentHtml"/>
+        <div class="consent-markdown-content" v-html="consentHtml" />
       </div>
 
       <!-- 勾選與按鈕區 -->
       <div class="consent-actions">
         <div class="flex items-center gap-2">
           <Checkbox v-model="consentAgreed" :binary="true" input-id="consent-agree" :disabled="!hasScrolledToBottom" />
-          <label
-for="consent-agree" class="consent-agree-label"
+          <label for="consent-agree" class="consent-agree-label"
             :class="{ 'consent-agree-disabled': !hasScrolledToBottom }">
             已閱讀並同意
           </label>
         </div>
         <small v-if="!hasScrolledToBottom" class="consent-scroll-hint">
-          <i class="pi pi-arrow-down"/>
+          <i class="pi pi-arrow-down" />
           請先將同意書捲動至底部
         </small>
         <div class="flex justify-end gap-2 mt-3">
           <Button label="取消" severity="secondary" outlined @click="handleConsentCancel" />
-          <Button
-label="確認" :severity="consentBtnSeverity" :disabled="!consentAgreed" :loading="consentSubmitting"
+          <Button label="確認" :severity="consentBtnSeverity" :disabled="!consentAgreed" :loading="consentSubmitting"
             @click="handleConsentConfirm" />
         </div>
       </div>
@@ -261,23 +256,27 @@ const handleConsentConfirm = async () => {
 <style scoped lang="scss">
 .login-page {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: #e5e5e5; // 頁面底色（容器外側可見）
   display: flex;
   justify-content: center;
+  overflow-y: auto;
 }
 
 .login-container {
   width: 100%;
   max-width: 1440px;
-  display: flex;
-  flex-direction: column;
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: #f5f5f5; // 容器內背景色
   box-shadow: 0 0 20px rgba(0, 0, 0, 0.1); // 可選：增加陰影區分
+  display: flex;
+  flex-direction: column;
 }
 
 .login-main {
   flex: 1;
+  min-height: 0;
 }
 
 .consent-markdown-container {

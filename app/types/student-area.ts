@@ -31,6 +31,33 @@ export interface NotificationItem {
     createdAt: string
 }
 
+/** API 回傳的推播通知項目 */
+export interface ApiNotificationItem {
+    id: number
+    title: string
+    body: string
+    status: string
+    error_code: number
+    message: string
+    azure_status: number
+    created_at: string
+}
+
+/** API 回傳的推播列表回應格式 */
+export interface NotificationListResponse {
+    success: boolean
+    message: string
+    data: {
+        list: ApiNotificationItem[]
+        pagination: {
+            current_page: number
+            per_page: number
+            total: number
+            last_page: number
+        }
+    }
+}
+
 /** 觀看紀錄項目 */
 export interface WatchHistoryItem {
     id: number
@@ -134,23 +161,23 @@ export interface NoteGroup {
     is_expire?: number
 }
 
-/** 測驗選項 */
-export interface QuizOption {
+/** 測驗選項（學員專區歷史展示） */
+export interface StudentAreaQuizOption {
     /** 選項代號，如 (A)、(B) */
     label: string
     /** 選項文字內容 */
     content: string
 }
 
-/** 測驗題目 */
-export interface QuizQuestion {
+/** 測驗題目（學員專區歷史展示） */
+export interface StudentAreaQuizQuestion {
     id: number
     /** 題型（如「單選題」） */
     type: string
     /** 題目文字 */
     question: string
     /** 選項列表 */
-    options: QuizOption[]
+    options: StudentAreaQuizOption[]
     /** 正確答案 index */
     correctAnswer: number
     /** 使用者作答 index（null = 未作答） */
@@ -173,7 +200,7 @@ export interface QuizRecord {
     /** 測驗狀態 */
     status: '優秀' | '已通過' | '未通過'
     /** 完整題目與作答紀錄 */
-    questions: QuizQuestion[]
+    questions: StudentAreaQuizQuestion[]
 }
 
 /** 隨堂測驗紀錄項目 (API: /exam/records) */
@@ -191,6 +218,7 @@ export interface ApiQuizOption {
     id: string
     text: string
     is_answer: boolean
+    option_id?: number | string
     /** 正確原因解析 */
     correct_reason?: string
     /** 錯誤原因解析 */
@@ -199,6 +227,8 @@ export interface ApiQuizOption {
 
 /** 測驗題目 (API: /exam/results) */
 export interface ApiQuizQuestion {
+    id?: number
+    question_id?: number
     Question: string
     Options: ApiQuizOption[]
     Student_answer: string
@@ -209,6 +239,7 @@ export interface ApiQuizDetailResponse {
     subject_string: string
     course_seq: number
     video_name: string
+    course_name?: string
     score: number
     data: ApiQuizQuestion[]
 }
@@ -294,5 +325,99 @@ export interface RadarDataResponse {
         in_progress_courses_sum: number
         completed_courses_sum: number
         list: RadarItem[]
+    }
+}
+
+/** PrimeVue 分頁切換事件物件 */
+export interface PaginatorPageEvent {
+    page: number
+    first: number
+    rows: number
+    pageCount?: number
+}
+
+/** 播放紀錄列表回傳項目 (API: /play-record/list) */
+export interface ApiPlayRecordListItem {
+    id: number
+    student_id?: string
+    subject_string?: string
+    course_seq: number
+    video_name: string
+    course_name?: string
+    total_length: number
+    now_length: number
+    created_at?: string
+    updated_at: string
+}
+
+/** 播放紀錄列表 API 回應 (/play-record/list) */
+export interface ApiPlayRecordListResponse {
+    error_code: number
+    message?: string
+    data?: ApiPlayRecordListItem[]
+    pagination?: {
+        total: number
+        current_page: number
+        per_page: number
+        last_page?: number
+    }
+}
+
+/** AI 提問歷史列表項目 (API: /ai-talk/list) */
+export interface ApiAiTalkListItem {
+    course_seq: number
+    video_name: string
+    course_name?: string
+    last_question_time?: string
+    last_question?: string
+    question_count?: number
+}
+
+/** AI 提問歷史列表回應 (/ai-talk/list) */
+export interface ApiAiTalkListResponse {
+    error_code: number
+    message?: string
+    data?: {
+        list: ApiAiTalkListItem[]
+        pagination?: {
+            total: number
+            current_page: number
+            per_page: number
+            last_page?: number
+        }
+    } | ApiAiTalkListItem[]
+    pagination?: {
+        total: number
+        current_page: number
+        per_page: number
+        last_page?: number
+    }
+}
+
+/** AI 對話訊息明細項目 (API: /ai-talk/history) */
+export interface ApiAiHistoryMessageItem {
+    role?: number
+    role_text?: string
+    context?: string
+}
+
+/** AI 對話訊息歷史回應 (/ai-talk/history) */
+export interface ApiAiHistoryResponse {
+    error_code: number
+    message?: string
+    data?: {
+        list: ApiAiHistoryMessageItem[]
+        pagination?: {
+            total: number
+            current_page: number
+            per_page: number
+            last_page?: number
+        }
+    } | ApiAiHistoryMessageItem[]
+    pagination?: {
+        total: number
+        current_page: number
+        per_page: number
+        last_page?: number
     }
 }

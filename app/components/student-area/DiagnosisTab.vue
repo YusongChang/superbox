@@ -121,8 +121,8 @@
 
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
-import { useCourseCache, type CachedCourseItem } from '~/composables/useCourseCache'
-import type { LearningStats, RecentActivity, RadarItem, RadarDataResponse } from '~/types/student-area'
+import { useCourseCache } from '~/composables/useCourseCache'
+import type { LearningStats, RadarItem, RadarDataResponse, CachedCourseItem } from '~/types'
 
 const authStore = useAuthStore()
 const courseCache = useCourseCache()
@@ -203,7 +203,7 @@ const loadCourseList = () => {
 }
 
 // 監聽快取同步完成事件
-watch(() => courseCache.isSyncing.value, (syncing) => {
+watch(() => courseCache.isSyncing.value, (syncing: boolean) => {
     if (!syncing && courseList.value.length === 0) {
         loadCourseList()
     }
@@ -354,13 +354,6 @@ const radarChartOptions = computed(() => ({
         }
     }
 }))
-
-// 近期活動
-const recentActivities: RecentActivity[] = [
-    { id: 1, description: '觀看「法學緒論 - 第三章」', time: '今天 15:30' },
-    { id: 2, description: '完成「刑法總則 - 第一章」測驗', time: '昨天 14:00' },
-    { id: 3, description: '新增筆記於「民法概要 - 第五章」', time: '1月18日 21:15' }
-]
 </script>
 
 <style scoped lang="scss">

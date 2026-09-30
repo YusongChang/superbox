@@ -1,33 +1,22 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
-import type { User } from '~/types'
+import type { User, AssignSiteResponse, HeartbeatResponse } from '~/types'
 import { useCourseStore } from '~/stores/course'
 import { useSpeedStore } from '~/stores/speed'
 import { useUiStore } from '~/stores/ui'
 import { clearCourseCache } from '~/composables/useCourseCache'
 import { clearFavoriteCache } from '~/composables/useFavoriteCache'
+import type { ApiAppConfig } from '~/types'
 
 // API 端點常數
 const ASSIGN_SITE_API = 'https://cms89.aivod.com.tw:4431/api/assign-site'
 const HEARTBEAT_API = 'https://cms89.aivod.com.tw:4431/api/heartbeat'
 const RETRY_DELAY = 1000 // 重試間隔 1 秒
 // 可用分站列表（排除不存在的第 7 站）
-const AVAILABLE_SITES = [1, 2, 3, 4, 5, 6, 8, 9] as const
+const AVAILABLE_SITES = [1, 2, 3, 4, 5, 6, 8, 9, 10] as const
 
 // 延遲工具函式
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
-// API 回應介面
-interface AssignSiteResponse {
-  error_code: number
-  assign_site_id?: number
-  message?: string
-}
-
-interface HeartbeatResponse {
-  error_code: number
-  message?: string
-}
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -43,9 +32,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => !!token.value)
 
-  const appConfig = useAppConfig()
+  const appConfig = useAppConfig() as ApiAppConfig
   const websiteProperties = computed(() => {
-    const brands = appConfig.brands as any
+    const brands = appConfig.brands || {}
     if (website.value === 'superbox') return brands.superbox
     if (website.value === 'easylearn') return brands.easylearn
     return brands.default
@@ -106,7 +95,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /**
    * 依主機 IP 最後一段決定隨機站點範圍
-   * IP 尾碼 80 → 1-3 站，IP 尾碼 90 → 4-6 站，其他 → 1-9 站（排除第 7 站）
+   * IP 尾碼 80 → 1-3 站，IP 尾碼 90 → 4-6 站，其他 → 1-10 站（排除第 7 站）
    */
   async function getRandomSiteIdByIp(): Promise<number> {
     let ipSuffix: string | null = null
@@ -127,7 +116,7 @@ export const useAuthStore = defineStore('auth', () => {
       // 主機 IP 尾碼 90 → 隨機 4-6 站
       siteId = Math.floor(Math.random() * 3) + 4
     } else {
-      // 其他情況 → 隨機 1-9 站（第 7 站不存在，排除 7 站）
+      // 其他情況 → 隨機 1-10 站（第 7 站不存在，排除 7 站）
       siteId = AVAILABLE_SITES[Math.floor(Math.random() * AVAILABLE_SITES.length)] ?? 1
     }
 
@@ -139,14 +128,14 @@ export const useAuthStore = defineStore('auth', () => {
   /**
    * 執行登入後的站點分配與跳轉邏輯
    * @param brand 品牌名稱 (superbox | easylearn)
-   * @param returnTo 可選的返回路徑
+   * @param _returnTo 可選的返回路徑
    */
-  async function performSiteRedirect(brand: 'superbox' | 'easylearn', returnTo?: string | null): Promise<void> {
+  async function performSiteRedirect(brand: 'superbox' | 'easylearn', _returnTo?: string | null): Promise<void> {
     // 取得分配的站點 ID
     let siteId = await fetchAssignedSite()
 
     // 若有強制的站點 ID，則優先使用 (如透過 ch 參數指定)，但排除不存在的第 7 站
-    if (forcedSiteId.value && forcedSiteId.value >= 1 && forcedSiteId.value <= 9 && forcedSiteId.value !== 7) {
+    if (forcedSiteId.value && forcedSiteId.value >= 1 && forcedSiteId.value <= 10 && forcedSiteId.value !== 7) {
       siteId = forcedSiteId.value
       forcedSiteId.value = null // 使用後即清理
     }
@@ -212,8 +201,8 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = userData
 
       // 從解碼的使用者資訊中取出 siteId 並設定
-      if ((userData as any).siteId) {
-        assignedSiteId.value = (userData as any).siteId
+      if (userData.siteId) {
+        assignedSiteId.value = userData.siteId
       }
 
       // 根據使用者資訊設定網站
@@ -268,22 +257,23 @@ export const useAuthStore = defineStore('auth', () => {
       // 重試耗盡，執行登出
       await handleTokenExpired()
       return false
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const err = error as { response?: { status?: number; data?: { message?: string } }; message?: string }
       // 區分錯誤類型
-      const isNetworkError = !error.response // 無 response 表示網路層錯誤
+      const isNetworkError = !err.response // 無 response 表示網路層錯誤
 
       if (isNetworkError) {
         // 網路連線問題 (DNS/斷線等)，不登出，保持登入狀態
-        console.warn('心跳 API 請求失敗（網路問題），暫時保持登入狀態', error.message)
+        console.warn('心跳 API 請求失敗（網路問題），暫時保持登入狀態', err.message)
         return true
       }
 
       // HTTP 錯誤 (401, 403, 5xx 等)
-      const status = error.response?.status
+      const status = err.response?.status
       console.warn(`心跳 API 回傳 HTTP ${status}`)
       if (status === 401) {
         // 觸發全域 Session 過期狀態，由 UI 層 (如 app.vue) 攔截顯示對話框
-        const message = error.response.data?.message || '登入狀態已過期，請重新登入。'
+        const message = err.response?.data?.message || '登入狀態已過期，請重新登入。'
         triggerSessionExpired(message)
         return false
       } else if (status === 403) {// 403 視為明確的認證失敗

@@ -1,4 +1,4 @@
-# Online Course Platform (Student)
+# 智基超級函授/金榜函授
 
 ## Setup
 

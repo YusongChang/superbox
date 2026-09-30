@@ -18,8 +18,7 @@
         <!-- 課程卡片網格 -->
         <div v-else-if="rawResponseData && rawResponseData.length > 0" class="courses-container">
             <div class="courses-grid">
-                <Card
-                    v-for="item in rawResponseData" :key="item.id"
+                <Card v-for="item in rawResponseData" :key="item.id"
                     :class="['course-card', { 'is-expired': isItemExpired(item) }]">
                     <template #content>
                         <div class="card-content">
@@ -27,7 +26,9 @@
                             <div class="card-header">
                                 <div class="card-info">
                                     <h3 class="card-title">{{ (courseCache.getNames(item.course_seq,
-                                        item.video_name)?.lesson || progressCache.getCourseName(item.course_seq, item.video_name) || item.course_name || item.video_name).replace(/;/g, ' ') }}</h3>
+                                        item.video_name)?.lesson || progressCache.getCourseName(item.course_seq,
+                                            item.video_name) || item.course_name || item.video_name).replace(/;/g, ' ') }}
+                                    </h3>
                                     <p class="card-instructor">{{ courseCache.getNames(item.course_seq,
                                         item.video_name)?.courseName || `選課序: ${item.course_seq}` }}</p>
                                     <p class="card-date">收藏於: {{ formatDateTime(item.created_at) }}</p>
@@ -52,8 +53,7 @@
                             </div>
 
                             <!-- 操作按鈕 -->
-                            <Button
-                                label="前往課程" class="goto-btn" :disabled="isItemExpired(item)"
+                            <Button label="前往課程" class="goto-btn" :disabled="isItemExpired(item)"
                                 @click="handleGotoCourse(item)" />
                         </div>
                     </template>
@@ -61,8 +61,7 @@
             </div>
 
             <!-- 分頁器 -->
-            <Paginator
-                v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+            <Paginator v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
                 :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="courses-paginator"
                 @page="onPageChange" />
         </div>
@@ -71,7 +70,7 @@
         <Card v-else class="empty-state">
             <template #content>
                 <div class="empty-content">
-                    <i class="pi pi-heart empty-icon"/>
+                    <i class="pi pi-heart empty-icon" />
                     <p class="empty-text">沒有收藏課程</p>
                 </div>
             </template>
@@ -80,18 +79,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
 import DateRangeFilter from './DateRangeFilter.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 import { useCourseStore } from '~/stores/course'
+import type { CachedFavoriteItem, FavoriteListResponse, PaginatorPageEvent } from '~/types'
 
 const startDate = ref<Date | null>(null)
 const endDate = ref<Date | null>(null)
 const currentKeyword = ref('')
 const loading = ref(false)
-const rawResponseData = ref<any>(null)
+const rawResponseData = ref<CachedFavoriteItem[] | null>(null)
 
 // 分頁狀態
 const currentPage = ref(1)
@@ -107,7 +106,7 @@ const courseStore = useCourseStore()
 /**
  * 檢查單筆紀錄是否屬於已過期科目
  */
-const isItemExpired = (item: any): boolean => {
+const isItemExpired = (item: { course_seq: number; video_name: string }): boolean => {
     const names = courseCache.getNames(item.course_seq, item.video_name)
     // 若匹配不到名稱 (names 為 null) 則視同過期，確保 UI 狀態一致
     return !names || names.is_expire === 1
@@ -117,7 +116,7 @@ const isItemExpired = (item: any): boolean => {
  * 取得單一收藏項目的最新進度
  * 優先使用 progressCache 記憶體中的最新資料，若無則回退使用收藏 API 原始值
  */
-const getItemProgress = (item: any): { nowLength: number, totalLength: number } => {
+const getItemProgress = (item: { course_seq: number; video_name: string; now_length?: number; total_length?: number }): { nowLength: number, totalLength: number } => {
     const cached = progressCache.getVideoProgress(item.course_seq, item.video_name)
     if (cached) {
         return {
@@ -180,7 +179,14 @@ const calculateProgress = (now: number, total: number): number => {
 const fetchFavorites = async (start: Date | null, end: Date | null, keyword: string = '') => {
     loading.value = true
     try {
-        const payload: any = {
+        interface FavoriteListPayload {
+            page: number
+            per_page: number
+            start_date?: string
+            end_date?: string
+            subject_string?: string[]
+        }
+        const payload: FavoriteListPayload = {
             page: currentPage.value,
             per_page: rowsPerPage.value
         }
@@ -200,11 +206,11 @@ const fetchFavorites = async (start: Date | null, end: Date | null, keyword: str
             }
         }
 
-        const response = await api.post('/favorite-list/list', payload)
+        const response = await api.post<FavoriteListResponse>('/favorite-list/list', payload)
 
         if (response.data.error_code === 0) {
-            const list = response.data.data || []
-            rawResponseData.value = list.filter((item: any) => {
+            const list: CachedFavoriteItem[] = response.data.data || []
+            rawResponseData.value = list.filter((item: CachedFavoriteItem) => {
                 return courseCache.getNames(item.course_seq, item.video_name)
             })
             const filteredCount = list.length - rawResponseData.value.length;
@@ -219,7 +225,7 @@ const fetchFavorites = async (start: Date | null, end: Date | null, keyword: str
             totalRecords.value = 0
             firstRecordOffset.value = 0
         }
-    } catch (error: any) {
+    } catch (error: unknown) {
         rawResponseData.value = null // 清空資料以顯示空狀態
         totalRecords.value = 0
         firstRecordOffset.value = 0
@@ -239,7 +245,7 @@ const handleFilter = (start: Date | null, end: Date | null, keyword: string = ''
     fetchFavorites(start, end, keyword)
 }
 
-const onPageChange = (event: any) => {
+const onPageChange = (event: PaginatorPageEvent) => {
     firstRecordOffset.value = event.first
     rowsPerPage.value = event.rows
     currentPage.value = event.page + 1 // Paginator 的 page 是從 0 開始的，API 需要從 1 開始
@@ -247,7 +253,7 @@ const onPageChange = (event: any) => {
 }
 
 // 監聽快取同步完成事件
-watch(() => courseCache.isSyncing.value, (syncing) => {
+watch(() => courseCache.isSyncing.value, (syncing: boolean) => {
     if (!syncing && (!rawResponseData.value || rawResponseData.value.length === 0)) {
         fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
     }
@@ -262,7 +268,7 @@ onMounted(() => {
  * 點擊「前往課程」導向播放頁
  * 路由格式：/courses/{course_seq}/{subject_string}?v={video_name}&t={now_length}
  */
-const handleGotoCourse = (item: any) => {
+const handleGotoCourse = (item: CachedFavoriteItem) => {
     // 過期科目不允許跳轉
     if (isItemExpired(item)) return
 

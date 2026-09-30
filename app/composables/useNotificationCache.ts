@@ -1,33 +1,7 @@
 import LZString from 'lz-string'
 import { useAuthStore } from '~/stores/auth'
 import { useBackendApi } from '~/composables/useBackendApi'
-
-/** API 回傳的推播通知項目 */
-export interface ApiNotificationItem {
-  id: number
-  title: string
-  body: string
-  status: string
-  error_code: number
-  message: string
-  azure_status: number
-  created_at: string
-}
-
-/** API 回傳的推播列表回應格式 */
-interface NotificationListResponse {
-  success: boolean
-  message: string
-  data: {
-    list: ApiNotificationItem[]
-    pagination: {
-      current_page: number
-      per_page: number
-      total: number
-      last_page: number
-    }
-  }
-}
+import type { ApiNotificationItem, NotificationListResponse } from '~/types'
 
 // === 模組層級狀態（單例共享） ===
 const notifications = ref<ApiNotificationItem[]>([])

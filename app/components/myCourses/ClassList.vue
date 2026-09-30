@@ -62,8 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Class, Course, ApiSubject } from '~/types'
-import type { AnnouncementItem, AnnouncementListResponse } from '~/types/announcement'
+import type { Class, Course, ApiSubject, AnnouncementItem, AnnouncementListResponse } from '~/types'
 import CourseCard from './CourseCard.vue'
 import AdCarousel from './AdCarousel.vue'
 import { useBackendApi } from '~/composables/useBackendApi'

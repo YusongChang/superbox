@@ -19,9 +19,8 @@
         <template v-else>
             <!-- 桌面版表格 -->
             <div v-if="pagedHistory.length > 0" class="desktop-table">
-                <DataTable
-:value="pagedHistory" striped-rows class="history-table"
-                    :row-class="(data: any) => isItemExpired(data) ? 'is-expired-row' : ''">
+                <DataTable :value="pagedHistory" striped-rows class="history-table"
+                    :row-class="(data: ApiQuizRecord) => isItemExpired(data) ? 'is-expired-row' : ''">
                     <Column header="測驗日期" style="width: 20%">
                         <template #body="slotProps">
                             <span class="column-cell-text">{{ formatDisplayDate(slotProps.data.created_at) }}</span>
@@ -31,7 +30,8 @@
                         <template #body="slotProps">
                             <span class="column-cell-text">
                                 {{
-                                    (courseCache.getNames(slotProps.data.course_seq, slotProps.data.video_name)?.lesson || progressCache.getCourseName(slotProps.data.course_seq, slotProps.data.video_name) ||
+                                    (courseCache.getNames(slotProps.data.course_seq, slotProps.data.video_name)?.lesson ||
+                                        progressCache.getCourseName(slotProps.data.course_seq, slotProps.data.video_name) ||
                                         slotProps.data.course_name || slotProps.data.video_name).replace(/;/g, ' ')
                                 }}
                             </span>
@@ -46,8 +46,7 @@
                     </Column>
                     <Column header="操作" style="width: 15%">
                         <template #body="slotProps">
-                            <Button
-label="詳情" size="small" outlined class="view-btn"
+                            <Button label="詳情" size="small" outlined class="view-btn"
                                 @click="openDialog(slotProps.data)" />
                         </template>
                     </Column>
@@ -56,15 +55,16 @@ label="詳情" size="small" outlined class="view-btn"
 
             <!-- 手機版卡片 -->
             <div v-if="pagedHistory.length > 0" class="mobile-cards">
-                <Card
-v-for="item in pagedHistory" :key="item.id"
+                <Card v-for="item in pagedHistory" :key="item.id"
                     :class="['history-card', { 'is-expired': isItemExpired(item) }]">
                     <template #content>
                         <div class="card-content">
                             <div class="card-header">
                                 <div class="card-info">
                                     <h3 class="card-title">{{ (courseCache.getNames(item.course_seq,
-                                        item.video_name)?.lesson || progressCache.getCourseName(item.course_seq, item.video_name) || item.course_name || item.video_name).replace(/;/g, ' ') }}</h3>
+                                        item.video_name)?.lesson || progressCache.getCourseName(item.course_seq,
+                                            item.video_name) || item.course_name || item.video_name).replace(/;/g, ' ') }}
+                                    </h3>
                                     <p class="card-course">{{ courseCache.getNames(item.course_seq,
                                         item.video_name)?.courseName || '尚未提供課程名稱' }}</p>
                                     <p class="card-date">{{ formatDisplayDate(item.created_at) }}</p>
@@ -74,7 +74,7 @@ v-for="item in pagedHistory" :key="item.id"
                                 </div>
                             </div>
                             <div class="card-footer">
-                                <div/> <!-- 佔位符 -->
+                                <div /> <!-- 佔位符 -->
                                 <Button label="查看詳情" size="small" outlined class="view-btn" @click="openDialog(item)" />
                             </div>
                         </div>
@@ -82,8 +82,7 @@ v-for="item in pagedHistory" :key="item.id"
                 </Card>
             </div>
 
-            <Paginator
-v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+            <Paginator v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
                 :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="history-paginator"
                 @page="onPageChange" />
 
@@ -91,7 +90,7 @@ v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
             <Card v-if="filteredHistory.length === 0" class="empty-state">
                 <template #content>
                     <div class="empty-content">
-                        <i class="pi pi-check-square empty-icon"/>
+                        <i class="pi pi-check-square empty-icon" />
                         <p class="empty-text">此日期範圍內沒有測驗紀錄</p>
                     </div>
                 </template>
@@ -99,8 +98,7 @@ v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
         </template>
 
         <!-- 測驗詳情 Dialog -->
-        <Dialog
-v-model:visible="dialogVisible" :header="dialogTitle" modal :style="{ width: '750px' }"
+        <Dialog v-model:visible="dialogVisible" :header="dialogTitle" modal :style="{ width: '750px' }"
             :breakpoints="{ '768px': '95vw' }" class="quiz-detail-dialog">
 
             <div v-if="detailLoading" class="loading-state">
@@ -116,22 +114,19 @@ v-model:visible="dialogVisible" :header="dialogTitle" modal :style="{ width: '75
                             <span>測驗時間：<strong>{{ formatDisplayDate(selectedQuizDate) }}</strong></span>
                             <span> | 得分：<strong>{{ selectedDetail.score }}分</strong></span>
                         </div>
-                        <Button
-label="前往課程" severity="warn" size="small" rounded icon="pi pi-play"
+                        <Button label="前往課程" severity="warn" size="small" rounded icon="pi pi-play"
                             :disabled="isDetailExpired" @click="goToCourse(selectedDetail)" />
                     </div>
                 </div>
 
                 <!-- 題目列表 -->
                 <div class="question-list">
-                    <div
-v-for="(q, qIndex) in selectedDetail.data" :key="qIndex" class="question-block"
+                    <div v-for="(q, qIndex) in selectedDetail.data" :key="qIndex" class="question-block"
                         :class="isCorrect(q) ? 'block-correct' : 'block-wrong'">
                         <!-- 題號與結果 -->
                         <div class="question-header">
                             <span>第 {{ Number(qIndex) + 1 }} 題</span>
-                            <Tag
-:value="isCorrect(q) ? '正確' : '錯誤'" :severity="isCorrect(q) ? 'success' : 'danger'"
+                            <Tag :value="isCorrect(q) ? '正確' : '錯誤'" :severity="isCorrect(q) ? 'success' : 'danger'"
                                 :icon="isCorrect(q) ? 'pi pi-check-circle' : 'pi pi-times-circle'" />
                         </div>
 
@@ -142,15 +137,13 @@ v-for="(q, qIndex) in selectedDetail.data" :key="qIndex" class="question-block"
 
                         <!-- 選項列表 -->
                         <div class="options-list">
-                            <div
-v-for="opt in q.Options" :key="opt.id" class="option-item"
+                            <div v-for="opt in q.Options" :key="opt.option_id ?? opt.id" class="option-item"
                                 :class="getOptionClass(q, opt)">
                                 <span class="option-icon">
-                                    <i v-if="opt.is_answer" class="pi pi-check-circle"/>
-                                    <i
-v-else-if="q.Student_answer === opt.id && !opt.is_answer"
-                                        class="pi pi-times-circle"/>
-                                    <i v-else class="pi pi-circle"/>
+                                    <i v-if="opt.is_answer" class="pi pi-check-circle" />
+                                    <i v-else-if="(q.Student_answer === opt.id || (opt.option_id != null && String(q.Student_answer) === String(opt.option_id))) && !opt.is_answer"
+                                        class="pi pi-times-circle" />
+                                    <i v-else class="pi pi-circle" />
                                 </span>
                                 <span class="option-label">({{ opt.id }})</span>
                                 <span class="option-content">{{ opt.text }}</span>
@@ -159,8 +152,7 @@ v-else-if="q.Student_answer === opt.id && !opt.is_answer"
 
                         <!-- 答案解析 -->
                         <div v-if="getSelectedOptionReason(q)" class="reason-container mt-4">
-                            <Message
-:severity="isCorrect(q) ? 'success' : 'error'" :closable="false"
+                            <Message :severity="isCorrect(q) ? 'success' : 'error'" :closable="false"
                                 class="reason-message m-0">
                                 <div class="reason-content flex items-center gap-2">
                                     <span class="font-bold">{{ isCorrect(q) ? '正確原因：' : '錯誤原因：' }}</span>
@@ -168,40 +160,133 @@ v-else-if="q.Student_answer === opt.id && !opt.is_answer"
                                 </div>
                             </Message>
                         </div>
+
+                        <!-- 答案疑義回報按鈕 ---暫停使用 -->
+                        <div class="dispute-btn-container">
+                            <!-- <Button label="答案疑義回報" icon="pi pi-question-circle" severity="secondary" outlined
+                                size="small" class="dispute-trigger-btn" @click="openDisputeModal(qIndex, q)" /> -->
+                        </div>
                     </div>
                 </div>
             </template>
+        </Dialog>
+
+        <!-- 答案疑義回報 Modal -->
+        <Dialog v-model:visible="disputeDialogVisible" modal header="答案疑義回報"
+            :style="{ width: '48rem', maxWidth: '95vw' }" :draggable="false" class="dispute-dialog">
+            <!-- 題目訂正內容 -->
+            <div v-if="disputeQuestion" class="dispute-question-preview">
+                <div class="dispute-question-header">
+                    <span>第 {{ disputeQuestionIndex + 1 }} 題</span>
+                    <Tag :value="isCorrect(disputeQuestion) ? '正確' : '錯誤'"
+                        :severity="isCorrect(disputeQuestion) ? 'success' : 'danger'"
+                        :icon="isCorrect(disputeQuestion) ? 'pi pi-check-circle' : 'pi pi-times-circle'" />
+                </div>
+                <div class="dispute-question-text">{{ disputeQuestion.Question }}</div>
+                <div class="dispute-options-list">
+                    <div v-for="opt in disputeQuestion.Options" :key="opt.option_id ?? opt.id"
+                        class="dispute-option-item" :class="getOptionClass(disputeQuestion, opt)">
+                        <span class="option-icon">
+                            <i v-if="opt.is_answer" class="pi pi-check-circle" />
+                            <i v-else-if="(disputeQuestion.Student_answer === opt.id || (opt.option_id != null && String(disputeQuestion.Student_answer) === String(opt.option_id))) && !opt.is_answer"
+                                class="pi pi-times-circle" />
+                            <i v-else class="pi pi-circle" />
+                        </span>
+                        <span class="option-label">({{ opt.id }})</span>
+                        <span class="option-content">{{ opt.text }}</span>
+                    </div>
+                </div>
+                <!-- 解析 -->
+                <div v-if="getSelectedOptionReason(disputeQuestion)" class="reason-container mt-3">
+                    <Message :severity="isCorrect(disputeQuestion) ? 'success' : 'error'" :closable="false"
+                        class="reason-message m-0">
+                        <div class="reason-content flex items-center gap-2">
+                            <span class="font-bold">{{ isCorrect(disputeQuestion) ? '正確原因：' : '錯誤原因：' }}</span>
+                            <span>{{ getSelectedOptionReason(disputeQuestion) }}</span>
+                        </div>
+                    </Message>
+                </div>
+            </div>
+
+            <!-- 分隔線 -->
+            <Divider />
+
+            <!-- 回報區塊 -->
+            <div class="dispute-report-section">
+                <div class="dispute-report-title">
+                    <i class="pi pi-question-circle" />
+                    <span>答案疑義回報</span>
+                </div>
+                <p class="dispute-report-desc">如果你認為本題答案有誤，請填寫以下內容送交老師審核。</p>
+
+                <!-- 你覺得答案應該是哪一個 -->
+                <div class="dispute-field">
+                    <label class="dispute-field-label">
+                        你覺得這題的答案應該是哪一個？
+                        <span class="required-mark">*</span>
+                    </label>
+                    <div class="dispute-answer-options">
+                        <div v-for="opt in disputeQuestion?.Options ?? []" :key="opt.option_id ?? opt.id"
+                            class="dispute-answer-option" :class="{ 'selected': disputeSelectedAnswer === opt.id }"
+                            @click="disputeSelectedAnswer = opt.id">
+                            <RadioButton v-model="disputeSelectedAnswer" :value="opt.id" :name="'dispute-answer'" />
+                            <span class="dispute-answer-label">({{ opt.id }})</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 原因為何 -->
+                <div class="dispute-field">
+                    <label class="dispute-field-label">
+                        原因為何？
+                        <span class="required-mark">*</span>
+                    </label>
+                    <Textarea v-model="disputeReason" rows="4" placeholder="請說明你認為答案有誤的原因，或提供你的解題方式。"
+                        class="dispute-textarea" auto-resize />
+                </div>
+
+                <!-- 底部提示 + 送出按鈕 -->
+                <div class="dispute-footer">
+                    <span class="dispute-footer-note">送出後將由老師審核，答案不會立即變更。</span>
+                    <Button label="送出回報" icon="pi pi-send" class="dispute-submit-btn" :loading="disputeSubmitting"
+                        :disabled="!disputeSelectedAnswer || !disputeReason.trim()" @click="submitDispute" />
+                </div>
+            </div>
         </Dialog>
     </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
 import DateRangeFilter from './DateRangeFilter.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore } from '~/stores/course'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useProgressCache } from '~/composables/useProgressCache'
+import { useToast } from 'primevue/usetoast'
 import type {
     ApiQuizRecord,
     ApiQuizOption,
     ApiQuizQuestion,
-    ApiQuizDetailResponse
-} from '~/types/student-area'
+    ApiQuizDetailResponse,
+    ExamReportRequest,
+    ReportApiResponse,
+    PaginatorPageEvent
+} from '~/types'
 
 const api = useBackendApi()
 const authStore = useAuthStore()
 const courseStore = useCourseStore()
 const courseCache = useCourseCache()
 const progressCache = useProgressCache()
+const toast = useToast()
 
 const isOpen = ref(true) // 是否開放頁面
 
 /**
  * 檢查單筆紀錄是否屬於已過期科目
  */
-const isItemExpired = (item: any): boolean => {
+const isItemExpired = (item: { course_seq: number; video_name: string }): boolean => {
     const names = courseCache.getNames(item.course_seq, item.video_name)
     // 若匹配不到名稱 (names 為 null) 則視同過期，確保 UI 狀態一致
     return !names || names.is_expire === 1
@@ -244,7 +329,7 @@ const filteredHistory = computed(() => {
         return quizHistoryList.value
     }
 
-    return quizHistoryList.value.filter((item: any) => {
+    return quizHistoryList.value.filter((item: ApiQuizRecord) => {
         const itemDate = new Date(item.created_at)
         const compareDate = new Date(itemDate.getFullYear(), itemDate.getMonth(), itemDate.getDate())
 
@@ -277,7 +362,7 @@ const pagedHistory = computed(() => {
 const dialogTitle = computed(() => {
     if (!selectedDetail.value) return ''
     const names = courseCache.getNames(selectedDetail.value.course_seq, selectedDetail.value.video_name)
-    return `${(names?.lesson || progressCache.getCourseName(selectedDetail.value.course_seq, selectedDetail.value.video_name) || (selectedDetail.value as any).course_name || selectedDetail.value.video_name).replace(/;/g, ' ')}`
+    return `${(names?.lesson || progressCache.getCourseName(selectedDetail.value.course_seq, selectedDetail.value.video_name) || selectedDetail.value.course_name || selectedDetail.value.video_name).replace(/;/g, ' ')}`
 })
 
 // 格式化日期函數 (YYYY-MM-DD) 用於 API 參數
@@ -303,7 +388,7 @@ const fetchQuizHistory = async () => {
         const response = await api.get(`/exam/students/${studentId}/exam-records`)
 
         if (Array.isArray(response.data)) {
-            quizHistoryList.value = response.data.filter((item: any) => {
+            quizHistoryList.value = (response.data as ApiQuizRecord[]).filter((item: ApiQuizRecord) => {
                 return courseCache.getNames(item.course_seq, item.video_name)
             })
         } else if (response.data.success === false) {
@@ -332,7 +417,11 @@ const searchQuizRecords = async (start: Date | null, end: Date | null, keyword: 
         const studentId = authStore.user.studentpid
 
         // 基本 payload
-        const basePayload: any = {
+        const basePayload: {
+            student_id: string
+            start_date?: string
+            end_date?: string
+        } = {
             student_id: studentId
         }
         if (start) {
@@ -424,7 +513,7 @@ const handleFilter = (start: Date | null, end: Date | null, keyword: string = ''
     }
 }
 
-const onPageChange = (event: any) => {
+const onPageChange = (event: PaginatorPageEvent) => {
     firstRecordOffset.value = event.first
     rowsPerPage.value = event.rows
     currentPage.value = event.page + 1
@@ -446,13 +535,17 @@ const getScoreClass = (score: number) => {
 /** 判斷作答是否正確 */
 const isCorrect = (q: ApiQuizQuestion) => {
     const correctOption = q.Options.find(opt => opt.is_answer)
-    return correctOption && q.Student_answer === correctOption.id
+    if (!correctOption) return false
+    return q.Student_answer === correctOption.id ||
+        (correctOption.option_id != null && String(q.Student_answer) === String(correctOption.option_id))
 }
 
 /** 根據作答結果回傳選項的樣式 class */
 const getOptionClass = (q: ApiQuizQuestion, opt: ApiQuizOption) => {
     if (opt.is_answer) return 'option-correct'
-    if (q.Student_answer === opt.id && !opt.is_answer) return 'option-wrong'
+    const isSelected = q.Student_answer === opt.id ||
+        (opt.option_id != null && String(q.Student_answer) === String(opt.option_id))
+    if (isSelected && !opt.is_answer) return 'option-wrong'
     return 'option-default'
 }
 
@@ -460,7 +553,10 @@ const getOptionClass = (q: ApiQuizQuestion, opt: ApiQuizOption) => {
 const getSelectedOptionReason = (q: ApiQuizQuestion) => {
     const userOptionId = q.Student_answer
     if (!userOptionId) return undefined
-    const selectedOption = q.Options.find(opt => opt.id === userOptionId)
+    const selectedOption = q.Options.find(opt =>
+        opt.id === userOptionId ||
+        (opt.option_id != null && String(userOptionId) === String(opt.option_id))
+    )
     if (!selectedOption) return undefined
 
     return selectedOption.is_answer ? selectedOption.correct_reason : selectedOption.wrong_reason
@@ -487,7 +583,7 @@ const goToCourse = (detail: ApiQuizDetailResponse) => {
 }
 
 // 監聽快取同步完成事件
-watch(() => courseCache.isSyncing.value, (syncing) => {
+watch(() => courseCache.isSyncing.value, (syncing: boolean) => {
     if (!syncing && quizHistoryList.value.length === 0) {
         if (currentKeyword.value) {
             searchQuizRecords(startDate.value, endDate.value, currentKeyword.value)
@@ -496,6 +592,105 @@ watch(() => courseCache.isSyncing.value, (syncing) => {
         }
     }
 })
+
+// ============ 答案疑義回報 ============
+
+const disputeDialogVisible = ref(false)
+const disputeQuestionIndex = ref(0)
+const disputeQuestion = ref<ApiQuizQuestion | null>(null)
+const disputeSelectedAnswer = ref<string | null>(null)
+const disputeReason = ref('')
+const disputeSubmitting = ref(false)
+
+/** 開啟疑義回報 Modal */
+function openDisputeModal(index: number, question: ApiQuizQuestion) {
+    disputeQuestionIndex.value = index
+    disputeQuestion.value = question
+    disputeSelectedAnswer.value = null
+    disputeReason.value = ''
+    disputeDialogVisible.value = true
+}
+
+/** 送出疑義回報 */
+async function submitDispute() {
+    if (!disputeSelectedAnswer.value || !disputeReason.value.trim() || disputeSubmitting.value) return
+    if (!selectedDetail.value) return
+
+    disputeSubmitting.value = true
+    try {
+        // 找出選取的選項及其 index
+        const selectedOptIndex = disputeQuestion.value?.Options.findIndex(opt => opt.id === disputeSelectedAnswer.value) ?? -1
+        const selectedOpt = selectedOptIndex >= 0 ? disputeQuestion.value?.Options[selectedOptIndex] : null
+
+        // 學生認為正確答案 (例如 A/B/C/D)
+        const suggestedAnswer = selectedOptIndex >= 0
+            ? String.fromCharCode(65 + selectedOptIndex)
+            : String(disputeSelectedAnswer.value)
+
+        // 選項 ID (整數) - 優先使用 option_id
+        let optionId = Number(selectedOpt?.option_id)
+        if (isNaN(optionId) || selectedOpt?.option_id == null || selectedOpt?.option_id === '') {
+            optionId = Number(selectedOpt?.id)
+        }
+        if (isNaN(optionId)) {
+            optionId = selectedOptIndex + 1
+        }
+
+        // 題目 ID (整數) - 使用 question_id
+        let questionId = Number(disputeQuestion.value?.question_id)
+        if (isNaN(questionId) || questionId === 0) {
+            questionId = disputeQuestionIndex.value + 1
+        }
+
+        // 從 selectedDetail 取得 course 相關資訊
+        const detail = selectedDetail.value
+        const names = courseCache.getNames(detail.course_seq, detail.video_name)
+        const courseName = names?.lesson || ''
+
+        const payload: ExamReportRequest = {
+            type: 'exam',
+            video_code: detail.video_name,
+            course_name: courseName,
+            student_id: authStore.user?.studentpid || '',
+            course_seq: detail.course_seq,
+            question_id: questionId,
+            option_id: optionId,
+            suggested_answer: suggestedAnswer,
+            reason: disputeReason.value.trim()
+        }
+
+        const response = await api.post<ReportApiResponse>('/reports', payload)
+
+        if (response.data?.success) {
+            toast.add({
+                severity: 'success',
+                summary: '回報成功',
+                detail: response.data.message || '答案疑義已送出，將由老師進行審核。',
+                life: 3000
+            })
+            disputeDialogVisible.value = false
+        } else {
+            toast.add({
+                severity: 'error',
+                summary: '回報失敗',
+                detail: response.data?.message || '送出失敗，請稍後再試。',
+                life: 3000
+            })
+        }
+    } catch (e: unknown) {
+        console.error('送出答案疑義回報失敗:', e)
+        const err = e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }
+        const errorMsg = err.response?.data?.message || (err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join('，') : '') || '送出失敗，請稍後再試。'
+        toast.add({
+            severity: 'error',
+            summary: '回報失敗',
+            detail: errorMsg,
+            life: 3000
+        })
+    } finally {
+        disputeSubmitting.value = false
+    }
+}
 
 onMounted(() => {
     fetchQuizHistory()
@@ -839,6 +1034,236 @@ onMounted(() => {
     .reason-content {
         line-height: 1.5;
         font-size: 0.9rem;
+    }
+}
+
+/* ============ 答案疑義回報按鈕 ============ */
+
+.dispute-btn-container {
+    margin-top: 0.75rem;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.dispute-trigger-btn {
+    font-size: 0.8rem !important;
+    color: #64748b !important;
+    border-color: #cbd5e1 !important;
+
+    &:hover {
+        color: #f97316 !important;
+        border-color: #f97316 !important;
+        background: #fff7ed !important;
+    }
+}
+
+/* ============ 答案疑義回報 Dialog ============ */
+
+:deep(.dispute-dialog) {
+    .p-dialog-header {
+        padding: 1.25rem 1.5rem;
+        border-bottom: 1px solid #e2e8f0;
+
+        .p-dialog-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+    }
+
+    .p-dialog-content {
+        padding: 1.5rem;
+    }
+}
+
+/* --- 題目預覽 --- */
+
+.dispute-question-preview {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.5rem;
+    padding: 1.25rem;
+}
+
+.dispute-question-header {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #475569;
+    margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.dispute-question-text {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.7;
+    margin-bottom: 1rem;
+}
+
+.dispute-options-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.dispute-option-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    border: 2px solid #e2e8f0;
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    color: #334155;
+    line-height: 1.5;
+
+    &.option-correct {
+        border-color: #22c55e;
+        background: #f0fdf4;
+
+        .option-icon i {
+            color: #22c55e;
+        }
+    }
+
+    &.option-wrong {
+        border-color: #ef4444;
+        background: #fef2f2;
+
+        .option-icon i {
+            color: #ef4444;
+        }
+    }
+
+    &.option-default {
+        .option-icon i {
+            color: #94a3b8;
+        }
+    }
+}
+
+/* --- 回報區塊 --- */
+
+.dispute-report-section {
+    padding: 0;
+}
+
+.dispute-report-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 0.375rem;
+
+    i {
+        color: #3b82f6;
+        font-size: 1.15rem;
+    }
+}
+
+.dispute-report-desc {
+    font-size: 0.85rem;
+    color: #64748b;
+    margin: 0 0 1.25rem 0;
+}
+
+.dispute-field {
+    margin-bottom: 1.25rem;
+}
+
+.dispute-field-label {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #0f172a;
+    margin-bottom: 0.5rem;
+
+    .required-mark {
+        color: #ef4444;
+        margin-left: 0.125rem;
+    }
+}
+
+.dispute-answer-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.5rem;
+}
+
+.dispute-answer-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border: 2px solid #e2e8f0;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    background: white;
+
+    &:hover {
+        border-color: #cbd5e1;
+        background: #f8fafc;
+    }
+
+    &.selected {
+        border-color: #3b82f6;
+        background: #eff6ff;
+    }
+
+    .dispute-answer-label {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: #334155;
+    }
+}
+
+.dispute-textarea {
+    width: 100%;
+    border-color: #e2e8f0;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+
+    &:focus {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 1px #3b82f6;
+    }
+}
+
+.dispute-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+}
+
+.dispute-footer-note {
+    font-size: 0.8rem;
+    color: #f97316;
+    font-weight: 500;
+}
+
+.dispute-submit-btn {
+    background: #1e3a5f !important;
+    border-color: #1e3a5f !important;
+    color: white !important;
+    font-weight: 600;
+    padding: 0.625rem 1.5rem;
+
+    &:hover:not(:disabled) {
+        background: #15294a !important;
+        border-color: #15294a !important;
+    }
+
+    &:disabled {
+        opacity: 0.5;
     }
 }
 </style>

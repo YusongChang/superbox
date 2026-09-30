@@ -43,8 +43,8 @@ describe('useApiRoute composable', () => {
         })
     })
 
-    describe('分站子網域 (superbox 1~9)', () => {
-        for (let i = 1; i <= 9; i++) {
+    describe('分站子網域 (superbox 1~10)', () => {
+        for (let i = 1; i <= 10; i++) {
             it(`當主機為 superbox${i}.aivod.com.tw 時回傳 superbox${i}`, () => {
                 setLocation(`superbox${i}.aivod.com.tw`)
                 const { apiDomainPrefix } = useApiRoute()
@@ -53,8 +53,8 @@ describe('useApiRoute composable', () => {
         }
     })
 
-    describe('分站子網域 (easylearn 1~9)', () => {
-        for (let i = 1; i <= 9; i++) {
+    describe('分站子網域 (easylearn 1~10)', () => {
+        for (let i = 1; i <= 10; i++) {
             it(`當主機為 easylearn${i}.aivod.com.tw 時回傳 easylearn${i}`, () => {
                 setLocation(`easylearn${i}.aivod.com.tw`)
                 const { apiDomainPrefix } = useApiRoute()

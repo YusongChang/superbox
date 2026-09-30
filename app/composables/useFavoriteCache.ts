@@ -1,32 +1,10 @@
+import { ref, type Ref } from 'vue'
 import LZString from 'lz-string'
 import { useAuthStore } from '~/stores/auth'
 import { useBackendApi } from '~/composables/useBackendApi'
+import type { CachedFavoriteItem, FavoriteListResponse } from '~/types'
 
-/** 收藏快取的單筆資料項目 */
-export interface CachedFavoriteItem {
-  subject_string: string
-  course_seq: number
-  video_name: string
-  total_length: number
-  now_length: number
-  created_at: string
-  updated_at: string
-}
-
-/** 收藏列表 API 回應 */
-interface FavoriteListResponse {
-  error_code: number
-  message: string
-  data: CachedFavoriteItem[]
-  pagination: {
-    current_page: number
-    per_page: number
-    total: number
-    last_page: number
-  }
-}
-
-const isSyncing = ref(false)
+const isSyncing: Ref<boolean> = ref(false)
 
 const FAVORITE_CACHE_KEY_PREFIX = 'favorite_cache'
 
@@ -47,7 +25,16 @@ export const clearFavoriteCache = () => {
 
 let favoriteSyncPromise: Promise<void> | null = null
 
-export const useFavoriteCache = () => {
+export interface UseFavoriteCacheReturn {
+  isSyncing: Ref<boolean>
+  checkAndRefreshCache: () => Promise<void>
+  forceRefresh: () => Promise<void>
+  getAllFavorites: () => CachedFavoriteItem[]
+  getFavoriteVideoNames: (subjectString: string, courseSeq: number) => string[]
+  clearCache: () => void
+}
+
+export const useFavoriteCache = (): UseFavoriteCacheReturn => {
   const authStore = useAuthStore()
   const api = useBackendApi()
 

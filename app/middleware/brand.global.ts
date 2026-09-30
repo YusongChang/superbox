@@ -85,8 +85,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     const isDev = import.meta.dev
 
     const shardPattern = isDev
-        ? /^(superbox|easylearn)[1-9]\.(aivod\.com\.tw|localhost)$/
-        : /^(superbox|easylearn)[1-9]\.aivod\.com\.tw$/
+        ? /^(superbox|easylearn)(?:10|[1-9])\.(aivod\.com\.tw|localhost)$/
+        : /^(superbox|easylearn)(?:10|[1-9])\.aivod\.com\.tw$/
     const isShardDomain = shardPattern.test(hostname)
 
     // 若存取不存在的第 7 分站，導回主網域登入
@@ -193,31 +193,33 @@ export default defineNuxtRouteMiddleware(async (to) => {
         const chParam = to.query.ch
         if (chParam && !authStore.isAuthenticated) {
             const chNum = Number(chParam)
-            if (!isNaN(chNum) && chNum >= 1 && chNum <= 9 && chNum !== 7) {
+            if (!isNaN(chNum) && chNum >= 1 && chNum <= 10 && chNum !== 7) {
                 authStore.setForcedSiteId(chNum)
             }
         }
 
-        // 處理根路徑重定向
-        if (to.path === '/') {
-            if (authStore.isAuthenticated) {
-                return navigateTo('/myCourses', { replace: true })
+        // 主網域存取原則 (排除純本機 localhost/127.0.0.1)：
+        // 主網域僅作為登入入口，嚴格禁止存取任何非 /login 的業務頁面（包含根路徑 /、/myCourses、/courses/* 等）
+        if (isMainDomain && !isLocalhost) {
+            if (to.path !== '/login') {
+                return safeRedirectToLogin()
             }
-            if (import.meta.dev) {
-                return navigateTo('/login', { replace: true })
-            }
-            const rootPrefix = getEntryDomainPrefix(hostname, authStore.website)
-            return navigateTo(`https://${rootPrefix}.aivod.com.tw/login`, { external: true, replace: true })
-        }
 
-        // 當使用者進入登入頁面但未選擇品牌時，如果有辦法判斷則避免錯誤重導
-        if (to.path === '/login') {
-            if (!authStore.website && !isLocalhost) {
+            // 當使用者進入登入頁面但未選擇品牌時，如果有辦法判斷則避免錯誤重導
+            if (!authStore.website) {
                 if (!import.meta.dev) {
                     const loginPrefix = getEntryDomainPrefix(hostname, authStore.website)
                     return navigateTo(`https://${loginPrefix}.aivod.com.tw/login`, { external: true, replace: true })
                 }
             }
+        }
+
+        // 純本機環境 (localhost / 127.0.0.1) 的根路徑重定向
+        if (isLocalhost && to.path === '/') {
+            if (authStore.isAuthenticated) {
+                return navigateTo('/myCourses', { replace: true })
+            }
+            return navigateTo('/login', { replace: true })
         }
     }
 })

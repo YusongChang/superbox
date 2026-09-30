@@ -4,7 +4,7 @@
  * 此插件專門處理登入後的 Token 心跳驗證定時器。
  * 使用 .client.ts 檔名確保只在瀏覽器端執行，避免 SSR 記憶體洩漏問題。
  *
- * 重要：心跳僅在分站網域 (superbox1-9 / easylearn1-9) 執行。
+ * 重要：心跳僅在分站網域 (superbox1-10 / easylearn1-10) 執行。
  * 主站 (superbox / easylearn) 上即使有 token（登入中、同意書簽署流程）也不觸發，
  * 避免在尚未取得 assignedSiteId 前送出無效心跳。
  *
@@ -17,8 +17,8 @@ export default defineNuxtPlugin(() => {
     // 判斷當前是否為分站網域，只有分站才需要心跳
     const hostname = window.location.hostname
     const isShardDomain = import.meta.dev
-        ? /^(superbox|easylearn)[1-9]\.(aivod\.com\.tw|localhost)$/.test(hostname)
-        : /^(superbox|easylearn)[1-9]\.aivod\.com\.tw$/.test(hostname)
+        ? /^(superbox|easylearn)(?:10|[1-9])\.(aivod\.com\.tw|localhost)$/.test(hostname)
+        : /^(superbox|easylearn)(?:10|[1-9])\.aivod\.com\.tw$/.test(hostname)
 
     if (!isShardDomain) {
         // 非分站網域，不啟動心跳
@@ -62,7 +62,7 @@ export default defineNuxtPlugin(() => {
     /**
      * 處理頁面可見度變化
      */
-    function handleVisibilityChange(): void {
+    function _handleVisibilityChange(): void {
         isPageVisible = document.visibilityState === 'visible'
 
         if (isPageVisible && authStore.token) {

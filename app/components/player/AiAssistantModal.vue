@@ -60,14 +60,9 @@
 <script setup lang="ts">
 import { useToast } from 'primevue/usetoast'
 import { marked } from 'marked'
+import type { AiAssistantMessage } from '~/types'
 
-// --- 介面定義 ---
-interface Message {
-    id: string
-    role: 'user' | 'assistant'
-    content: string
-    timestamp: Date
-}
+type Message = AiAssistantMessage
 
 // --- Props & Emits ---
 const props = defineProps<{

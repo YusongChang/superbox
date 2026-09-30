@@ -34,7 +34,7 @@ v-for="(sub, index) in filteredSubtitles" :id="`subtitle-${index}`" :key="index"
 </template>
 
 <script setup lang="ts">
-import type { ParsedSubtitle } from '~/composables/useSubtitles'
+import type { ParsedSubtitle } from '~/types'
 
 const props = defineProps<{
     currentTime?: number // Receive current playback time

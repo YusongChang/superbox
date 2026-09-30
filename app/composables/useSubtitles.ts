@@ -1,10 +1,5 @@
+import type { ParsedSubtitle } from '~/types'
 
-
-export interface ParsedSubtitle {
-    startTime: number // 開始時間（秒）
-    endTime: number   // 結束時間（秒）
-    text: string      // 字幕文字
-}
 
 // 解析 VTT 時間格式 (00:00.000 或 00:00:00.000) 為秒數
 const parseVttTime = (timeStr: string): number => {
@@ -90,8 +85,9 @@ export const useSubtitles = () => {
             })
             const vttContent = response.data
             parsedSubtitles.value = parseVttContent(vttContent)
-        } catch (error: any) {
-            const message = error.response?.status === 404 ? '字幕未上架' : error.response?.data?.message || error.message || '載入字幕時發生錯誤'
+        } catch (error: unknown) {
+            const err = error as { response?: { status?: number; data?: { message?: string } }; message?: string }
+            const message = err.response?.status === 404 ? '字幕未上架' : err.response?.data?.message || err.message || '載入字幕時發生錯誤'
             loadError.value = message
             console.error('字幕載入失敗:', error)
             parsedSubtitles.value = []

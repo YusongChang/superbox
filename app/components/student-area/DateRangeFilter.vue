@@ -29,7 +29,7 @@ label="重設" icon="pi pi-times" severity="secondary" outlined :loading="isLoad
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{
+defineProps<{
     filteredCount: number
 }>()
 
