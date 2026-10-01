@@ -1,5 +1,5 @@
 /**
- * API 請求政策：逾時分級與網路錯誤重試
+ * API 請求政策：逾時分級、網路錯誤重試與大量請求併發上限
  */
 
 /** API 逾時分級（毫秒） */
@@ -11,6 +11,12 @@ export const API_TIMEOUT = {
   /** AI 生成：/ai-talk/ask、/exam/questions */
   ai: 30000,
 } as const
+
+/**
+ * 大量請求的同時送出上限，避免一次湧入佔滿後端 PHP worker
+ * （例如第一次登入建立課程快取時，逐科目查詢 /video-list）
+ */
+export const MAX_BULK_CONCURRENCY = 4
 
 /**
  * 是否為可重試的錯誤：axios 錯誤且沒有 response（網路層錯誤或逾時）。
