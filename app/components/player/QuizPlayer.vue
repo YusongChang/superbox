@@ -88,8 +88,8 @@
 
           <!-- 答案疑義回報按鈕 ---暫停使用 -->
           <div class="dispute-btn-container">
-            <!-- <Button label="答案疑義回報" icon="pi pi-question-circle" severity="secondary" outlined size="small"
-              class="dispute-trigger-btn" @click="openDisputeModal(index, question)" /> -->
+            <Button label="答案疑義回報" icon="pi pi-question-circle" severity="secondary" outlined size="small"
+              class="dispute-trigger-btn" @click="openDisputeModal(index, question)" />
           </div>
         </div>
       </div>
