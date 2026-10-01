@@ -3,7 +3,8 @@ import { compressionUtils } from '~/utils/compression'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore } from '~/stores/course'
 import { useBackendApi } from '~/composables/useBackendApi'
-import { API_TIMEOUT } from '~/utils/apiPolicy'
+import { API_TIMEOUT, MAX_BULK_CONCURRENCY } from '~/utils/apiPolicy'
+import { allSettledWithLimit } from '~/utils/concurrency'
 import type {
   CachedVideoItem,
   CachedCourseItem,
@@ -141,17 +142,17 @@ export const useCourseCache = (): UseCourseCacheReturn => {
 
     if (flatRequests.length === 0) return
 
-    // 並行發送
-    const promises = flatRequests.map(req =>
-      api.post<ApiVideoListResponse>('/video-list', req.payload, {
-        timeout: API_TIMEOUT.background,
-      }).then((res) => ({
-        req,
-        data: res.data
-      }))
+    // 並行發送，但同時最多 MAX_BULK_CONCURRENCY 個請求在途，避免首次登入時一次灌爆後端
+    const results = await allSettledWithLimit(flatRequests, MAX_BULK_CONCURRENCY, (req) =>
+      api
+        .post<ApiVideoListResponse>('/video-list', req.payload, {
+          timeout: API_TIMEOUT.background,
+        })
+        .then((res) => ({
+          req,
+          data: res.data,
+        })),
     )
-
-    const results = await Promise.allSettled(promises)
 
     const cachedData: CachedVideoItem[] = []
 

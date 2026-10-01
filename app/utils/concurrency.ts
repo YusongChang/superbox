@@ -16,9 +16,27 @@ export async function allSettledWithLimit<T, R>(
   limit: number,
   fn: (item: T, index: number) => Promise<R>,
 ): Promise<PromiseSettledResult<R>[]> {
-  // Wave 0 凍結簽章，實作於下一波補上
-  void items
-  void limit
-  void fn
-  throw new Error('allSettledWithLimit: not implemented')
+  const results: PromiseSettledResult<R>[] = new Array(items.length)
+  if (items.length === 0) return results
+
+  // limit 非有限數字或小於 1 時視為 1，小數捨去，且不超過項目數
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : 1
+  const workerCount = Math.min(safeLimit, items.length)
+
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++
+      try {
+        // await 同時涵蓋同步丟出的例外與 rejected promise
+        const value = await fn(items[index] as T, index)
+        results[index] = { status: 'fulfilled', value }
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, worker))
+  return results
 }
