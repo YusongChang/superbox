@@ -1,12 +1,11 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
-import type { User, AssignSiteResponse, HeartbeatResponse } from '~/types'
+import type { User, AssignSiteResponse, HeartbeatResponse, ApiAppConfig } from '~/types'
 import { useCourseStore } from '~/stores/course'
 import { useSpeedStore } from '~/stores/speed'
 import { useUiStore } from '~/stores/ui'
 import { clearCourseCache } from '~/composables/useCourseCache'
 import { clearFavoriteCache } from '~/composables/useFavoriteCache'
-import type { ApiAppConfig } from '~/types'
 import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 // API 端點常數
