@@ -33,7 +33,16 @@
                                         item.video_name)?.courseName || `選課序: ${item.course_seq}` }}</p>
                                     <p class="card-date">收藏於: {{ formatDateTime(item.created_at) }}</p>
                                 </div>
-                                <Button icon="pi pi-heart-fill" severity="danger" text rounded class="favorite-btn" />
+                                <Button
+                                    icon="pi pi-heart-fill"
+                                    severity="danger"
+                                    text
+                                    rounded
+                                    class="favorite-btn"
+                                    title="取消收藏"
+                                    :loading="removingVideoName === item.video_name"
+                                    @click.stop="confirmRemoveFavorite(item)"
+                                />
                             </div>
 
                             <!-- 進度區 -->
@@ -75,6 +84,9 @@
                 </div>
             </template>
         </Card>
+
+        <!-- 取消收藏確認對話框 -->
+        <ConfirmDialog group="saved-course" />
     </div>
 </template>
 
@@ -82,8 +94,11 @@
 import DateRangeFilter from './DateRangeFilter.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useCourseCache } from '~/composables/useCourseCache'
+import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 import { useCourseStore } from '~/stores/course'
+import { useConfirm } from 'primevue/useconfirm'
+import { useToast } from 'primevue/usetoast'
 import type { CachedFavoriteItem, FavoriteListResponse, PaginatorPageEvent } from '~/types'
 
 const startDate = ref<Date | null>(null)
@@ -100,8 +115,12 @@ const firstRecordOffset = ref(0) // 用於綁定 Paginator 的 v-model:first
 
 const api = useBackendApi()
 const courseCache = useCourseCache()
+const favoriteCache = useFavoriteCache()
 const progressCache = useProgressCache()
 const courseStore = useCourseStore()
+const confirm = useConfirm()
+const toast = useToast()
+const removingVideoName = ref<string | null>(null)
 
 /**
  * 檢查單筆紀錄是否屬於已過期科目
@@ -281,6 +300,78 @@ const handleGotoCourse = (item: CachedFavoriteItem) => {
     courseStore.setActiveVideoFile(videoName)
     navigateTo(`/courses/${courseSeq}/${subjectString}?t=${nowLength}`)
 }
+
+/**
+ * 取消收藏確認對話框
+ */
+const confirmRemoveFavorite = (item: CachedFavoriteItem) => {
+    const title = (
+        courseCache.getNames(item.course_seq, item.video_name)?.lesson ||
+        progressCache.getCourseName(item.course_seq, item.video_name) ||
+        item.course_name ||
+        item.video_name
+    ).replace(/;/g, ' ')
+
+    confirm.require({
+        group: 'saved-course',
+        message: `確定要取消收藏「${title}」嗎？`,
+        header: '取消收藏確認',
+        icon: 'pi pi-exclamation-triangle',
+        rejectLabel: '取消',
+        acceptLabel: '確定',
+        acceptClass: 'p-button-danger',
+        accept: () => removeFavorite(item)
+    })
+}
+
+/**
+ * 執行取消收藏
+ */
+const removeFavorite = async (item: CachedFavoriteItem) => {
+    removingVideoName.value = item.video_name
+    try {
+        const response = await api.post('/favorite-list/remove', {
+            subject_string: item.subject_string,
+            course_seq: Number(item.course_seq),
+            video_name: item.video_name
+        })
+
+        const data = response.data
+        if (data.error_code !== 0) {
+            throw new Error(data.message || '取消收藏失敗')
+        }
+
+        toast.add({
+            severity: 'success',
+            summary: '提示',
+            detail: '已取消收藏',
+            life: 2000
+        })
+
+        // API 成功後，強制重新同步收藏快取（使用靜默模式，避免觸發全域 Loading 遮罩）
+        await favoriteCache.forceRefresh(true)
+
+        // 若當前頁面只剩最後一筆且不是第一頁，則往前翻一頁
+        if (rawResponseData.value && rawResponseData.value.length === 1 && currentPage.value > 1) {
+            currentPage.value -= 1
+            firstRecordOffset.value = (currentPage.value - 1) * rowsPerPage.value
+        }
+
+        // 重新拉取當前篩選條件與分頁下的收藏清單
+        await fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
+    } catch (err: unknown) {
+        const errorMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message || (err as Error)?.message || '取消收藏失敗，請稍後再試'
+        toast.add({
+            severity: 'error',
+            summary: '錯誤',
+            detail: errorMsg,
+            life: 3000
+        })
+        console.error('取消收藏失敗:', err)
+    } finally {
+        removingVideoName.value = null
+    }
+}
 </script>
 
 <style scoped lang="scss">
@@ -382,10 +473,10 @@ const handleGotoCourse = (item: CachedFavoriteItem) => {
     }
 
     .favorite-btn {
-        color: #f97316;
+        color: #ef4444;
 
         &:hover {
-            background: rgba(249, 115, 22, 0.1);
+            background: rgba(239, 68, 68, 0.1);
         }
     }
 }

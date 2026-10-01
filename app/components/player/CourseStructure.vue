@@ -16,7 +16,7 @@
           <span class="percentage">{{ globalProgress }}% 已完成</span>
         </div>
         <div class="progress-track">
-          <div class="progress-fill" :style="{ width: globalProgress + '%' }"/>
+          <div class="progress-fill" :style="{ width: globalProgress + '%' }" />
         </div>
       </div>
     </div>
@@ -24,24 +24,27 @@
     <!-- 課程清單 -->
     <div class="unit-list-container">
       <ul :class="['unit-list', { 'is-loading': loading }]">
-        <li
-v-for="video in videos" :key="video.VideoFile"
+        <li v-for="video in videos" :key="video.VideoFile"
           :class="['unit-item', { active: video.VideoFile === activeVideoFile, disabled: loading }]"
           @click="!loading && handleNavigate(video.VideoFile)">
           <div class="status-icon">
-            <i v-if="video.progress >= 100" class="pi pi-check-circle completed"/>
-            <div v-else class="empty-circle"/>
+            <i v-if="video.progress >= 100" class="pi pi-check-circle completed" />
+            <div v-else class="empty-circle" />
           </div>
           <div class="info">
             <div class="unit-title-row">
               <h3 class="unit-title">{{ video.CourName }}</h3>
-              <button class="favorite-btn" :disabled="loading" @click.stop="$emit('toggle-favorite', video.VideoFile)">
+              <button
+                class="favorite-btn"
+                :disabled="loading"
+                :title="favoriteIds.includes(video.VideoFile) ? '取消收藏' : '加入收藏'"
+                @click.stop="$emit('toggle-favorite', video.VideoFile)">
                 <i
-                  :class="['pi', favoriteIds.includes(video.VideoFile) ? 'pi-bookmark-fill preferred' : 'pi-bookmark']"/>
+                  :class="['pi', favoriteIds.includes(video.VideoFile) ? 'pi-heart-fill preferred' : 'pi-heart']" />
               </button>
             </div>
             <div class="unit-meta">
-              <i class="pi pi-clock"/>
+              <i class="pi pi-clock" />
               {{ Math.round(Number(video.VideoLength) || 0) }}分鐘
             </div>
           </div>
@@ -99,14 +102,14 @@ const handleNavigate = (videoFile: string) => {
     border: none;
     padding: 0.25rem;
     cursor: pointer;
-    color: #cbd5e1;
+    color: #ef4444;
     transition: all 0.2s;
     display: flex;
     align-items: center;
     justify-content: center;
 
     &:hover:not(:disabled) {
-      color: #ffd700;
+      color: #dc2626;
       transform: scale(1.1);
     }
 
@@ -116,7 +119,7 @@ const handleNavigate = (videoFile: string) => {
     }
 
     .preferred {
-      color: #ffd700;
+      color: #ef4444;
     }
 
     i {
