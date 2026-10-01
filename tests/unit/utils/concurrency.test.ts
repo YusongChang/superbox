@@ -17,9 +17,9 @@ const deferred = <T = string>(): Deferred<T> => {
   return { promise, resolve, reject }
 }
 
-// 讓所有已排入的 microtask 跑完
-const tick = async (times = 10) => {
-  for (let i = 0; i < times; i++) await Promise.resolve()
+// 以 macrotask 讓所有已排入的 microtask 跑完（不依賴實作內的 microtask 數量）
+const tick = async () => {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
 }
 
 /**

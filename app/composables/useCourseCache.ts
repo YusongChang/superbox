@@ -102,6 +102,9 @@ export const useCourseCache = (): UseCourseCacheReturn => {
   }
 
   const fetchAllVideoData = async (studentpid: string) => {
+    // 記錄同步開始時的 token；排隊中的請求可能在登出後才送出，需據此中止
+    const syncToken = authStore.token
+
     // 確保課程科目列表已載入
     if (!courseStore.courses || courseStore.courses.length === 0) {
       await courseStore.fetchCourses()
@@ -143,16 +146,23 @@ export const useCourseCache = (): UseCourseCacheReturn => {
     if (flatRequests.length === 0) return
 
     // 並行發送，但同時最多 MAX_BULK_CONCURRENCY 個請求在途，避免首次登入時一次灌爆後端
-    const results = await allSettledWithLimit(flatRequests, MAX_BULK_CONCURRENCY, (req) =>
-      api
+    const results = await allSettledWithLimit(flatRequests, MAX_BULK_CONCURRENCY, (req) => {
+      // 排隊中的請求可能在登出（token 被清空）後才輪到發送，此時不應再呼叫後端
+      if (authStore.token !== syncToken) {
+        return Promise.reject(new Error('登入狀態已變更，停止同步課程影片清單'))
+      }
+      return api
         .post<ApiVideoListResponse>('/video-list', req.payload, {
           timeout: API_TIMEOUT.background,
         })
         .then((res) => ({
           req,
           data: res.data,
-        })),
-    )
+        }))
+    })
+
+    // 同步期間登入狀態已變更（如登出），不寫入快取，避免產生無效的快取 key
+    if (authStore.token !== syncToken) return
 
     const cachedData: CachedVideoItem[] = []
 

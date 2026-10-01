@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { useCourseCache, clearCourseCache } from '~/composables/useCourseCache'
-import { useAuthStore } from '~/stores/auth'
-import { useCourseStore } from '~/stores/course'
-import { MAX_BULK_CONCURRENCY } from '~/utils/apiPolicy'
+import { API_TIMEOUT, MAX_BULK_CONCURRENCY } from '~/utils/apiPolicy'
 import type { ApiCourse } from '~/types'
 
 const mockPost = vi.fn()
@@ -38,6 +35,30 @@ const makeCourses = (): ApiCourse[] =>
       }) as unknown as ApiCourse
   )
 
+// 每個測試都重新載入模組，避免模組層級狀態（isSyncing、courseSyncPromise）外洩到其他測試
+const load = async () => {
+  vi.resetModules()
+  const mod = await import('~/composables/useCourseCache')
+  const { useAuthStore } = await import('~/stores/auth')
+  const { useCourseStore } = await import('~/stores/course')
+  return {
+    cache: mod.useCourseCache(),
+    clearCourseCache: mod.clearCourseCache,
+    auth: useAuthStore(),
+    course: useCourseStore()
+  }
+}
+
+// 掃描 localStorage 中所有課程快取的 key（含帳號為 undefined 的情況）
+const courseCacheKeys = () => {
+  const keys: string[] = []
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)
+    if (k && k.includes('course_cache')) keys.push(k)
+  }
+  return keys
+}
+
 const okVideos = (subject: string) => ({
   data: {
     error_code: 0,
@@ -67,7 +88,12 @@ describe('useCourseCache 首次同步並發限制', () => {
     await flushPromises()
   }
 
-  beforeEach(() => {
+  let auth: Awaited<ReturnType<typeof load>>['auth']
+  let course: Awaited<ReturnType<typeof load>>['course']
+  let cache: Awaited<ReturnType<typeof load>>['cache']
+  let clearCourseCache: Awaited<ReturnType<typeof load>>['clearCourseCache']
+
+  beforeEach(async () => {
     localStorage.clear()
     mockPost.mockReset()
     calls = []
@@ -81,11 +107,14 @@ describe('useCourseCache 首次同步並發限制', () => {
       })
     })
 
-    const auth = useAuthStore()
+    const loaded = await load()
+    auth = loaded.auth
+    course = loaded.course
+    cache = loaded.cache
+    clearCourseCache = loaded.clearCourseCache
     auth.token = 'test-token'
     auth.user = { studentpid: STUDENT_PID, check: STUDENT_PID } as never
     auth.website = 'superbox'
-    const course = useCourseStore()
     course.courses = makeCourses()
 
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -102,7 +131,6 @@ describe('useCourseCache 首次同步並發限制', () => {
   })
 
   it('沒有快取時，任何請求完成前最多只送出 4 個 /video-list', async () => {
-    const cache = useCourseCache()
     const p = cache.checkAndRefreshCache()
     await flushPromises()
 
@@ -118,7 +146,6 @@ describe('useCourseCache 首次同步並發限制', () => {
   })
 
   it('逐一完成時，同時進行數不超過 4，且每完成一個就補上下一個', async () => {
-    const cache = useCourseCache()
     const p = cache.checkAndRefreshCache()
     await flushPromises()
     expect(calls).toHaveLength(4)
@@ -147,13 +174,14 @@ describe('useCourseCache 首次同步並發限制', () => {
   })
 
   it('10 個科目全部都會被請求，payload 與 timeout 正確', async () => {
-    const cache = useCourseCache()
     const p = cache.checkAndRefreshCache()
     await flushPromises()
     while (unsettled().length > 0) await settle(unsettled()[0]!, 'ok')
     await p
 
     expect(mockPost).toHaveBeenCalledTimes(10)
+    // 對照組：token 未變動時快取會被寫入
+    expect(localStorage.getItem(CACHE_KEY)).toBeTruthy()
     const expected = makeCourses().flatMap((c) =>
       c.Subject.map((s) => ({
         studentpid: STUDENT_PID,
@@ -164,12 +192,11 @@ describe('useCourseCache 首次同步並發限制', () => {
     // 依輸入順序啟動
     expect(calls.map((c) => c.payload)).toEqual(expected)
     for (const c of calls) {
-      expect(c.config).toEqual(expect.objectContaining({ timeout: 5000 }))
+      expect(c.config).toEqual(expect.objectContaining({ timeout: API_TIMEOUT.background }))
     }
   })
 
   it('部分失敗：rejected 與 error_code != 0 的科目被略過，其餘仍寫入快取', async () => {
-    const cache = useCourseCache()
     const p = cache.checkAndRefreshCache()
     await flushPromises()
 
@@ -183,6 +210,7 @@ describe('useCourseCache 首次同步並發限制', () => {
     await p
 
     expect(calls).toHaveLength(10)
+    expect(maxInFlight).toBeLessThanOrEqual(MAX_BULK_CONCURRENCY)
     expect(localStorage.getItem(CACHE_KEY)).toBeTruthy()
 
     // 成功科目 8 個，每個 2 部影片
@@ -218,7 +246,6 @@ describe('useCourseCache 首次同步並發限制', () => {
   })
 
   it('全部請求失敗仍會寫入（空影片）快取且不拋出例外', async () => {
-    const cache = useCourseCache()
     const p = cache.checkAndRefreshCache()
     await flushPromises()
     while (unsettled().length > 0) await settle(unsettled()[0]!, 'reject')
@@ -230,7 +257,6 @@ describe('useCourseCache 首次同步並發限制', () => {
   })
 
   it('同步期間 isSyncing 為 true，完成後為 false；並發呼叫共用同一次同步', async () => {
-    const cache = useCourseCache()
     const p1 = cache.checkAndRefreshCache()
     const p2 = cache.checkAndRefreshCache()
     await flushPromises()
@@ -244,7 +270,6 @@ describe('useCourseCache 首次同步並發限制', () => {
   })
 
   it('已有 localStorage 快取時不發送任何請求', async () => {
-    const cache = useCourseCache()
     const p = cache.checkAndRefreshCache()
     await flushPromises()
     while (unsettled().length > 0) await settle(unsettled()[0]!, 'ok')
@@ -256,24 +281,65 @@ describe('useCourseCache 首次同步並發限制', () => {
   })
 
   it('沒有 token 時不發送請求', async () => {
-    useAuthStore().token = null
-    const cache = useCourseCache()
+    auth.token = null
     await cache.checkAndRefreshCache()
     expect(mockPost).not.toHaveBeenCalled()
   })
 
   it('科目少於上限（3 個）時全部立即送出', async () => {
-    const course = useCourseStore()
     const one = makeCourses()[0]!
     one.Subject = one.Subject.slice(0, 3)
     course.courses = [one]
 
-    const cache = useCourseCache()
     const p = cache.checkAndRefreshCache()
     await flushPromises()
     expect(calls).toHaveLength(3)
     while (unsettled().length > 0) await settle(unsettled()[0]!, 'ok')
     await p
     expect(maxInFlight).toBe(3)
+  })
+
+  describe('token 守衛：同步期間 token 變動', () => {
+    const startSync = async () => {
+      const p = cache.checkAndRefreshCache()
+      await flushPromises()
+      expect(calls).toHaveLength(4)
+      expect(cache.isSyncing.value).toBe(true)
+      return { p }
+    }
+
+    const settleInFlightAndAssertAborted = async (p: Promise<void>) => {
+      const inFlightCalls = unsettled()
+      expect(inFlightCalls).toHaveLength(4)
+      for (const c of inFlightCalls) await settle(c, 'ok')
+
+      // 排隊中的 6 個科目不應再送出請求
+      expect(mockPost).toHaveBeenCalledTimes(4)
+      expect(calls).toHaveLength(4)
+      await expect(p).resolves.toBeUndefined()
+      expect(cache.isSyncing.value).toBe(false)
+      expect(courseCacheKeys()).toEqual([])
+      expect(localStorage.getItem(CACHE_KEY)).toBeNull()
+    }
+
+    it('同步中登出（token 變 null）：不再送出排隊請求，也不寫入快取', async () => {
+      const { p } = await startSync()
+      auth.token = null // 模擬 logout()
+      await settleInFlightAndAssertAborted(p)
+    })
+
+    it('同步中 token 被換成另一個非空值（重新登入）：不再送出請求，也不寫入快取', async () => {
+      const { p } = await startSync()
+      auth.token = 'another-login-token'
+      await settleInFlightAndAssertAborted(p)
+    })
+
+    it('同步中登出且 user 也被清空：不會寫入 undefined 帳號的快取', async () => {
+      const { p } = await startSync()
+      auth.token = null
+      auth.user = null as never
+      await settleInFlightAndAssertAborted(p)
+      expect(courseCacheKeys().some((k) => k.endsWith('undefined'))).toBe(false)
+    })
   })
 })
