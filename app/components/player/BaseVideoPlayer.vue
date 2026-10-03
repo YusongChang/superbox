@@ -7,7 +7,7 @@
       <Teleport v-if="isPlayerReady" to=".video-js">
         <!-- Subtitle Overlay -->
         <div v-if="activeSubtitle && subtitlesVisible" class="custom-subtitle-overlay"
-          :style="{ fontSize: `${subtitleFontSize}px` }">
+          :style="{ fontSize: `${scaledSubtitleFontSize}px` }">
           <span class="subtitle-text" :style="subtitleComputedStyle" v-html="activeSubtitle" />
         </div>
 
@@ -229,6 +229,14 @@
                   stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
+              </div>
+              <div class="settings-slider-row">
+                <div class="settings-slider-head">
+                  <span>自訂</span>
+                  <span class="settings-value-badge">{{ subtitleCustomFontSize }}px</span>
+                </div>
+                <input type="range" :min="SUBTITLE_FONT_SIZE_MIN" :max="SUBTITLE_FONT_SIZE_MAX" step="0.5"
+                  :value="subtitleCustomFontSize" aria-label="字幕字體大小" @input="onSubtitleFontSizeInput">
               </div>
             </div>
 
@@ -543,6 +551,28 @@ const subtitleFontSize = ref(22) // 字幕 font size
 const subtitlesVisible = ref(true) // 字幕預設顯示
 const isNativeFullscreen = ref(false) // Video.js 原生全螢幕狀態
 
+// 字幕等比例縮放：一般模式下桌機播放器高度上限約 498px（版面最大寬度 1300px 扣除側欄 350px 與間距）；
+// 播放器高於此值（劇院模式、全螢幕）時字幕依高度等比例放大
+const SUBTITLE_SCALE_REFERENCE_HEIGHT = 500
+const playerHeight = ref(0) // 能放進播放器的 16:9 畫面高度（px），0 表示尚未量測
+let playerResizeObserver: ResizeObserver | null = null
+
+// 量測能放進播放器的 16:9 畫面高度；取不到或非正數時保留舊值
+// 不直接用根元素高度：直向全螢幕時播放器高度等於整個螢幕、非 16:9 影片會改變播放器高度，
+// 以 16:9 畫面高度為基準才不會讓字幕被誤放大
+const measurePlayerHeight = () => {
+  const el = player?.el?.()
+  const height = el?.clientHeight
+  const width = el?.clientWidth
+  if (typeof height === 'number' && height > 0 && typeof width === 'number' && width > 0) {
+    playerHeight.value = Math.min(height, (width * 9) / 16)
+  }
+}
+const scaledSubtitleFontSize = computed(() => {
+  const scale = Math.max(1, playerHeight.value / SUBTITLE_SCALE_REFERENCE_HEIGHT)
+  return Math.round(subtitleFontSize.value * scale * 10) / 10
+})
+
 // 設定選單與子選單狀態
 const isSettingsOpen = ref(false)
 const currentMenu = ref<'main' | 'quality' | 'playbackRate' | 'subtitleSettings' | 'subtitleFontSize' | 'subtitleFontColor'>('main')
@@ -562,6 +592,9 @@ const fontColorOptions = [
   { label: '黃', value: '#FFD600' },
   { label: '藍', value: '#1565C0' }
 ]
+// 自訂字體大小滑桿範圍（px）
+const SUBTITLE_FONT_SIZE_MIN = 8
+const SUBTITLE_FONT_SIZE_MAX = 40
 const subtitleCustomFontSize = ref(22) // 預設：小 22px
 const subtitleFontColor = ref('#ffffff') // 預設：白色
 
@@ -591,7 +624,7 @@ const subtitleComputedStyle = computed(() => {
 })
 
 const currentFontSizeLabel = computed(() => {
-  return fontSizeOptions.find(o => o.value === subtitleCustomFontSize.value)?.label ?? '小'
+  return fontSizeOptions.find(o => o.value === subtitleCustomFontSize.value)?.label ?? `${subtitleCustomFontSize.value}px`
 })
 const currentFontColorLabel = computed(() => {
   return fontColorOptions.find(o => o.value === subtitleFontColor.value)?.label ?? '白'
@@ -599,6 +632,16 @@ const currentFontColorLabel = computed(() => {
 
 const selectSubtitleFontSize = (size: number) => {
   subtitleCustomFontSize.value = size
+}
+
+// 滑桿拖曳時即時更新字幕字體大小（限制在 MIN~MAX 範圍內）
+const onSubtitleFontSizeInput = (e: Event) => {
+  const value = Number((e.target as HTMLInputElement).value)
+  if (Number.isNaN(value)) return
+  subtitleCustomFontSize.value = Math.min(
+    SUBTITLE_FONT_SIZE_MAX,
+    Math.max(SUBTITLE_FONT_SIZE_MIN, value)
+  )
 }
 
 const selectSubtitleFontColor = (color: string) => {
@@ -1210,7 +1253,16 @@ onMounted(() => {
     // 監聽 Video.js 全螢幕狀態變更
     player.on('fullscreenchange', () => {
       isNativeFullscreen.value = player?.isFullscreen() ?? false
+      measurePlayerHeight()
     })
+
+    // 建立後先量測一次，並監聽播放器根元素尺寸變化（不使用 contentRect，fluid 播放器的高度來自 padding-top）
+    measurePlayerHeight()
+    const playerRootEl = player.el?.()
+    if (playerRootEl && typeof ResizeObserver !== 'undefined') {
+      playerResizeObserver = new ResizeObserver(() => measurePlayerHeight())
+      playerResizeObserver.observe(playerRootEl, { box: 'border-box' })
+    }
 
     player.on('timeupdate', () => {
       emit('timeupdate', player?.currentTime())
@@ -1524,6 +1576,8 @@ onUnmounted(() => {
   }
   cleanUpNetworkRetry()
   cleanUpWatermarkProtection()
+  playerResizeObserver?.disconnect()
+  playerResizeObserver = null
   if (player) {
     player.dispose()
   }
@@ -1543,6 +1597,11 @@ watch(() => props.src, (newSrc: string) => {
     player.src({ src: newSrc, type: newSrc.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4' })
     player.load() // 確保載入新來源並重置播放器內部狀態
   }
+})
+
+// 模擬全螢幕或劇院模式切換後，等 DOM 更新完再重新量測播放器高度（字幕縮放用）
+watch(() => [props.isFakeFullscreen, props.isTheaterMode], () => {
+  nextTick(() => measurePlayerHeight())
 })
 
 // 監聽劇院模式變化，更新按鈕樣式
@@ -2155,6 +2214,29 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 .settings-value-badge {
   font-size: 12px;
   color: #94a3b8;
+}
+
+.settings-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 14px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
+
+.settings-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.settings-slider-row input[type='range'] {
+  width: 100%;
+  margin: 0;
+  accent-color: #f97316;
+  cursor: pointer;
 }
 
 .chevron-icon {
