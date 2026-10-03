@@ -40,7 +40,7 @@
                                     rounded
                                     class="favorite-btn"
                                     title="取消收藏"
-                                    :loading="removingVideoName === item.video_name"
+                                    :loading="removingIds.has(getFavoriteKey(item))"
                                     @click.stop="confirmRemoveFavorite(item)"
                                 />
                             </div>
@@ -120,7 +120,19 @@ const progressCache = useProgressCache()
 const courseStore = useCourseStore()
 const confirm = useConfirm()
 const toast = useToast()
-const removingVideoName = ref<string | null>(null)
+// 取消收藏進行中的項目識別鍵（以單筆項目為單位，不影響相同影片的其他收藏卡片）
+const removingIds = ref(new Set<number | string>())
+// 最新一次取得收藏清單的請求編號；重疊請求時只套用最新請求的結果
+let latestFetchRequestId = 0
+
+/**
+ * 取得收藏項目的識別鍵
+ * 優先使用 id；若資料缺少 id，則以 科目代碼|選課序|影片名稱 組合，避免多筆資料共用同一個鍵
+ */
+const getFavoriteKey = (item: CachedFavoriteItem): number | string => {
+    if (item.id !== undefined && item.id !== null) return item.id
+    return `${item.subject_string}|${item.course_seq}|${item.video_name}`
+}
 
 /**
  * 檢查單筆紀錄是否屬於已過期科目
@@ -195,7 +207,15 @@ const calculateProgress = (now: number, total: number): number => {
 }
 
 // 取得收藏課程 API
-const fetchFavorites = async (start: Date | null, end: Date | null, keyword: string = '') => {
+// keepDataOnError：請求失敗時保留目前畫面上的資料與分頁狀態（用於取消收藏成功後的重新拉取）
+const fetchFavorites = async (
+    start: Date | null,
+    end: Date | null,
+    keyword: string = '',
+    options: { keepDataOnError?: boolean } = {}
+) => {
+    const { keepDataOnError = false } = options
+    const requestId = ++latestFetchRequestId
     loading.value = true
     try {
         interface FavoriteListPayload {
@@ -227,6 +247,9 @@ const fetchFavorites = async (start: Date | null, end: Date | null, keyword: str
 
         const response = await api.post<FavoriteListResponse>('/favorite-list/list', payload)
 
+        // 已有更新的請求，忽略這筆過期的回應
+        if (requestId !== latestFetchRequestId) return
+
         if (response.data.error_code === 0) {
             const list: CachedFavoriteItem[] = response.data.data || []
             rawResponseData.value = list.filter((item: CachedFavoriteItem) => {
@@ -239,18 +262,28 @@ const fetchFavorites = async (start: Date | null, end: Date | null, keyword: str
                 rowsPerPage.value = response.data.pagination.per_page || 20
                 firstRecordOffset.value = (currentPage.value - 1) * rowsPerPage.value
             }
+        } else if (keepDataOnError) {
+            // 保留目前資料，只記錄失敗
+            console.error('Failed to fetch favorite courses:', response.data.message || response.data.error_code)
         } else {
             rawResponseData.value = null // 清空資料以顯示空狀態
             totalRecords.value = 0
             firstRecordOffset.value = 0
         }
     } catch (error: unknown) {
-        rawResponseData.value = null // 清空資料以顯示空狀態
-        totalRecords.value = 0
-        firstRecordOffset.value = 0
+        // 過期請求的失敗不處理，避免覆蓋較新請求的結果
+        if (requestId !== latestFetchRequestId) return
+        if (!keepDataOnError) {
+            rawResponseData.value = null // 清空資料以顯示空狀態
+            totalRecords.value = 0
+            firstRecordOffset.value = 0
+        }
         console.error('Failed to fetch favorite courses:', error)
     } finally {
-        loading.value = false
+        // 只有最新請求才結束載入狀態
+        if (requestId === latestFetchRequestId) {
+            loading.value = false
+        }
     }
 }
 
@@ -328,7 +361,8 @@ const confirmRemoveFavorite = (item: CachedFavoriteItem) => {
  * 執行取消收藏
  */
 const removeFavorite = async (item: CachedFavoriteItem) => {
-    removingVideoName.value = item.video_name
+    const itemKey = getFavoriteKey(item)
+    removingIds.value.add(itemKey)
     try {
         const response = await api.post('/favorite-list/remove', {
             subject_string: item.subject_string,
@@ -348,17 +382,39 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
             life: 2000
         })
 
-        // API 成功後，強制重新同步收藏快取（使用靜默模式，避免觸發全域 Loading 遮罩）
-        await favoriteCache.forceRefresh(true)
+        // 在本地移除項目前，先判斷該筆是否仍在當前清單中，以及是否為當前頁面唯一的一筆且不是第一頁
+        // （移除請求進行期間使用者可能已翻頁或改變篩選，故需確認清單中的那一筆確實是被移除的項目）
+        const currentList = rawResponseData.value
+        const wasPresent = !!currentList && currentList.some((i: CachedFavoriteItem) => getFavoriteKey(i) === itemKey)
+        const wasLastOnPage = wasPresent && currentList?.length === 1 && currentPage.value > 1
+
+        // API 已成功，立即從清單移除該筆收藏並同步調整總筆數
+        // 若之後重新拉取失敗（keepDataOnError），畫面仍會保留這份已移除該筆的清單
+        rawResponseData.value = currentList?.filter((i: CachedFavoriteItem) => getFavoriteKey(i) !== itemKey) ?? null
+        if (wasPresent) {
+            totalRecords.value = Math.max(0, totalRecords.value - 1)
+        }
+
+        // 強制重新同步收藏快取（使用靜默模式，避免觸發全域 Loading 遮罩）
+        // 不等待結果，且失敗只記錄、不顯示錯誤提示，也不阻擋後續清單重新拉取
+        const refreshPromise = (async () => {
+            try {
+                await favoriteCache.forceRefresh(true)
+            } catch (refreshErr: unknown) {
+                console.error('收藏快取重新同步失敗:', refreshErr)
+            }
+        })()
 
         // 若當前頁面只剩最後一筆且不是第一頁，則往前翻一頁
-        if (rawResponseData.value && rawResponseData.value.length === 1 && currentPage.value > 1) {
+        if (wasLastOnPage) {
             currentPage.value -= 1
             firstRecordOffset.value = (currentPage.value - 1) * rowsPerPage.value
         }
 
-        // 重新拉取當前篩選條件與分頁下的收藏清單
-        await fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
+        // 重新拉取當前篩選條件與分頁下的收藏清單，並等待快取同步結束
+        // 取消收藏已成功，若重新拉取失敗則保留本地已移除該筆的清單，不顯示空狀態
+        await fetchFavorites(startDate.value, endDate.value, currentKeyword.value, { keepDataOnError: true })
+        await refreshPromise
     } catch (err: unknown) {
         toast.add({
             severity: 'error',
@@ -368,7 +424,7 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
         })
         console.error('取消收藏失敗:', err)
     } finally {
-        removingVideoName.value = null
+        removingIds.value.delete(itemKey)
     }
 }
 </script>
