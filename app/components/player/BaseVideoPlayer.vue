@@ -521,6 +521,7 @@ const props = defineProps<{
   courName?: string // 課程中文(課堂名稱)
   courseName?: string // 相容傳入之課程名稱
   courseSeq?: number | string // 選課序
+  resumeState?: { time: number, playing: boolean } | null // 畫質切換時由父層傳入、供新播放器接續的進度與播放狀態
 }>()
 
 const emit = defineEmits([
@@ -996,6 +997,13 @@ const isNetworkReconnecting = ref(false)
 const networkRetryCount = ref(0)
 const MAX_NETWORK_RETRIES = 5
 let networkRetryTimeout: ReturnType<typeof setTimeout> | null = null
+// 待接續的進度與播放狀態（一次性、非響應式）
+let pendingResume: { time: number, playing: boolean } | null =
+  typeof props.resumeState?.time === 'number'
+  && Number.isFinite(props.resumeState.time)
+  && props.resumeState.time > 0
+    ? { time: props.resumeState.time, playing: !!props.resumeState.playing }
+    : null
 
 // 防呆機制相關
 const watermarkVisible = ref(true)
@@ -1223,6 +1231,23 @@ onMounted(() => {
           `| 縮放比: ${(videoEl.clientWidth / videoEl.videoWidth).toFixed(2)}x`
         )
       }
+      // 接續畫質切換前的進度與播放狀態（僅一次）
+      if (pendingResume && player) {
+        const resume = pendingResume
+        pendingResume = null
+        const duration = player.duration()
+        const target =
+          typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+            ? Math.min(resume.time, duration)
+            : resume.time
+        player.currentTime(target)
+        // 目標已在片尾時不呼叫 play()，否則已結束的媒體會從 0:00 重新播放
+        const atEnd =
+          typeof duration === 'number' && Number.isFinite(duration) && duration > 0 && target >= duration
+        if (resume.playing && !atEnd) {
+          player.play()?.catch(() => {})
+        }
+      }
       emit('loadedmetadata', player?.duration() || 0)
     })
 
@@ -1392,6 +1417,11 @@ const addCustomButtons = () => {
  * 使用指數退避策略：2s, 4s, 8s, 16s, 32s
  */
 const handleNetworkError = () => {
+  // 重試會重新載入來源，先保留錯誤前的進度與播放狀態
+  if (!pendingResume && player && (player.currentTime() ?? 0) > 0) {
+    pendingResume = { time: player.currentTime() ?? 0, playing: !player.paused() }
+  }
+
   if (networkRetryCount.value >= MAX_NETWORK_RETRIES) {
     // 已達最大重試次數，通知父層嘗試其他畫質
     isNetworkReconnecting.value = true
@@ -1459,9 +1489,17 @@ const seek = (time: number) => {
   }
 }
 
+// 取得目前播放進度與狀態（尚未套用待接續進度時，回傳該待接續紀錄）
+const getPlaybackState = (): { time: number, playing: boolean } | null => {
+  if (!player) return null
+  if (pendingResume) return { ...pendingResume }
+  return { time: player.currentTime() ?? 0, playing: !player.paused() }
+}
+
 defineExpose({
   pause,
-  seek
+  seek,
+  getPlaybackState
 })
 
 onUnmounted(() => {

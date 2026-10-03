@@ -41,7 +41,7 @@
             <BaseVideoPlayer :key="videoPlayUrl" ref="videoPlayerRef" :src="videoPlayUrl" :video-code="activeVideoFile"
               :cour-name="activeVideoTitle" :course-seq="courseseq" :is-theater-mode="isTheaterMode"
               :is-fake-fullscreen="isFakeFullscreen" :active-subtitle="activeSubtitleText"
-              :initial-quality="selectedQuality"
+              :initial-quality="selectedQuality" :resume-state="qualityResumeState"
               :watermark-text="authStore.user?.check || authStore.user?.name || '學員預覽'" @timeupdate="handleTimeUpdate"
               @ended="handleEnded" @loadedmetadata="handleLoadedMetadata" @toggle-theater="toggleTheaterMode"
               @open-drawer="openDrawer" @toggle-fake-fullscreen="toggleFakeFullscreen"
@@ -163,6 +163,7 @@ const pageLoading = ref(true)
 const pageError = ref('')
 const videoLoading = ref(false)
 const qualitySwitching = ref(false) // 畫質切換中的 loading 狀態
+const qualityResumeState = ref<{ time: number, playing: boolean } | null>(null) // 畫質切換時暫存的進度與播放狀態，交給新播放器接續
 const videoUnavailable = ref(false) // 所有畫質來源皆無法播放 / 未上架狀態
 const currentTime = ref(0)
 const videoDurationSeconds = ref(0)
@@ -580,6 +581,7 @@ const initPage = async () => {
       const urls = await fetchVideoPlayUrl(activeVideoFile.value)
       videoPlayUrlHD.value = urls.hd
       videoPlayUrlSD.value = urls.sd
+      qualityResumeState.value = null
       videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
 
       // 播放網址取得成功後，才於背景載入字幕與播放進度，失敗時略過，不阻擋播放
@@ -626,6 +628,7 @@ const handleVideoSwitch = async (videoFileId: string) => {
     activeVideoFile.value = videoFileId
     courseStore.setActiveVideoFile(videoFileId)
     hasTriedFallback.value = false
+    qualityResumeState.value = null
     videoUnavailable.value = false
     qualitySwitching.value = false
 
@@ -636,6 +639,10 @@ const handleVideoSwitch = async (videoFileId: string) => {
       const urls = await fetchVideoPlayUrl(videoFileId)
       videoPlayUrlHD.value = urls.hd
       videoPlayUrlSD.value = urls.sd
+      // 等待播放網址期間，舊播放器仍可能因切換畫質而寫入接續紀錄，或因播放失敗觸發自動切換；新課堂不得沿用
+      qualityResumeState.value = null
+      hasTriedFallback.value = false
+      videoUnavailable.value = false
       videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
 
       // 背景載入該影片的字幕，不阻擋播放
@@ -734,6 +741,7 @@ const handleQualityChange = (quality: 'HD' | 'SD') => {
     const newUrl = resolvePlayUrl(videoPlayUrlHD.value, videoPlayUrlSD.value, quality)
     if (newUrl !== videoPlayUrl.value) {
       qualitySwitching.value = true // 顯示切換中遮罩
+      qualityResumeState.value = videoPlayerRef.value?.getPlaybackState?.() ?? null
       videoPlayUrl.value = newUrl
     }
   } catch (err: any) {
@@ -787,6 +795,7 @@ const handlePlayError = () => {
   selectedQuality.value = alternateQuality
   videoUnavailable.value = false
   qualitySwitching.value = true // 顯示切換中遮罩
+  qualityResumeState.value = videoPlayerRef.value?.getPlaybackState?.() ?? null
   videoPlayUrl.value = alternateUrl
 
   toast.add({
@@ -830,6 +839,7 @@ const handleEnded = () => {
 const handleLoadedMetadata = (durationInSeconds: number) => {
   videoDurationSeconds.value = durationInSeconds
   qualitySwitching.value = false // 新影片已載入，關閉畫質切換遮罩
+  qualityResumeState.value = null // 新播放器已於建立時取走接續紀錄
   videoUnavailable.value = false // 載入成功，解除未上架狀態
   const activeVideo = siblingCourses.value.find((c: ApiVideoItem) => c.VideoFile === activeVideoFile.value)
   if (activeVideo && durationInSeconds > 0) {
