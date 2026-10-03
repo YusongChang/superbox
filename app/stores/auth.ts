@@ -275,8 +275,10 @@ export const useAuthStore = defineStore('auth', () => {
       console.warn(`心跳 API 回傳 HTTP ${status}`)
       if (status === 401) {
         // 觸發全域 Session 過期狀態，由 UI 層 (如 app.vue) 攔截顯示對話框
-        const message = err.response?.data?.message || '登入狀態已過期，請重新登入。'
-        triggerSessionExpired(message)
+        // 後端回傳的原始訊息僅輸出至 console，不顯示給使用者
+        const rawMessage = err.response?.data?.message
+        if (rawMessage) console.warn('心跳 API 401 後端訊息:', rawMessage)
+        triggerSessionExpired()
         return false
       } else if (status === 403) {// 403 視為明確的認證失敗
         if (retries > 0) {
@@ -296,11 +298,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   /**
    * 觸發 Session 過期狀態，供全域 Dialog 攔截
-   * @param message 提示訊息
+   * 提示訊息固定為前端文案，不使用後端回傳的原始訊息
    */
-  function triggerSessionExpired(message: string) {
+  function triggerSessionExpired() {
     if (import.meta.client) {
-      sessionExpireMessage.value = message
+      sessionExpireMessage.value = '登入狀態已過期，請重新登入。'
       isSessionExpired.value = true
     }
   }
@@ -417,6 +419,8 @@ export const useAuthStore = defineStore('auth', () => {
     storage: piniaPluginPersistedstate.cookies({
       maxAge: 60 * 60 * 24, // Cookie 有效期 1 天（秒）
       sameSite: 'lax',
-    })
+    }),
+    // 過期提示為暫時性 UI 狀態，不寫入 cookie，避免舊 cookie 內殘留的訊息或旗標在重新載入／重新登入後再次顯示
+    omit: ['isSessionExpired', 'sessionExpireMessage']
   }
 })

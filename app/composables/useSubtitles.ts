@@ -93,8 +93,8 @@ export const useSubtitles = () => {
             parsedSubtitles.value = parseVttContent(response.data)
         } catch (error: unknown) {
             if (requestId !== latestSubtitleRequestId) return
-            const err = error as { response?: { status?: number; data?: { message?: string } }; message?: string }
-            loadError.value = err.response?.status === 404 ? '字幕未上架' : err.response?.data?.message || err.message || '載入字幕時發生錯誤'
+            const err = error as { response?: { status?: number } }
+            loadError.value = err.response?.status === 404 ? '字幕未上架' : '載入字幕時發生錯誤'
             parsedSubtitles.value = []
             console.error('字幕載入失敗:', error)
         } finally {

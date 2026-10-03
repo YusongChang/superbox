@@ -502,7 +502,9 @@ async function downloadNotes() {
         if (blob.type && blob.type.includes('application/json')) {
             const text = await blob.text()
             const json = JSON.parse(text)
-            toast.add({ severity: 'error', summary: '下載失敗', detail: json.message || '下載筆記時發生錯誤', life: 3000 })
+            // 後端原始訊息僅輸出至 console，不顯示給使用者
+            console.warn('下載筆記失敗', json)
+            toast.add({ severity: 'error', summary: '下載失敗', detail: '下載筆記時發生錯誤', life: 3000 })
             return
         }
 

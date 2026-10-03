@@ -360,11 +360,10 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
         // 重新拉取當前篩選條件與分頁下的收藏清單
         await fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
     } catch (err: unknown) {
-        const errorMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message || (err as Error)?.message || '取消收藏失敗，請稍後再試'
         toast.add({
             severity: 'error',
             summary: '錯誤',
-            detail: errorMsg,
+            detail: '取消收藏失敗，請稍後再試',
             life: 3000
         })
         console.error('取消收藏失敗:', err)

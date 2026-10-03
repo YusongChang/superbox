@@ -563,20 +563,21 @@ async function submitDispute() {
       })
       disputeDialogVisible.value = false
     } else {
+      // 後端原始訊息僅輸出至 console，不顯示給使用者
+      console.warn('送出答案疑義回報失敗:', response.data)
       toast.add({
         severity: 'error',
         summary: '回報失敗',
-        detail: response.data?.message || '送出失敗，請稍後再試。',
+        detail: '送出失敗，請稍後再試。',
         life: 3000
       })
     }
   } catch (e: any) {
     console.error('送出答案疑義回報失敗:', e)
-    const errorMsg = e.response?.data?.message || (e.response?.data?.errors ? Object.values(e.response.data.errors).flat().join('，') : '') || '送出失敗，請稍後再試。'
     toast.add({
       severity: 'error',
       summary: '回報失敗',
-      detail: errorMsg,
+      detail: '送出失敗，請稍後再試。',
       life: 3000
     })
   } finally {

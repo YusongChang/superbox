@@ -64,13 +64,12 @@ export const useCourseStore = defineStore('course', () => {
             if (data.error_code === 0 && data.course_data?.Course) {
                 courses.value = data.course_data.Course
             } else {
-                error.value = data.message || '取得課程資料失敗'
+                error.value = '取得課程資料失敗'
                 courses.value = []
                 console.warn('[CourseStore] API 回應錯誤:', data.message)
             }
         } catch (e: unknown) {
-            const err = e as { response?: { data?: { message?: string } } }
-            error.value = err.response?.data?.message || '取得課程資料時發生錯誤'
+            error.value = '取得課程資料時發生錯誤'
             courses.value = []
             console.error('[CourseStore] 取得課程資料失敗:', e)
         } finally {

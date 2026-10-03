@@ -356,7 +356,7 @@ const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: s
       toast.add({
         severity: 'warn',
         summary: '提示',
-        detail: error.response?.data.message || '影片可能未上架，請稍後再試',
+        detail: '影片可能未上架，請稍後再試',
         life: 3000,
       })
       // error_code 5 表示影片未上架，標記讓呼叫端可回滾狀態
@@ -596,7 +596,7 @@ const initPage = async () => {
     if (errCode === 3) {
       pageError.value = '尚未開課'
     } else {
-      pageError.value = e?.response?.data?.message || '無法載入影片列表'
+      pageError.value = '無法載入影片列表'
     }
     console.error('頁面初始化失敗:', e)
   } finally {
@@ -706,7 +706,7 @@ const toggleFavorite = async (videoFile: string) => {
     toast.add({
       severity: 'error',
       summary: '錯誤',
-      detail: err?.response?.data?.message || '收藏操作失敗，請稍後再試',
+      detail: '收藏操作失敗，請稍後再試',
       life: 3000
     })
     console.error('收藏操作失敗:', err)

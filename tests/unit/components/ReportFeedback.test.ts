@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '~/stores/auth'
@@ -526,6 +526,179 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
         reason: '選項 B 更符合史實'
       })
       expect(vm.disputeDialogVisible).toBe(false)
+    })
+  })
+
+  describe('送出失敗時不得顯示後端原始訊息', () => {
+    const RAW_MESSAGE = 'SQLSTATE[23000]: raw backend text'
+    const RAW_FIELD_ERROR = 'The reason field is invalid: raw validation text'
+    const FAILURE_DETAIL = '送出失敗，請稍後再試。'
+
+    // 回報失敗時元件會將原始內容輸出至 console，測試中靜音
+    let warnSpy: ReturnType<typeof vi.spyOn>
+    let errorSpy: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      warnSpy.mockRestore()
+      errorSpy.mockRestore()
+    })
+
+    const quizStubs = {
+      Dialog: true,
+      Divider: true,
+      RadioButton: true,
+      Textarea: true,
+      Button: true,
+      Tag: true,
+      Message: true
+    }
+
+    // 三個回報入口：各自備妥「表單已填妥」的狀態並觸發送出
+    const reportEntries = [
+      {
+        name: 'BaseVideoPlayer 字幕回報',
+        submit: async () => {
+          const wrapper = mount(BaseVideoPlayer, {
+            props: {
+              src: 'https://example.com/test.mp4',
+              videoCode: 'VID_FAIL_CAPTION',
+              courseName: '國文 吳岳老師 第一堂',
+              courseSeq: 1
+            },
+            global: { stubs: { Teleport: true, Transition: false } }
+          })
+          const vm = wrapper.vm as any
+          vm.openSubtitleReport()
+          vm.reportForm.startTime = '00:00:03'
+          vm.reportForm.endTime = '00:00:07'
+          vm.reportForm.issueType = 'content_error'
+          vm.reportForm.correctText = '正確字幕測試'
+          await vm.submitSubtitleReport()
+          return { wrapper }
+        }
+      },
+      {
+        name: 'QuizPlayer 答案疑義',
+        submit: async () => {
+          const wrapper = mount(QuizPlayer, {
+            props: {
+              videoName: 'VID_FAIL_EXAM',
+              subjectString: 'MATH_01',
+              courseSeq: 3,
+              courseName: '數學科模擬試卷'
+            },
+            global: { stubs: quizStubs }
+          })
+          const vm = wrapper.vm as any
+          vm.openDisputeModal(0, {
+            question_id: 10,
+            Question: '請問 1 + 1 等於多少？',
+            Options: [
+              { id: '1', text: '1', is_answer: false },
+              { id: '2', text: '2', is_answer: true }
+            ],
+            Student_answer: '1'
+          })
+          vm.disputeSelectedAnswer = '2'
+          vm.disputeReason = '依據數學定理 1+1 應為 2'
+          await vm.submitDispute()
+          return { wrapper }
+        }
+      },
+      {
+        name: 'QuizHistoryTab 答案疑義',
+        submit: async () => {
+          const wrapper = mount(QuizHistoryTab, {
+            global: {
+              stubs: {
+                ...quizStubs,
+                DateRangeFilter: true,
+                ProgressSpinner: true,
+                DataTable: true,
+                Column: true,
+                Card: true,
+                Paginator: true
+              }
+            }
+          })
+          const vm = wrapper.vm as any
+          vm.selectedDetail = {
+            course_seq: 5,
+            video_name: 'VID_FAIL_HIST',
+            course_name: '歷史專題',
+            score: 80,
+            data: []
+          }
+          vm.openDisputeModal(2, {
+            question_id: 999,
+            Question: '歷史測驗題目',
+            Options: [
+              { id: 'A', option_id: 8001, text: '選項 A', is_answer: false },
+              { id: 'B', option_id: 8002, text: '選項 B', is_answer: true }
+            ],
+            Student_answer: 'A'
+          })
+          vm.disputeSelectedAnswer = 'B'
+          vm.disputeReason = '選項 B 更符合史實'
+          await vm.submitDispute()
+          return { wrapper }
+        }
+      }
+    ]
+
+    const expectOnlyFixedFailureToast = () => {
+      // 一定有送出 /reports 請求，才代表失敗路徑真的被走到
+      expect(mockPost).toHaveBeenCalledWith('/reports', expect.any(Object))
+      expect(mockToastAdd).toHaveBeenCalledTimes(1)
+      expect(mockToastAdd).toHaveBeenCalledWith(expect.objectContaining({
+        severity: 'error',
+        detail: FAILURE_DETAIL
+      }))
+      // 任何 toast 欄位（summary / detail / 其他呼叫）都不得含有後端原始文字
+      const allToasts = JSON.stringify(mockToastAdd.mock.calls)
+      expect(allToasts).not.toContain(RAW_MESSAGE)
+      expect(allToasts).not.toContain(RAW_FIELD_ERROR)
+    }
+
+    describe.each(reportEntries)('$name', ({ submit }) => {
+      it('後端回應 success: false 並附帶 message 時，toast 只顯示固定失敗文案', async () => {
+        mockPost.mockResolvedValue({ data: { success: false, message: RAW_MESSAGE } })
+
+        const { wrapper } = await submit()
+
+        expectOnlyFixedFailureToast()
+        expect(wrapper.text()).not.toContain(RAW_MESSAGE)
+      })
+
+      it('請求被拒絕且錯誤含 message 與 errors 欄位時，toast 只顯示固定失敗文案', async () => {
+        mockPost.mockRejectedValue({
+          response: {
+            data: {
+              message: RAW_MESSAGE,
+              errors: { field: [RAW_FIELD_ERROR] }
+            }
+          }
+        })
+
+        const { wrapper } = await submit()
+
+        expectOnlyFixedFailureToast()
+        expect(wrapper.text()).not.toContain(RAW_MESSAGE)
+        expect(wrapper.text()).not.toContain(RAW_FIELD_ERROR)
+      })
+
+      it('請求拋出一般例外 (err.message 為原始文字) 時，toast 只顯示固定失敗文案', async () => {
+        mockPost.mockRejectedValue(new Error(RAW_MESSAGE))
+
+        await submit()
+
+        expectOnlyFixedFailureToast()
+      })
     })
   })
 })

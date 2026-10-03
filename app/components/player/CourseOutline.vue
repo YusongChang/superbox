@@ -89,7 +89,9 @@ const fetchCourseOutline = async () => {
       try {
         const parsed = JSON.parse(res.data)
         if (parsed.error_code) {
-          errorMsg.value = parsed.message || '取得課程大綱失敗'
+          // 後端原始訊息僅輸出至 console，不顯示給使用者
+          console.warn('取得課程大綱失敗:', parsed)
+          errorMsg.value = '取得課程大綱失敗'
           return
         }
       } catch {

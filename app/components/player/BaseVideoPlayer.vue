@@ -898,20 +898,21 @@ const submitSubtitleReport = async () => {
       })
       closeSubtitleReport()
     } else {
+      // 後端原始訊息僅輸出至 console，不顯示給使用者
+      console.warn('[SubtitleReport] 送出失敗:', response.data)
       toast.add({
         severity: 'error',
         summary: '回報失敗',
-        detail: response.data?.message || '送出失敗，請稍後再試。',
+        detail: '送出失敗，請稍後再試。',
         life: 4000
       })
     }
   } catch (error: any) {
     console.error('[SubtitleReport] 送出失敗:', error)
-    const errorMsg = error.response?.data?.message || (error.response?.data?.errors ? Object.values(error.response.data.errors).flat().join('，') : '') || '送出失敗，請稍後再試。'
     toast.add({
       severity: 'error',
       summary: '回報失敗',
-      detail: errorMsg,
+      detail: '送出失敗，請稍後再試。',
       life: 4000
     })
   } finally {

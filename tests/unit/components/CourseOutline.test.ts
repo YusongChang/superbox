@@ -44,4 +44,37 @@ describe('CourseOutline', () => {
     expect(wrapper.text()).toContain('大綱B')
     expect(wrapper.text()).not.toContain('大綱A')
   })
+
+  describe('後端回傳 JSON 錯誤內容時不得顯示原始訊息', () => {
+    const RAW_MESSAGE = 'SQLSTATE[23000]: raw backend text'
+
+    it('error_code 非 0 且帶有 message 時，顯示固定文案「取得課程大綱失敗」', async () => {
+      mockGet.mockResolvedValue({
+        data: JSON.stringify({ error_code: 1, message: RAW_MESSAGE })
+      })
+      const wrapper = await mountSuspended(CourseOutline, { props: { videoName: 'ERR' } })
+      await flushPromises()
+
+      expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('取得課程大綱失敗')
+      expect(wrapper.text()).not.toContain(RAW_MESSAGE)
+    })
+
+    it('error_code 非 0 且無 message 時，同樣顯示固定文案', async () => {
+      mockGet.mockResolvedValue({ data: '{"error_code":1}' })
+      const wrapper = await mountSuspended(CourseOutline, { props: { videoName: 'ERR2' } })
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('取得課程大綱失敗')
+    })
+
+    it('請求被拒絕且錯誤帶有後端 message 時，只顯示固定文案', async () => {
+      mockGet.mockRejectedValue({ response: { data: { message: RAW_MESSAGE } }, message: RAW_MESSAGE })
+      const wrapper = await mountSuspended(CourseOutline, { props: { videoName: 'ERR3' } })
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('尚未上架，敬請期待')
+      expect(wrapper.text()).not.toContain(RAW_MESSAGE)
+    })
+  })
 })

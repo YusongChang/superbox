@@ -240,11 +240,12 @@ const handleConsentConfirm = async () => {
       })
     }
   } catch (e: any) {
-    const msg = e.response?.data?.message || '簽署失敗，請稍後再試'
+    // 後端原始訊息僅輸出至 console，不顯示給使用者
+    console.warn('簽署失敗', e?.response?.status, e?.response?.data?.message)
     toast.add({
       severity: 'error',
       summary: '簽署失敗',
-      detail: msg,
+      detail: '簽署失敗，請稍後再試',
       life: 5000
     })
   } finally {

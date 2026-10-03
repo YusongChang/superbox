@@ -157,9 +157,8 @@ export const useSpeedTest = () => {
                 speedStore.setSpeed(0);
             }
         } catch (error: unknown) {
-            const err = error as Error
-            console.error('測速錯誤:', err);
-            errorMessage.value = err.message;
+            console.error('測速錯誤:', error);
+            errorMessage.value = '請檢查網路連線後再試';
         } finally {
             speedStore.isTesting = false;
         }

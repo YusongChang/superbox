@@ -1,8 +1,7 @@
 <template>
   <div class="error-page">
     <div class="content">
-      <h1 class="code">{{ error.statusCode }}</h1>
-      <h2 class="message">{{ error.message || 'Something went wrong' }}</h2>
+      <h2 class="message">發生錯誤，請稍後再試</h2>
       <Button label="返回首頁" @click="handleError" />
     </div>
   </div>
@@ -26,14 +25,6 @@ const handleError = () => clearError({ redirect: '/' })
   justify-content: center;
   background: #f3f4f6;
   text-align: center;
-}
-
-.code {
-  font-size: 6rem;
-  font-weight: 800;
-  color: #374151;
-  line-height: 1;
-  margin-bottom: 1rem;
 }
 
 .message {

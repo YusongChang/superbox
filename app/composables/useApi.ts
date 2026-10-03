@@ -20,8 +20,10 @@ export const useApi = () => {
     (error: { response: { status: number; data: { message: string } } }) => {
       if (error.response?.status === 401) {
         // 觸發全域錯誤對話框
-        const message = error.response?.data?.message || '登入狀態已過期，請重新登入。'
-        authStore.triggerSessionExpired(message)
+        // 後端回傳的原始訊息僅輸出至 console，不顯示給使用者
+        const rawMessage = error.response?.data?.message
+        if (rawMessage) console.warn('401 後端訊息:', rawMessage)
+        authStore.triggerSessionExpired()
       }
       return Promise.reject(error)
     },

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import axios from 'axios'
 import { useAuthStore } from '~/stores/auth'
@@ -95,6 +95,84 @@ describe('Auth Store', () => {
         expect(siteId).not.toBe(7)
         expect([1, 2, 3, 4, 5, 6, 8, 9, 10]).toContain(siteId)
       }
+    })
+  })
+
+  describe('登入過期提示不得顯示後端原始訊息', () => {
+    const RAW_MESSAGE = 'SQLSTATE[23000]: raw backend text'
+    const SESSION_EXPIRED_TEXT = '登入狀態已過期，請重新登入。'
+
+    let warnSpy: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      // 401 / 驗證失敗時會把後端訊息輸出至 console，測試中靜音避免干擾輸出
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      warnSpy.mockRestore()
+    })
+
+    it('triggerSessionExpired() 無參數呼叫時，使用固定前端文案並標記 session 過期', () => {
+      const store = useAuthStore()
+      expect(store.isSessionExpired).toBe(false)
+      expect(store.sessionExpireMessage).toBe('')
+
+      store.triggerSessionExpired()
+
+      expect(store.sessionExpireMessage).toBe(SESSION_EXPIRED_TEXT)
+      expect(store.isSessionExpired).toBe(true)
+    })
+
+    it('即使舊有呼叫端誤傳入後端訊息，也只會顯示固定文案', () => {
+      const store = useAuthStore()
+
+      // 契約：triggerSessionExpired 不接受參數；以轉型模擬遺留呼叫端傳入原始訊息
+      ;(store.triggerSessionExpired as unknown as (message?: string) => void)(RAW_MESSAGE)
+
+      expect(store.sessionExpireMessage).toBe(SESSION_EXPIRED_TEXT)
+      expect(store.sessionExpireMessage).not.toContain(RAW_MESSAGE)
+      expect(store.isSessionExpired).toBe(true)
+    })
+
+    it('心跳驗證回應 401 且帶有後端訊息時，顯示固定文案而非原始訊息', async () => {
+      const store = useAuthStore()
+      store.setToken('fake-token')
+      vi.mocked(axios.post).mockRejectedValueOnce({
+        response: { status: 401, data: { message: RAW_MESSAGE } }
+      })
+
+      const result = await store.verifyToken()
+
+      expect(axios.post).toHaveBeenCalledTimes(1)
+      expect(result).toBe(false)
+      expect(store.isSessionExpired).toBe(true)
+      expect(store.sessionExpireMessage).toBe(SESSION_EXPIRED_TEXT)
+      expect(store.sessionExpireMessage).not.toContain(RAW_MESSAGE)
+    })
+
+    it('心跳驗證回應 401 且無任何訊息時，同樣顯示固定文案', async () => {
+      const store = useAuthStore()
+      store.setToken('fake-token')
+      vi.mocked(axios.post).mockRejectedValueOnce({ response: { status: 401 } })
+
+      const result = await store.verifyToken()
+
+      expect(result).toBe(false)
+      expect(store.isSessionExpired).toBe(true)
+      expect(store.sessionExpireMessage).toBe(SESSION_EXPIRED_TEXT)
+    })
+
+    it('心跳驗證成功時不會觸發過期狀態', async () => {
+      const store = useAuthStore()
+      store.setToken('fake-token')
+      vi.mocked(axios.post).mockResolvedValueOnce({ data: { error_code: 0 } })
+
+      const result = await store.verifyToken()
+
+      expect(result).toBe(true)
+      expect(store.isSessionExpired).toBe(false)
+      expect(store.sessionExpireMessage).toBe('')
     })
   })
 })
