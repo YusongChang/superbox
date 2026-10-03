@@ -102,14 +102,14 @@ const handleNavigate = (videoFile: string) => {
     border: none;
     padding: 0.25rem;
     cursor: pointer;
-    color: #ef4444;
+    color: #f87171;
     transition: all 0.2s;
     display: flex;
     align-items: center;
     justify-content: center;
 
     &:hover:not(:disabled) {
-      color: #dc2626;
+      color: #ef4444;
       transform: scale(1.1);
     }
 
@@ -119,11 +119,11 @@ const handleNavigate = (videoFile: string) => {
     }
 
     .preferred {
-      color: #ef4444;
+      color: #f87171;
     }
 
     i {
-      font-size: 1.25rem;
+      font-size: 1rem;
     }
   }
 }

@@ -472,10 +472,21 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
     }
 
     .favorite-btn {
-        color: #ef4444;
+        color: #f87171;
 
-        &:hover {
+        :deep(.p-button-icon) {
+            font-size: 0.875rem;
+            color: #f87171;
+        }
+
+        // :not(:disabled) 讓權重高於 PrimeVue 文字按鈕 hover 規則，不依賴樣式載入順序
+        &:hover:not(:disabled) {
             background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+
+            :deep(.p-button-icon) {
+                color: #ef4444;
+            }
         }
     }
 }
