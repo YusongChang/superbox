@@ -172,9 +172,6 @@ onBeforeUnmount(() => {
     position: relative;
     width: 100%;
     height: auto;
-    max-height: 500px;
-    // 鎖定 1440x500 原圖比例，PC 與手機橫向都會完美等比例呈現
-    aspect-ratio: 1440 / 500;
     overflow: hidden;
 
     &--clickable {
@@ -185,16 +182,15 @@ onBeforeUnmount(() => {
         }
     }
 
-    // 手機與平板直向：切換為 1:1 正方形比例（同步至 1024px）
-    @media (orientation: portrait) and (max-width: 1024px) {
-        aspect-ratio: 1 / 1;
-        max-height: 520px;
-        margin: 0 auto;
-    }
 }
 
 .carousel-skeleton {
+    aspect-ratio: 1440 / 500;
     background-color: #e0e0e0;
+
+    @media (max-width: 768px), (orientation: portrait) and (max-width: 1024px) {
+        aspect-ratio: 1 / 1;
+    }
 }
 
 .skeleton-shimmer {
@@ -218,9 +214,10 @@ onBeforeUnmount(() => {
 }
 
 .carousel-image {
+    display: block;
     width: 100%;
-    height: 100%;
-    object-fit: cover;
+    height: auto;
+    object-fit: contain;
 }
 
 

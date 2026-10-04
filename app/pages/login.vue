@@ -278,6 +278,8 @@ const handleConsentConfirm = async () => {
 .login-main {
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
 }
 
 .consent-markdown-container {
