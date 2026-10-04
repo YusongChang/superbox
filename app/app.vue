@@ -1,9 +1,7 @@
 <template>
   <div>
     <NuxtRouteAnnouncer />
-    <NuxtLayout>
-      <NuxtPage />
-    </NuxtLayout>
+    <NuxtPage />
 
     <!-- 全域 Toast 通知 -->
     <Toast position="top-center" />
@@ -19,14 +17,6 @@
       </div>
     </Dialog>
 
-    <!-- 全域課程資料同步遮罩 -->
-    <Transition name="slide-down">
-      <div v-if="(isSyncing || isFavoriteSyncing) && !isPlayerRoute" class="fullscreen-loading">
-        <ProgressSpinner style="width: 60px; height: 60px" stroke-width="4" />
-        <p class="loading-text">獲取資料中請稍後...</p>
-      </div>
-    </Transition>
-
     <!-- 全域登出遮罩 -->
     <Transition name="slide-down">
       <div v-if="isLoggingOut" class="fullscreen-loading">
@@ -38,22 +28,9 @@
 </template>
 
 <script lang="ts" setup>
-import { useCourseCache } from '~/composables/useCourseCache'
-import { useFavoriteCache } from '~/composables/useFavoriteCache'
-import { useProgressCache } from '~/composables/useProgressCache'
-
-const route = useRoute()
 const authStore = useAuthStore()
-const courseCache = useCourseCache()
-const { isSyncing } = useCourseCache() // 未來若有更多同步場景則移到 uiStore
-const favoriteCache = useFavoriteCache()
-const { isSyncing: isFavoriteSyncing } = useFavoriteCache() // 未來若有更多同步場景則移到 uiStore
 const uiStore = useUiStore()
 const { isLoggingOut } = storeToRefs(uiStore) // 使用 storeToRefs 進行解構
-const progressCache = useProgressCache()
-
-// 看課頁以播放為主：課程與收藏快取在背景同步，不顯示全螢幕遮罩
-const isPlayerRoute = computed(() => route.path.startsWith('/courses/'))
 
 // 設定 Viewport Meta 標籤，停用使用者手動縮放（全域）
 useHead({
@@ -112,25 +89,6 @@ const initGlobalZoomPrevention = () => {
 onMounted(() => {
   initGlobalZoomPrevention()
 })
-
-/**
- * 僅在進入看課頁面 (/courses/) 或學員專區 (/student-area) 時觸發暫存同步
- * immediate: true 確保首次載入若已在目標頁面也會觸發
- */
-const needsCacheRefresh = (path: string) =>
-  path.startsWith('/courses/') || path.startsWith('/student-area')
-
-watch(() => route.path, (newPath) => {
-  if (
-    authStore.isAuthenticated &&
-    !authStore.isRedirecting &&
-    needsCacheRefresh(newPath)
-  ) {
-    courseCache.checkAndRefreshCache()
-    favoriteCache.checkAndRefreshCache()
-    progressCache.checkAndRefreshCache()
-  }
-}, { immediate: true })
 
 const handleRelogin = async () => {
   authStore.isSessionExpired = false

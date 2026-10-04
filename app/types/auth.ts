@@ -57,9 +57,3 @@ export interface AssignSiteResponse {
   assign_site_id?: number
   message?: string
 }
-
-/** 心跳檢測 API 回應 */
-export interface HeartbeatResponse {
-  error_code: number
-  message?: string
-}

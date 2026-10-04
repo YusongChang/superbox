@@ -8,7 +8,8 @@ vi.mock('axios')
 describe('Auth Store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.clearAllMocks()
+    // 重置實作（不只清除呼叫紀錄），避免 mockResolvedValue 洩漏至後續案例
+    vi.resetAllMocks()
   })
 
   it('initializes with null user and token', () => {
@@ -102,17 +103,6 @@ describe('Auth Store', () => {
     const RAW_MESSAGE = 'SQLSTATE[23000]: raw backend text'
     const SESSION_EXPIRED_TEXT = '登入狀態已過期，請重新登入。'
 
-    let warnSpy: ReturnType<typeof vi.spyOn>
-
-    beforeEach(() => {
-      // 401 / 驗證失敗時會把後端訊息輸出至 console，測試中靜音避免干擾輸出
-      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    })
-
-    afterEach(() => {
-      warnSpy.mockRestore()
-    })
-
     it('triggerSessionExpired() 無參數呼叫時，使用固定前端文案並標記 session 過期', () => {
       const store = useAuthStore()
       expect(store.isSessionExpired).toBe(false)
@@ -134,45 +124,180 @@ describe('Auth Store', () => {
       expect(store.sessionExpireMessage).not.toContain(RAW_MESSAGE)
       expect(store.isSessionExpired).toBe(true)
     })
+  })
 
-    it('心跳驗證回應 401 且帶有後端訊息時，顯示固定文案而非原始訊息', async () => {
+  describe('入口站專用契約', () => {
+    it('不再提供 loginWithToken 與 verifyToken', () => {
       const store = useAuthStore()
+      expect((store as Record<string, unknown>).loginWithToken).toBeUndefined()
+      expect((store as Record<string, unknown>).verifyToken).toBeUndefined()
+    })
+
+    it('logout() 清除 user、token、website、assignedSiteId', () => {
+      const store = useAuthStore()
+      store.setUser({ studentpid: '1', name: 'Test User', depcode: '001', branch: 'Main' })
       store.setToken('fake-token')
-      vi.mocked(axios.post).mockRejectedValueOnce({
-        response: { status: 401, data: { message: RAW_MESSAGE } }
+      store.setWebsite('superbox')
+      store.assignedSiteId = 4
+
+      store.logout()
+
+      expect(store.user).toBeNull()
+      expect(store.token).toBeNull()
+      expect(store.website).toBeNull()
+      expect(store.assignedSiteId).toBeNull()
+    })
+
+    it('logout(true) 保留 website，其餘清除', () => {
+      const store = useAuthStore()
+      store.setUser({ studentpid: '1', name: 'Test User', depcode: '001', branch: 'Main' })
+      store.setToken('fake-token')
+      store.setWebsite('easylearn')
+      store.assignedSiteId = 4
+
+      store.logout(true)
+
+      expect(store.website).toBe('easylearn')
+      expect(store.user).toBeNull()
+      expect(store.token).toBeNull()
+      expect(store.assignedSiteId).toBeNull()
+    })
+
+    describe('sessionStorage 防導向迴圈計數器', () => {
+      afterEach(() => {
+        sessionStorage.removeItem('auth_redirect_count')
       })
 
-      const result = await store.verifyToken()
+      it('logout() 不再處理 sessionStorage 的 auth_redirect_count', () => {
+        sessionStorage.setItem('auth_redirect_count', '2')
+        const store = useAuthStore()
+        store.setToken('fake-token')
 
-      expect(axios.post).toHaveBeenCalledTimes(1)
-      expect(result).toBe(false)
-      expect(store.isSessionExpired).toBe(true)
-      expect(store.sessionExpireMessage).toBe(SESSION_EXPIRED_TEXT)
-      expect(store.sessionExpireMessage).not.toContain(RAW_MESSAGE)
+        store.logout()
+
+        expect(sessionStorage.getItem('auth_redirect_count')).toBe('2')
+      })
     })
 
-    it('心跳驗證回應 401 且無任何訊息時，同樣顯示固定文案', async () => {
-      const store = useAuthStore()
-      store.setToken('fake-token')
-      vi.mocked(axios.post).mockRejectedValueOnce({ response: { status: 401 } })
+    describe('performSiteRedirect 目標網址', () => {
+      let replaceSpy: ReturnType<typeof vi.fn>
+      const originalLocation = window.location
 
-      const result = await store.verifyToken()
+      beforeEach(() => {
+        replaceSpy = vi.fn()
+        Object.defineProperty(window, 'location', {
+          configurable: true,
+          value: {
+            href: 'http://localhost:3000/login',
+            protocol: 'http:',
+            port: '3000',
+            replace: replaceSpy
+          }
+        })
+      })
 
-      expect(result).toBe(false)
-      expect(store.isSessionExpired).toBe(true)
-      expect(store.sessionExpireMessage).toBe(SESSION_EXPIRED_TEXT)
-    })
+      afterEach(() => {
+        Object.defineProperty(window, 'location', {
+          configurable: true,
+          value: originalLocation
+        })
+      })
 
-    it('心跳驗證成功時不會觸發過期狀態', async () => {
-      const store = useAuthStore()
-      store.setToken('fake-token')
-      vi.mocked(axios.post).mockResolvedValueOnce({ data: { error_code: 0 } })
+      it('forcedSiteId 優先於分流 API 回傳的站點', async () => {
+        const store = useAuthStore()
+        store.setToken('fake-token')
+        store.setUser({ studentpid: '1', name: 'Test User', depcode: '001', branch: 'Main' })
+        store.setForcedSiteId(3)
+        vi.mocked(axios.get).mockResolvedValueOnce({
+          data: { error_code: 0, assign_site_id: 5 }
+        })
 
-      const result = await store.verifyToken()
+        await store.performSiteRedirect('superbox')
 
-      expect(result).toBe(true)
-      expect(store.isSessionExpired).toBe(false)
-      expect(store.sessionExpireMessage).toBe('')
+        expect(replaceSpy).toHaveBeenCalledTimes(1)
+        const url = String(replaceSpy.mock.calls[0]![0])
+        expect(url).toMatch(/\/\/superbox3\./)
+        expect(url).not.toMatch(/\/\/superbox5\./)
+        expect(url).toContain('token=fake-token')
+      })
+
+      it('分流 API 回傳第 7 站時，導向網址絕不含第 7 站主機名', async () => {
+        const store = useAuthStore()
+        store.setToken('fake-token')
+        vi.mocked(axios.get)
+          .mockResolvedValueOnce({ data: { error_code: 0, assign_site_id: 7 } })
+          .mockResolvedValueOnce({ data: { ip_suffix: '80' } })
+
+        await store.performSiteRedirect('easylearn')
+
+        expect(replaceSpy).toHaveBeenCalledTimes(1)
+        const url = String(replaceSpy.mock.calls[0]![0])
+        expect(url).not.toMatch(/\/\/easylearn7\./)
+        expect(url).toMatch(/\/\/easylearn(1|2|3)\./)
+      })
+
+      it('跳轉前呼叫 logout(true)：清除 token 但保留 website', async () => {
+        const store = useAuthStore()
+        store.setToken('fake-token')
+        store.setUser({ studentpid: '1', name: 'Test User', depcode: '001', branch: 'Main' })
+        store.setWebsite('easylearn')
+        vi.mocked(axios.get).mockResolvedValueOnce({
+          data: { error_code: 0, assign_site_id: 2 }
+        })
+
+        await store.performSiteRedirect('easylearn')
+
+        expect(store.website).toBe('easylearn')
+        expect(store.token).toBeNull()
+        expect(store.user).toBeNull()
+        expect(store.assignedSiteId).toBeNull()
+      })
+
+      it('導向網址契約：協定、主機名、token 與 user 參數內容', async () => {
+        const store = useAuthStore()
+        const token = 'a+b/c=d'
+        store.setToken(token)
+        store.setUser({
+          studentpid: 'S123',
+          name: '王小明',
+          depcode: '001',
+          branch: '台北',
+          website: 'superbox',
+          check: 'abc',
+          course: [{ CourseSeq: '1', CourseName: 'x', Subject: [] }]
+        })
+        store.setForcedSiteId(3)
+        vi.mocked(axios.get).mockResolvedValueOnce({
+          data: { error_code: 0, assign_site_id: 5 }
+        })
+
+        await store.performSiteRedirect('superbox')
+
+        expect(replaceSpy).toHaveBeenCalledTimes(1)
+        const url = new URL(String(replaceSpy.mock.calls[0]![0]))
+        // 測試環境 import.meta.dev 為 false，走正式網域分支
+        expect(url.protocol).toBe('https:')
+        expect(url.hostname).toBe('superbox3.aivod.com.tw')
+
+        expect(url.searchParams.get('token')).toBe(token)
+
+        const userParam = url.searchParams.get('user')
+        expect(userParam).not.toBeNull()
+        const decoded = JSON.parse(decodeURIComponent(atob(userParam!)))
+        expect(decoded).toEqual({
+          studentpid: 'S123',
+          name: '王小明',
+          depcode: '001',
+          branch: '台北',
+          website: 'superbox',
+          check: 'abc',
+          siteId: 3
+        })
+        expect(decoded).not.toHaveProperty('course')
+
+        // forcedSiteId 使用後即清除
+        expect(store.forcedSiteId).toBeNull()
+      })
     })
   })
 })

@@ -129,10 +129,10 @@ const handleLogin = async (e: any) => {
       const { student, token } = data
       const brand = props.website || 'superbox'
 
-      // 標記準備跨網域跳轉，避免觸發全域快取同步遮罩
+      // 標記準備跨網域跳轉
       authStore.setIsRedirecting(true)
 
-      // 建立使用者物件（不含課程資料，課程由 courseStore 管理）
+      // 建立使用者物件（不含課程資料）
       const newUser = {
         studentpid: student.studentpid,
         name: student.name,
