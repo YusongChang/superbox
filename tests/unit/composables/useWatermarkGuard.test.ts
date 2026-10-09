@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   expectedWatermarkState,
   inspectWatermark,
+  randomHideMs,
   type WatermarkExpectation,
 } from '~/composables/useWatermarkGuard'
 
@@ -370,5 +371,41 @@ describe('expectedWatermarkState', () => {
     [-5000, 'uncertain'],
   ])('now - start = %i 回傳 %s', (delta, phase) => {
     expect(at(delta)).toBe(phase)
+  })
+})
+
+describe('randomHideMs', () => {
+  const MIN = 6 * 60 * 1000
+  const MAX = 10 * 60 * 1000
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('多次呼叫皆回傳落在 [min, max] 內的整數', () => {
+    for (let i = 0; i < 1000; i++) {
+      const v = randomHideMs(MIN, MAX)
+      expect(Number.isInteger(v)).toBe(true)
+      expect(v).toBeGreaterThanOrEqual(MIN)
+      expect(v).toBeLessThanOrEqual(MAX)
+    }
+  })
+
+  it('Math.random 為 0 時回傳下界', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    expect(randomHideMs(MIN, MAX)).toBe(MIN)
+  })
+
+  it('Math.random 趨近 1 時回傳上界（含上端點）', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999999)
+    expect(randomHideMs(MIN, MAX)).toBe(MAX)
+  })
+
+  it('min === max 時恆回傳該值', () => {
+    for (const r of [0, 0.5, 0.999999]) {
+      vi.spyOn(Math, 'random').mockReturnValue(r)
+      expect(randomHideMs(5000, 5000)).toBe(5000)
+      vi.restoreAllMocks()
+    }
   })
 })

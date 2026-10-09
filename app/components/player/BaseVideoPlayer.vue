@@ -509,6 +509,7 @@ import type { CaptionReportRequest, ReportApiResponse } from '~/types'
 import {
   inspectWatermark,
   expectedWatermarkState,
+  randomHideMs,
   type WatermarkExpectation,
   type WatermarkTamperReason,
 } from '~/composables/useWatermarkGuard'
@@ -1060,7 +1061,8 @@ let watermarkHighlightTimeout: ReturnType<typeof setTimeout> | null = null
 
 // 浮水印時程與偵測門檻
 const WATERMARK_SHOW_MS = 3 * 60 * 1000 // 顯示 3 分鐘
-const WATERMARK_HIDE_MS = 10 * 60 * 1000 // 隱藏 10 分鐘
+const WATERMARK_HIDE_MIN_MS = 6 * 60 * 1000 // 隱藏最短 6 分鐘
+const WATERMARK_HIDE_MAX_MS = 10 * 60 * 1000 // 隱藏最長 10 分鐘
 const WATERMARK_GRACE_MS = 2000 // 切換點前後不判定
 const WATERMARK_SETTLE_MS = 2000 // 顯示後穩定時間，之後才開始偵測
 const WATCHDOG_STALL_MS = 5000 // 偵測迴圈停止超過此時間即列為可疑
@@ -1076,6 +1078,8 @@ let watermarkExpectation: WatermarkExpectation | null = null
 let isProtectionActive = false
 let isProtectionReady = false
 let cycleStartedAt = 0
+/** 當輪隱藏時間（每輪重抽；驅動與偵測共用同一數值，避免誤判） */
+let currentHideMs = randomHideMs(WATERMARK_HIDE_MIN_MS, WATERMARK_HIDE_MAX_MS)
 let shownByGuardAt = 0
 let lastIntervalTickAt = 0
 let stallSuspectedAt = 0
@@ -1719,7 +1723,7 @@ const clampWatermarkPosition = (): boolean => {
 const shouldInspectWatermark = (now: number): boolean => {
   if (!isProtectionReady || shownByGuardAt === 0) return false
   if (now - lastClampAt < WATERMARK_CLAMP_SETTLE_MS) return false
-  const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, WATERMARK_HIDE_MS, WATERMARK_GRACE_MS)
+  const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, currentHideMs, WATERMARK_GRACE_MS)
   return phase === 'visible' && now - shownByGuardAt >= WATERMARK_SETTLE_MS
 }
 
@@ -1763,8 +1767,11 @@ const runWatermarkTick = () => {
 
   // 2. 驅動顯示／隱藏
   if (!isProtectionReady) return
-  const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, WATERMARK_HIDE_MS, WATERMARK_GRACE_MS)
+  const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, currentHideMs, WATERMARK_GRACE_MS)
   if (phase === 'visible' && shownByGuardAt === 0) {
+    // 新一輪開始：重新錨定起點並重抽隱藏時間，使每輪長度不同且偵測與驅動一致
+    cycleStartedAt = now
+    currentHideMs = randomHideMs(WATERMARK_HIDE_MIN_MS, WATERMARK_HIDE_MAX_MS)
     showWatermarkPhase(now)
   } else if (phase === 'hidden' && shownByGuardAt !== 0) {
     watermarkVisible.value = false
@@ -1811,6 +1818,7 @@ const initWatermarkProtection = () => {
   isProtectionActive = true
   isProtectionReady = false
   cycleStartedAt = now
+  currentHideMs = randomHideMs(WATERMARK_HIDE_MIN_MS, WATERMARK_HIDE_MAX_MS) // 每次初始化重抽
   lastIntervalTickAt = now
   stallSuspectedAt = 0
 

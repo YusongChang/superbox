@@ -142,6 +142,16 @@ export function inspectWatermark(
 }
 
 /**
+ * 產生隨機的隱藏時間（毫秒）。
+ * @param minMs 最短隱藏時間（含）
+ * @param maxMs 最長隱藏時間（含）
+ * @returns [minMs, maxMs] 區間內的整數
+ */
+export function randomHideMs(minMs: number, maxMs: number): number {
+  return minMs + Math.floor(Math.random() * (maxMs - minMs + 1))
+}
+
+/**
  * 依獨立時程判斷此刻浮水印「應該」顯示，不讀取任何 Vue 狀態。
  * 週期：顯示 showMs → 隱藏 hideMs → 重複。距離任一切換點小於 graceMs 時回傳 'uncertain'。
  */
