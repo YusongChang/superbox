@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useCourseStore } from '~/stores/course'
+import { useCourseStore, isSubjectExpired } from '~/stores/course'
+import type { ApiCourse, ApiSubject } from '~/types/auth'
 
 const mockPost = vi.fn()
 vi.mock('~/composables/useBackendApi', () => ({
@@ -110,5 +111,68 @@ describe('Course Store - fetchCourses 錯誤訊息', () => {
     await store.fetchCourses()
     expect(store.error).toBeNull()
     expect(store.courses).toHaveLength(1)
+  })
+})
+
+describe('isSubjectExpired', () => {
+  const makeSubject = (subjectString: string, isExpire: number): ApiSubject => ({
+    SubjectID: `id-${subjectString}`,
+    SubjectSName: `科目-${subjectString}`,
+    SubjectString: subjectString,
+    SubjectStart: '2026-01-01',
+    SubjectEnd: '2026-12-31',
+    is_expire: isExpire,
+  })
+  const makeCourse = (seq: string, subjects: ApiSubject[]): ApiCourse => ({
+    CourseSeq: seq,
+    CourseName: `班級-${seq}`,
+    Subject: subjects,
+  })
+
+  it('科目 is_expire 為 1 時回傳 true', () => {
+    const courses = [makeCourse('1001', [makeSubject('S1', 1)])]
+    expect(isSubjectExpired(courses, '1001', 'S1')).toBe(true)
+  })
+
+  it('科目 is_expire 為 0 時回傳 false', () => {
+    const courses = [makeCourse('1001', [makeSubject('S1', 0)])]
+    expect(isSubjectExpired(courses, '1001', 'S1')).toBe(false)
+  })
+
+  it('courseSeq 以 number 傳入時仍以字串比對命中', () => {
+    const courses = [makeCourse('1001', [makeSubject('S1', 1)])]
+    expect(isSubjectExpired(courses, 1001, 'S1')).toBe(true)
+  })
+
+  it('班級存在但科目不存在時回傳 false', () => {
+    const courses = [makeCourse('1001', [makeSubject('S1', 1)])]
+    expect(isSubjectExpired(courses, '1001', 'NOT_EXIST')).toBe(false)
+  })
+
+  it('班級不存在時回傳 false', () => {
+    const courses = [makeCourse('1001', [makeSubject('S1', 1)])]
+    expect(isSubjectExpired(courses, '9999', 'S1')).toBe(false)
+  })
+
+  it('courses 為空陣列時回傳 false', () => {
+    expect(isSubjectExpired([], '1001', 'S1')).toBe(false)
+  })
+
+  it('同班級多科目時只命中目標科目', () => {
+    const courses = [
+      makeCourse('1001', [makeSubject('S1', 0), makeSubject('S2', 1), makeSubject('S3', 0)]),
+    ]
+    expect(isSubjectExpired(courses, '1001', 'S2')).toBe(true)
+    expect(isSubjectExpired(courses, '1001', 'S1')).toBe(false)
+    expect(isSubjectExpired(courses, '1001', 'S3')).toBe(false)
+  })
+
+  it('其他班級有同名過期科目時，不影響目標班級的判斷', () => {
+    const courses = [
+      makeCourse('1001', [makeSubject('S1', 0)]),
+      makeCourse('1002', [makeSubject('S1', 1)]),
+    ]
+    expect(isSubjectExpired(courses, '1001', 'S1')).toBe(false)
+    expect(isSubjectExpired(courses, 1002, 'S1')).toBe(true)
   })
 })

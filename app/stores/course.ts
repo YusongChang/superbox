@@ -2,6 +2,28 @@ import { defineStore } from 'pinia'
 import type { ApiCourse, CourseListResponse } from '~/types'
 
 /**
+ * 判斷指定科目是否已過期
+ *
+ * 在課程清單中以 CourseSeq 找出班級，再以 SubjectString 找出科目，
+ * 僅當科目存在且 is_expire === 1 時回傳 true。
+ * 班級或科目找不到、課程清單為空等無法判定的情況一律回傳 false（放行）。
+ *
+ * @param courses 課程清單
+ * @param courseSeq 班級選課序
+ * @param subjectString 科目代碼
+ * @returns 科目已過期時為 true，其餘為 false
+ */
+export function isSubjectExpired(
+    courses: ApiCourse[],
+    courseSeq: string | number,
+    subjectString: string,
+): boolean {
+    const course = courses.find((c) => String(c.CourseSeq) === String(courseSeq))
+    const subject = course?.Subject?.find((s) => s.SubjectString === subjectString)
+    return subject?.is_expire === 1
+}
+
+/**
  * 課程資料 Store (API 版本)
  *
  * 負責管理課程資料的取得與狀態。

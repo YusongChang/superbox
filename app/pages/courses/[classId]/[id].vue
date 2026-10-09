@@ -132,7 +132,7 @@ import axios from 'axios'
 import { API_TIMEOUT, withNetworkRetry } from '~/utils/apiPolicy'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
-import { useCourseStore } from '~/stores/course'
+import { useCourseStore, isSubjectExpired } from '~/stores/course'
 
 definePageMeta({
   middleware: 'auth'
@@ -902,6 +902,21 @@ const resumeFromProgressInBackground = async (videoFile: string) => {
 
 // 頁面初始化
 onMounted(async () => {
+  // 課程過期檢查：過期科目直接導回課程列表，不發任何影片 API
+  if (courseStore.courses.length === 0) {
+    try {
+      await courseStore.fetchCourses()
+    } catch (e) {
+      // 載入失敗視為無法判定，放行不擋
+      console.warn('[CoursePage] 過期檢查前載入課程清單失敗:', e)
+    }
+  }
+  if (isSubjectExpired(courseStore.courses, courseseq.value, subjectstring.value)) {
+    toast.add({ severity: 'warn', summary: '提示', detail: '此課程已過期，無法觀看', life: 3000 })
+    await navigateTo('/myCourses')
+    return
+  }
+
   await initPage()
 
   // 讀取 URL 參數 ?t=秒數，立即跳轉播放進度
