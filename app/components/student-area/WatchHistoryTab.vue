@@ -51,8 +51,8 @@
                                 </div>
                             </div>
                             <div class="card-action">
-                                <Button label="繼續觀看" icon="pi pi-play" class="continue-btn"
-                                    :disabled="isItemExpired(item)" @click="handleContinueWatch(item)" />
+                                <Button v-if="!isItemExpired(item)" label="繼續觀看" icon="pi pi-play"
+                                    class="continue-btn" @click="handleContinueWatch(item)" />
                             </div>
                         </div>
                     </template>

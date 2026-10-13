@@ -28,9 +28,12 @@ vi.mock('primevue/useconfirm', async (importOriginal) => {
   return { ...actual, useConfirm: () => ({ require: mockConfirmRequire }) }
 })
 
+// getNames 可由各測試覆寫 (預設為「未過期」)；beforeEach 會還原預設值
+const DEFAULT_NAMES = { courseName: '高中英文 第一冊', lesson: '第1堂', is_expire: 0 }
+const { mockGetNames } = vi.hoisted(() => ({ mockGetNames: vi.fn() }))
 vi.mock('~/composables/useCourseCache', () => ({
   useCourseCache: () => ({
-    getNames: () => ({ courseName: '高中英文 第一冊', lesson: '第1堂', is_expire: 0 }),
+    getNames: mockGetNames,
     isSyncing: { value: false },
     getSubjectStringsByKeyword: () => []
   })
@@ -48,6 +51,11 @@ vi.mock('~/composables/useProgressCache', () => ({
     getVideoProgress: () => null
   })
 }))
+
+beforeEach(() => {
+  mockGetNames.mockReset()
+  mockGetNames.mockReturnValue(DEFAULT_NAMES)
+})
 
 const favoriteItem = {
   id: 1,
@@ -1057,5 +1065,102 @@ describe('SavedCoursesTab - 取消收藏流程', () => {
         expect(vmOf(wrapper).rawResponseData).toBeNull()
       })
     })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 過期科目：「前往課程」按鈕不渲染 (以存在與否斷言，不看 disabled)
+// ---------------------------------------------------------------------------
+
+describe('SavedCoursesTab - 過期科目不顯示「前往課程」按鈕', () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>
+  let wrappers: VueWrapper[]
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockPost.mockReset()
+    mockToastAdd.mockReset()
+    mockConfirmRequire.mockReset()
+    mockForceRefresh.mockReset()
+    mockForceRefresh.mockResolvedValue(true)
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    wrappers = []
+  })
+
+  afterEach(() => {
+    wrappers.forEach((w) => w.unmount())
+    errorSpy.mockRestore()
+  })
+
+  /** 掛載並載入收藏清單；Card / Button 以可渲染 slot、可穿透 class 的 stub 取代 */
+  const mountWith = async (items: CachedFavoriteItem[]) => {
+    mockPost.mockImplementation(() => Promise.resolve(listOk(items)))
+    const wrapper = shallowMount(SavedCoursesTab, {
+      global: { stubs: { Card: CardStub, Button: ButtonStub } }
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    return wrapper
+  }
+
+  /** 讓畫面依目前 getNames 的回傳值重新渲染 (mock 不是響應式的) */
+  const rerender = async (wrapper: VueWrapper) => {
+    wrapper.vm.$forceUpdate()
+    await flushPromises()
+  }
+
+  it('未過期 (is_expire: 0)：「前往課程」按鈕存在，卡片沒有 is-expired', async () => {
+    const wrapper = await mountWith([ITEM_A])
+
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(1)
+    expect(wrapper.find('.goto-btn').exists()).toBe(true)
+    expect(wrapper.find('.is-expired').exists()).toBe(false)
+  })
+
+  it('已過期 (is_expire: 1)：卡片仍渲染且帶有 is-expired，但沒有「前往課程」按鈕', async () => {
+    mockGetNames.mockReturnValue({ ...DEFAULT_NAMES, is_expire: 1 })
+    const wrapper = await mountWith([ITEM_A])
+
+    // 確認卡片本身有渲染出來，避免「整張卡片不存在」造成的假通過
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(1)
+    expect(wrapper.find('.is-expired').exists()).toBe(true)
+    expect(wrapper.find('.goto-btn').exists()).toBe(false)
+  })
+
+  it('getNames 回傳 null (快取查不到)：視同過期，卡片帶有 is-expired，沒有「前往課程」按鈕', async () => {
+    // 載入時快取仍查得到 (否則該筆會在載入階段就被濾掉)，之後快取查不到
+    const wrapper = await mountWith([ITEM_A])
+    expect(wrapper.find('.goto-btn').exists()).toBe(true)
+
+    mockGetNames.mockReturnValue(null)
+    await rerender(wrapper)
+
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(1)
+    expect(wrapper.find('.is-expired').exists()).toBe(true)
+    expect(wrapper.find('.goto-btn').exists()).toBe(false)
+  })
+
+  it('同一份清單混合過期與未過期：只有未過期的那張卡片有「前往課程」按鈕', async () => {
+    mockGetNames.mockImplementation((courseSeq: number) => ({
+      ...DEFAULT_NAMES,
+      is_expire: courseSeq === ITEM_A.course_seq ? 1 : 0
+    }))
+    const wrapper = await mountWith([ITEM_A, ITEM_C])
+
+    const cards = wrapper.findAll('.card-stub')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]!.classes()).toContain('is-expired')
+    expect(cards[0]!.find('.goto-btn').exists()).toBe(false)
+    expect(cards[1]!.classes()).not.toContain('is-expired')
+    expect(cards[1]!.find('.goto-btn').exists()).toBe(true)
+    expect(wrapper.findAll('.goto-btn')).toHaveLength(1)
+  })
+
+  it('邊界：is_expire 為 0 以外但不是 1 的值 (undefined) 不算過期', async () => {
+    mockGetNames.mockReturnValue({ courseName: '高中英文 第一冊', lesson: '第1堂' })
+    const wrapper = await mountWith([ITEM_A])
+
+    expect(wrapper.find('.is-expired').exists()).toBe(false)
+    expect(wrapper.find('.goto-btn').exists()).toBe(true)
   })
 })

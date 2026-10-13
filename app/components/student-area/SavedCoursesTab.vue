@@ -62,7 +62,7 @@
                             </div>
 
                             <!-- 操作按鈕 -->
-                            <Button label="前往課程" class="goto-btn" :disabled="isItemExpired(item)"
+                            <Button v-if="!isItemExpired(item)" label="前往課程" class="goto-btn"
                                 @click="handleGotoCourse(item)" />
                         </div>
                     </template>

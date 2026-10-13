@@ -114,8 +114,8 @@
                             <span>測驗時間：<strong>{{ formatDisplayDate(selectedQuizDate) }}</strong></span>
                             <span> | 得分：<strong>{{ selectedDetail.score }}分</strong></span>
                         </div>
-                        <Button label="前往課程" severity="warn" size="small" rounded icon="pi pi-play"
-                            :disabled="isDetailExpired" @click="goToCourse(selectedDetail)" />
+                        <Button v-if="!isDetailExpired" label="前往課程" severity="warn" size="small" rounded
+                            icon="pi pi-play" class="goto-course-btn" @click="goToCourse(selectedDetail)" />
                     </div>
                 </div>
 

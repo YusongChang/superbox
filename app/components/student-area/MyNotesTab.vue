@@ -112,8 +112,10 @@ icon="pi pi-download" label="下載筆記" severity="warn" size="small"
                         <!-- 時間點按鈕 -->
                         <div class="note-timestamp">
                             <Button
-:label="'▶ [ ' + formatTime(note.seconds) + ' ]'" text size="small" class="jump-btn"
-                                :disabled="selectedGroup.is_expire === 1" @click="jumpToPlayer(note)" />
+v-if="selectedGroup.is_expire !== 1" :label="'▶ [ ' + formatTime(note.seconds) + ' ]'" text size="small"
+                                class="jump-btn" @click="jumpToPlayer(note)" />
+                            <!-- 已過期：僅顯示時間點文字，不可點擊 -->
+                            <span v-else class="note-timestamp-text">[ {{ formatTime(note.seconds) }} ]</span>
                         </div>
 
                         <!-- 筆記內容 -->
@@ -732,6 +734,15 @@ onMounted(() => {
             color: #ea580c;
             background: #eef2ff;
         }
+    }
+
+    // 已過期筆記：時間點僅顯示為純文字
+    .note-timestamp-text {
+        display: inline-block;
+        color: #94a3b8;
+        font-weight: 600;
+        font-size: 0.85rem;
+        padding: 0.25rem 0.5rem;
     }
 }
 
