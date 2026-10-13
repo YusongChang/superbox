@@ -1,0 +1,131 @@
+/**
+ * 設計 Token（凍結契約）
+ *
+ * 全站唯一的色彩、圓角、陰影、字體來源（PrimeVue 元件本身的圓角由 app/theme/preset.ts 的主題決定）。
+ * 元件樣式一律以 var(--c-*) 等變數取值，不得再寫死色碼。
+ * 兩個品牌目前共用同一套配色；日後若要分品牌，只需在此檔以
+ * [data-brand='easylearn'] 選擇器覆寫變數即可。
+ *
+ * 舊色碼的對應規則（依用途判斷，不是依色碼逐一替換）：
+ * - 主要按鈕、標題、連結、品牌識別的橘色 → --c-primary（hover 用 --c-primary-mid）
+ * - 進行中、未讀、目前選中、目前播放的橘色 → --c-highlight（底色用 --c-highlight-light）
+ * - 裝飾性強調（徽章、分隔線、標籤底色）→ --c-accent、--c-accent-light
+ * - 橘色漸層橫幅 → --c-primary 到 --c-primary-mid 的漸層
+ * - 主要文字（#0f172a、#1e293b、#334155、#111827、#1f2937、#374151）→ --c-text
+ * - 次要文字（#475569、#64748b、#4b5563、#6b7280）→ --c-text-2
+ * - 輔助文字（#94a3b8、#9ca3af；#cbd5e1 作為文字時）→ --c-text-muted
+ * - 深色或彩色底上的白字（#fff、#ffffff、white）→ --c-text-inverse
+ * - 邊框（#e2e8f0、#cbd5e1、#e5e7eb、#d1d5db）→ --c-border；更淺的分隔線 → --c-border-light
+ * - 頁面底色（#f8fafc、#f9fafb、#f8f9fa）→ --c-bg；區塊底色（#f1f5f9、#f3f4f6）→ --c-bg-deep
+ * - 卡片與面板底色（#ffffff、#fff）→ --c-surface
+ * - 紅：文字與圖示 → --c-danger；填色 → --c-danger-mid；淡底 → --c-danger-light、--c-danger-xl
+ * - 綠：文字與圖示 → --c-success；填色 → --c-success-mid；淡底 → --c-success-light、--c-success-xl
+ * - 琥珀、黃 → --c-warning；淡底 → --c-warning-light、--c-warning-xl
+ * - 藍 → --c-info；淡底 → --c-info-light
+ * - AI 相關的天藍、靛、紫 → --c-ai、--c-ai-light
+ * - 帶透明度的色彩 → rgba(var(--c-*-rgb), 透明度)，透明度沿用原值
+ * - 寫在 JS 裡的色彩（例如圖表）於掛載後以 getComputedStyle 讀取變數，不在 JS 留色碼
+ */
+:root {
+  /* 主色：深藍 */
+  --c-primary: #122544;
+  --c-primary-mid: #1b3a6b;
+  --c-primary-light: #f1f5f9;
+  --c-primary-xl: #f8fafc;
+  --c-primary-glow: rgba(18, 37, 68, 0.08);
+
+  /* 強調色：香檳金 */
+  --c-accent: #9a7b56;
+  --c-accent-vivid: #b59975;
+  --c-accent-dark: #836542;
+  --c-accent-light: #f5efe6;
+  --c-accent-xl: #faf8f5;
+  --c-accent-glow: rgba(154, 123, 86, 0.08);
+
+  /* 進行中 / 未讀 / 目前播放 */
+  --c-highlight: #ff6b00;
+  --c-highlight-light: #fff7ed;
+
+  /* 語意色 */
+  --c-success: #2e7d32;
+  --c-success-mid: #4caf50;
+  --c-success-light: #e8f5e9;
+  --c-success-xl: #f4fbf7;
+
+  --c-warning: #c66900;
+  --c-warning-light: #fff3e0;
+  --c-warning-xl: #fffdf9;
+
+  --c-danger: #c62828;
+  --c-danger-mid: #ef5350;
+  --c-danger-light: #ffebee;
+  --c-danger-xl: #fff8f8;
+
+  --c-info: #1565c0;
+  --c-info-light: #e3f2fd;
+
+  --c-ai: #0284c7;
+  --c-ai-light: #f0f9ff;
+
+  /*
+   * RGB 分量：供需要透明度的地方使用，例如 rgba(var(--c-highlight-rgb), 0.12)。
+   * 數值必須與上方同名的色碼一致；修改色碼時請一併修改。
+   */
+  --c-primary-rgb: 18, 37, 68;
+  --c-accent-rgb: 154, 123, 86;
+  --c-highlight-rgb: 255, 107, 0;
+  --c-success-rgb: 46, 125, 50;
+  --c-warning-rgb: 198, 105, 0;
+  --c-danger-rgb: 198, 40, 40;
+  --c-info-rgb: 21, 101, 192;
+  --c-ai-rgb: 2, 132, 199;
+
+  /* 表面與文字 */
+  --c-bg: #f8fafc;
+  --c-bg-deep: #f1f5f9;
+  --c-surface: #ffffff;
+  --c-surface-2: #fafafa;
+  --c-border: #e2e8f0;
+  --c-border-light: #f1f5f9;
+
+  --c-text: #0f172a;
+  --c-text-2: #475569;
+  --c-text-muted: #94a3b8;
+  /* 深色或彩色底上的文字 */
+  --c-text-inverse: #ffffff;
+
+  /* 側邊欄 */
+  --c-nav-bg: #122544;
+  --c-nav-active: rgba(255, 255, 255, 0.12);
+  --c-nav-hover: rgba(255, 255, 255, 0.08);
+  --c-nav-text: rgba(255, 255, 255, 0.7);
+  --c-nav-active-text: #ffffff;
+  --c-nav-border: rgba(255, 255, 255, 0.08);
+
+  /* 字體 */
+  --font-sans: 'Noto Sans TC', 'Inter', 'Microsoft JhengHei', sans-serif;
+
+  /* 圓角 */
+  --r-xs: 3px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-pill: 999px;
+
+  /* 陰影 */
+  --sh-xs: 0 1px 2px rgba(15, 23, 42, 0.03);
+  --sh-sm: 0 2px 4px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --sh-md: 0 6px 16px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.03);
+  --sh-lg: 0 10px 24px rgba(15, 23, 42, 0.06), 0 4px 10px rgba(15, 23, 42, 0.04);
+  --sh-card: 0 1px 3px rgba(15, 23, 42, 0.02), 0 2px 8px rgba(15, 23, 42, 0.03);
+
+  /* 轉場 */
+  --tr: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  --tr-fast: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* 版面尺寸 */
+  --sidebar-w: 180px;
+  --sidebar-w-collapsed: 60px;
+  --header-h: 48px;
+}

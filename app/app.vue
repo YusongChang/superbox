@@ -41,6 +41,7 @@
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
+import { STUDENT_AREA_TAB_ROUTES } from '~/constants/navigation'
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -114,11 +115,13 @@ onMounted(() => {
 })
 
 /**
- * 僅在進入看課頁面 (/courses/) 或學員專區 (/student-area) 時觸發暫存同步
+ * 僅在進入看課頁面 (/courses/) 或學員專區各頁時觸發暫存同步
  * immediate: true 確保首次載入若已在目標頁面也會觸發
  */
 const needsCacheRefresh = (path: string) =>
-  path.startsWith('/courses/') || path.startsWith('/student-area')
+  path.startsWith('/courses/') ||
+  path.startsWith('/student-area') ||
+  Object.values(STUDENT_AREA_TAB_ROUTES).some((to) => path.startsWith(to))
 
 watch(() => route.path, (newPath) => {
   if (

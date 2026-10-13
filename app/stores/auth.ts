@@ -3,6 +3,7 @@ import axios from 'axios'
 import type { User, AssignSiteResponse, HeartbeatResponse, ApiAppConfig } from '~/types'
 import { useCourseStore } from '~/stores/course'
 import { useSpeedStore } from '~/stores/speed'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
 import { useUiStore } from '~/stores/ui'
 import { clearCourseCache } from '~/composables/useCourseCache'
 import { clearFavoriteCache } from '~/composables/useFavoriteCache'
@@ -383,6 +384,9 @@ export const useAuthStore = defineStore('auth', () => {
 
     // 清除收藏影片暫存
     clearFavoriteCache()
+
+    // 清除當前課程 / 科目選擇
+    useCurrentSubjectStore().clear()
   }
 
   return {

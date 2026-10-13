@@ -1,4 +1,4 @@
-import Aura from '@primevue/themes/aura'
+import { AppPreset } from './app/theme/preset'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -30,8 +30,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       link: [
-        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block' },
-        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Lexend:wght@100..900&family=Noto+Sans:ital,wght@0,100..900;1,100..900&display=swap' }
+        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap' }
       ]
     }
   },
@@ -54,7 +53,11 @@ export default defineNuxtConfig({
   primevue: {
     options: {
       theme: {
-        preset: Aura
+        preset: AppPreset,
+        options: {
+          // 新 UI 僅提供淺色主題，避免跟隨系統深色模式
+          darkModeSelector: '.app-dark'
+        }
       }
     }
   },
