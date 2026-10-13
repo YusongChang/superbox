@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import axios from 'axios'
 import { useAuthStore } from '~/stores/auth'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
 
 vi.mock('axios')
 
@@ -41,6 +42,17 @@ describe('Auth Store', () => {
     expect(store.user).toBeNull()
     expect(store.token).toBeNull()
     expect(store.isAuthenticated).toBe(false)
+  })
+
+  it('登出時清除當前科目', () => {
+    const subjectStore = useCurrentSubjectStore()
+    subjectStore.setCurrent(1001, 'SUB-A')
+    const store = useAuthStore()
+
+    store.logout()
+
+    expect(subjectStore.classId).toBe('')
+    expect(subjectStore.subjectId).toBe('')
   })
 
   describe('分站分配與防範導引至第 7 站', () => {

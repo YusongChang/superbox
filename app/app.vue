@@ -161,7 +161,7 @@ const handleRelogin = async () => {
 
   .loading-text {
     margin-top: 1.5rem;
-    color: #ffffff;
+    color: var(--c-text-inverse);
     font-size: 1.1rem;
     font-weight: 500;
     letter-spacing: 1px;

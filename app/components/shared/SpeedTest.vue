@@ -1,18 +1,30 @@
 <template>
-  <div
-class="speed-test-content" :class="speedIconBgClass" :style="{ cursor: isTesting ? 'default' : 'pointer' }"
-    @click="!isTesting && runTest()">
-    <div class="speed-icon">
-      <i
-        :class="[{ 'pi pi-wifi': !isTesting, 'pi pi-refresh': isTesting || !speedMbps?.toFixed(2) }, speedIconColorClass, { 'animate-spin': isTesting }]"/>
-    </div>
-    <div class="speed-info">
-      <span class="speed-number" :style="{ color: speedTagColor }">
-        {{ isTesting ? '...' : (speedMbps?.toFixed(2) ?? '--') }}
+  <button
+    type="button"
+    class="speed-test-content"
+    :style="{ cursor: isTesting ? 'default' : 'pointer' }"
+    aria-label="網路測速"
+    title="網路測速"
+    @click="!isTesting && runTest()"
+  >
+    <span class="speed-face" :class="speedLevelClass">
+      <span class="speed-icon" :style="{ color: speedTagColor }">
+        <i
+          :class="[
+            { 'pi pi-wifi': !isTesting, 'pi pi-refresh': isTesting || !speedMbps?.toFixed(2) },
+            { 'animate-spin': isTesting },
+          ]"
+          aria-hidden="true"
+        />
       </span>
-      <span class="speed-unit">Mbps</span>
-    </div>
-  </div>
+      <span class="speed-info">
+        <span class="speed-number" :style="{ color: speedTagColor }">
+          {{ isTesting ? '...' : (speedMbps?.toFixed(2) ?? '--') }}
+        </span>
+        <span class="speed-unit">Mbps</span>
+      </span>
+    </span>
+  </button>
 </template>
 
 <script setup lang="ts">
@@ -36,65 +48,114 @@ watch(errorMessage, (newValue: string | null) => {
   }
 })
 
+/** 依網速門檻決定數字與圖示的顏色 */
 const speedTagColor = computed(() => {
-  if (speedMbps.value === null) return '#8B8B8B';
-  if (speedMbps.value >= 40) return '#22C55E'; // green-500 (success)
-  if (speedMbps.value >= 20) return '#F59E0B'; // amber-500 (warning)
-  return '#EF4444'; // red-500 (danger)
-});
+  if (speedMbps.value === null) return 'var(--c-text-muted)'
+  if (speedMbps.value >= 40) return 'var(--c-success-mid)'
+  if (speedMbps.value >= 20) return 'var(--c-warning)'
+  return 'var(--c-danger)'
+})
 
-const speedIconBgClass = computed(() => {
-  if (speedMbps.value === null) return 'bg-gray-50';
-  if (speedMbps.value >= 40) return 'bg-green-50';
-  if (speedMbps.value >= 20) return 'bg-amber-50';
-  return 'bg-red-50';
-});
-
-const speedIconColorClass = computed(() => {
-  if (speedMbps.value === null) return 'text-[#8B8B8B]';
-  if (speedMbps.value >= 40) return 'text-green-500';
-  if (speedMbps.value >= 20) return 'text-amber-500';
-  return 'text-red-500';
-});
+/** 依網速門檻決定底色與邊框 */
+const speedLevelClass = computed(() => {
+  if (speedMbps.value === null) return 'is-none'
+  if (speedMbps.value >= 40) return 'is-good'
+  if (speedMbps.value >= 20) return 'is-fair'
+  return 'is-poor'
+})
 </script>
 
 <style scoped lang="scss">
+/* 外層是 40px 高的點擊區；看得到的外框在內層，高 32px，配合 48px 高的頂部列 */
 .speed-test-content {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.6rem;
-  border-radius: 10px;
-  transition: all 0.2s ease;
+  flex-shrink: 0;
+  min-width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-sans);
 
-  &:hover:not([style*="cursor: default"]) {
-    opacity: 0.8;
-    transform: translateY(-1px);
+  &:focus-visible {
+    outline: none;
   }
 
-  .speed-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.1rem;
+  &:hover:not([style*='cursor: default']) .speed-face {
+    border-color: var(--c-border-strong);
   }
 
-  .speed-info {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.1;
-    text-align: center;
+  &:focus-visible .speed-face {
+    outline: 2px solid var(--c-primary-mid);
+    outline-offset: 2px;
+  }
+}
 
-    .speed-number {
-      font-size: 0.9rem;
-      font-weight: 700;
-    }
+.speed-face {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background-color: var(--c-bg);
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 
-    .speed-unit {
-      font-size: 0.7rem;
-      color: #9CA3AF;
-      font-weight: 500;
-    }
+  &.is-good {
+    background-color: var(--c-success-xl);
+    border-color: var(--c-success-light);
+  }
+
+  &.is-fair {
+    background-color: var(--c-warning-xl);
+    border-color: var(--c-warning-light);
+  }
+
+  &.is-poor {
+    background-color: var(--c-danger-xl);
+    border-color: var(--c-danger-light);
+  }
+}
+
+.speed-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
+}
+
+.speed-info {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.speed-number {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-unit {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+/* 手機：省略單位，把寬度留給科目選單 */
+@media (max-width: 768px) {
+  .speed-face {
+    padding: 0 0.375rem;
+  }
+
+  .speed-unit {
+    display: none;
   }
 }
 </style>

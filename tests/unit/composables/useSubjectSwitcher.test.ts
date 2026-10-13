@@ -1,0 +1,195 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { nextTick } from 'vue'
+import { setActivePinia, createPinia } from 'pinia'
+import { useSubjectSwitcher } from '~/composables/useSubjectSwitcher'
+import { useCourseStore } from '~/stores/course'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
+import type { ApiCourse } from '~/types'
+
+// 不替換 useRouter（Nuxt 啟動時的外掛也會用到），改為攔截真實 router 的 push
+const mockPush = vi.fn()
+
+const makeSubject = (string: string, name: string, isExpire = 0) => ({
+  SubjectID: string,
+  SubjectSName: name,
+  SubjectString: string,
+  SubjectStart: '2026-01-01',
+  SubjectEnd: '2026-12-31',
+  is_expire: isExpire,
+})
+
+const COURSES: ApiCourse[] = [
+  {
+    CourseSeq: '1001',
+    CourseName: '高中英文',
+    Subject: [makeSubject('SUB-A', '科目 A'), makeSubject('SUB-EXP', '過期科目', 1)],
+  },
+  {
+    CourseSeq: '1002',
+    CourseName: '高中數學',
+    Subject: [makeSubject('SUB-M', '科目 M')],
+  },
+]
+
+describe('useSubjectSwitcher', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockPush.mockReset()
+    vi.spyOn(useRouter(), 'push').mockImplementation(mockPush)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('課程為空時，選項皆為空陣列且 selectedSubjectId 為空字串', () => {
+    const switcher = useSubjectSwitcher()
+    expect(switcher.courseOptions.value).toEqual([])
+    expect(switcher.subjectOptions.value).toEqual([])
+    expect(switcher.selectedSubjectId.value).toBe('')
+  })
+
+  it('courseOptions 的 label 為班級名稱、value 為字串', () => {
+    useCourseStore().courses = COURSES
+    const switcher = useSubjectSwitcher()
+    expect(switcher.courseOptions.value).toEqual([
+      { label: '高中英文', value: '1001' },
+      { label: '高中數學', value: '1002' },
+    ])
+    for (const option of switcher.courseOptions.value) {
+      expect(typeof option.value).toBe('string')
+    }
+  })
+
+  it('CourseSeq 為數字時 value 仍轉成字串', () => {
+    useCourseStore().courses = [
+      { ...COURSES[0]!, CourseSeq: 1001 as unknown as string },
+    ]
+    const switcher = useSubjectSwitcher()
+    expect(switcher.courseOptions.value[0]!.value).toBe('1001')
+  })
+
+  it('store 已選定時，selectedClassId 與 selectedSubjectId 與 store 一致', () => {
+    useCourseStore().courses = COURSES
+    useCurrentSubjectStore().setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+    expect(switcher.selectedClassId.value).toBe('1001')
+    expect(switcher.selectedSubjectId.value).toBe('SUB-A')
+    expect(switcher.subjectOptions.value.map((o) => o.value)).toEqual(['SUB-A', 'SUB-EXP'])
+  })
+
+  it('selectCourse 換班級後科目選項換成該班級，selectedSubjectId 變空且不導頁', () => {
+    useCourseStore().courses = COURSES
+    useCurrentSubjectStore().setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+
+    switcher.selectCourse('1002')
+
+    expect(switcher.selectedClassId.value).toBe('1002')
+    expect(switcher.subjectOptions.value).toEqual([
+      { label: '科目 M', value: 'SUB-M', disabled: false },
+    ])
+    expect(switcher.selectedSubjectId.value).toBe('')
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('is_expire 為 1 的科目 disabled 為真，其餘為假', () => {
+    useCourseStore().courses = COURSES
+    useCurrentSubjectStore().setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+    const byValue = Object.fromEntries(switcher.subjectOptions.value.map((o) => [o.value, o]))
+    expect(byValue['SUB-EXP']!.disabled).toBe(true)
+    expect(byValue['SUB-A']!.disabled).toBeFalsy()
+  })
+
+  it('selectSubject 對有效科目呼叫 router.push 一次，且不直接改 store', () => {
+    useCourseStore().courses = COURSES
+    const subjectStore = useCurrentSubjectStore()
+    subjectStore.setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+    switcher.selectCourse('1002')
+
+    switcher.selectSubject('SUB-M')
+
+    expect(mockPush).toHaveBeenCalledTimes(1)
+    expect(mockPush).toHaveBeenCalledWith('/courses/1002/SUB-M')
+    expect(subjectStore.classId).toBe('1001')
+    expect(subjectStore.subjectId).toBe('SUB-A')
+  })
+
+  it('selectSubject 對過期科目不呼叫 router', () => {
+    useCourseStore().courses = COURSES
+    useCurrentSubjectStore().setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+    switcher.selectSubject('SUB-EXP')
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('selectSubject 對不存在的科目不呼叫 router', () => {
+    useCourseStore().courses = COURSES
+    useCurrentSubjectStore().setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+    switcher.selectSubject('NO-SUCH')
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('store 的 classId 不在課程清單中時，subjectOptions 為空且不拋錯', () => {
+    useCourseStore().courses = COURSES
+    useCurrentSubjectStore().setCurrent('9999', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+    expect(() => switcher.subjectOptions.value).not.toThrow()
+    expect(switcher.subjectOptions.value).toEqual([])
+    expect(switcher.selectedSubjectId.value).toBe('')
+  })
+
+  describe('ensureLoaded', () => {
+    it('hasFetched 為假時呼叫 fetchCourses 一次', async () => {
+      const courseStore = useCourseStore()
+      const spy = vi.spyOn(courseStore, 'fetchCourses').mockResolvedValue(undefined)
+      const switcher = useSubjectSwitcher()
+      await switcher.ensureLoaded()
+      expect(spy).toHaveBeenCalledTimes(1)
+    })
+
+    it('hasFetched 為真時不呼叫 fetchCourses', async () => {
+      const courseStore = useCourseStore()
+      courseStore.hasFetched = true
+      const spy = vi.spyOn(courseStore, 'fetchCourses').mockResolvedValue(undefined)
+      const switcher = useSubjectSwitcher()
+      await switcher.ensureLoaded()
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('fetchCourses 拒絕時不拋錯', async () => {
+      const courseStore = useCourseStore()
+      const spy = vi.spyOn(courseStore, 'fetchCourses').mockRejectedValue(new Error('boom'))
+      const switcher = useSubjectSwitcher()
+      await expect(switcher.ensureLoaded()).resolves.toBeUndefined()
+      expect(spy).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('課程清單在建立後才載入時，courseOptions 會跟著更新', async () => {
+    const courseStore = useCourseStore()
+    const switcher = useSubjectSwitcher()
+    expect(switcher.courseOptions.value).toEqual([])
+
+    courseStore.courses = COURSES
+    await nextTick()
+
+    expect(switcher.courseOptions.value.map((o) => o.value)).toEqual(['1001', '1002'])
+  })
+
+  it('store 的 classId 之後改變時，selectedClassId 跟著同步', async () => {
+    useCourseStore().courses = COURSES
+    const subjectStore = useCurrentSubjectStore()
+    const switcher = useSubjectSwitcher()
+    expect(switcher.selectedClassId.value).toBe('')
+
+    subjectStore.setCurrent('1002', 'SUB-M')
+    await nextTick()
+
+    expect(switcher.selectedClassId.value).toBe('1002')
+    expect(switcher.selectedSubjectId.value).toBe('SUB-M')
+  })
+})

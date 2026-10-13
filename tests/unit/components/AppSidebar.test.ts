@@ -1,0 +1,190 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { defineComponent, h, nextTick } from 'vue'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import AppSidebar from '~/components/shell/AppSidebar.vue'
+import { NAV_ITEMS } from '~/constants/navigation'
+import { useUiStore } from '~/stores/ui'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
+
+// NuxtLink 以單純的 <a> 取代：class、aria-*、data-testid 與 click 由 Vue 自動穿透到根節點
+// （click 先擋掉預設行為，避免 happy-dom 真的去導頁）
+const NuxtLinkStub = defineComponent({
+  name: 'NuxtLink',
+  props: { to: { type: [String, Object], default: '' } },
+  setup(props, { slots }) {
+    return () =>
+      h(
+        'a',
+        {
+          href: typeof props.to === 'string' ? props.to : (props.to as { path?: string }).path,
+          onClick: (e: Event) => e.preventDefault(),
+        },
+        slots.default?.(),
+      )
+  },
+})
+
+// 看課頁有 auth 中介層，未登入時 router.push 會被導走，所以只替換 useRoute，
+// 由測試直接設定 path（不替換 useRouter，否則 Nuxt 啟動會出錯）
+mockNuxtImport('useRoute', async () => {
+  const { reactive } = await import('vue')
+  const state = reactive({ path: '/myCourses', fullPath: '/myCourses', params: {} })
+  return () => state
+})
+
+const setRoute = (path: string) => {
+  const route = useRoute()
+  route.path = path
+  route.fullPath = path
+}
+
+describe('AppSidebar', () => {
+  let wrapper: VueWrapper | undefined
+
+  /** 掛載前可先設定 store；掛載後等待 onMounted 旗標生效的下一次更新 */
+  const mountSidebar = async (
+    props: { variant?: 'rail' | 'drawer' } = {},
+    preset?: (stores: {
+      ui: ReturnType<typeof useUiStore>
+      subject: ReturnType<typeof useCurrentSubjectStore>
+    }) => void,
+  ) => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const ui = useUiStore()
+    const subject = useCurrentSubjectStore()
+    preset?.({ ui, subject })
+    const w = mount(AppSidebar, {
+      props,
+      global: { plugins: [pinia], stubs: { NuxtLink: NuxtLinkStub } },
+    })
+    wrapper = w
+    await flushPromises()
+    await nextTick()
+    return { w, ui, subject }
+  }
+
+  beforeEach(() => {
+    setRoute('/myCourses')
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  const navLinks = (w: VueWrapper) => w.findAll('[data-testid^="nav-"]')
+
+  it('渲染 8 個導覽項目，順序同 NAV_ITEMS', async () => {
+    const { w } = await mountSidebar()
+    expect(navLinks(w)).toHaveLength(8)
+    expect(navLinks(w).map((l) => l.attributes('data-testid'))).toEqual(
+      NAV_ITEMS.map((i) => `nav-${i.key}`),
+    )
+  })
+
+  it('根元素為帶有 aria-label 的 nav', async () => {
+    const { w } = await mountSidebar()
+    const root = w.find('[data-testid="app-sidebar"]')
+    expect(root.exists()).toBe(true)
+    expect(root.element.tagName).toBe('NAV')
+    expect(root.attributes('aria-label')).toBe('主要導覽')
+  })
+
+  it('路由為 /my-notes 時只有 nav-my-notes 有 is-active 與 aria-current', async () => {
+    setRoute('/my-notes')
+    const { w } = await mountSidebar()
+    const active = navLinks(w).filter((l) => l.classes().includes('is-active'))
+    expect(active.map((l) => l.attributes('data-testid'))).toEqual(['nav-my-notes'])
+    const withAria = navLinks(w).filter((l) => l.attributes('aria-current') === 'page')
+    expect(withAria.map((l) => l.attributes('data-testid'))).toEqual(['nav-my-notes'])
+  })
+
+  it('路由為 /courses/1001/SUB-A 時 nav-player 被選中', async () => {
+    setRoute('/courses/1001/SUB-A')
+    expect(useRoute().path.startsWith('/courses/')).toBe(true)
+    const { w } = await mountSidebar()
+    const player = w.find('[data-testid="nav-player"]')
+    expect(player.classes()).toContain('is-active')
+    expect(player.attributes('aria-current')).toBe('page')
+    expect(w.find('[data-testid="nav-my-courses"]').classes()).not.toContain('is-active')
+  })
+
+  it('未選定科目時 nav-player 連到 /myCourses', async () => {
+    const { w } = await mountSidebar()
+    expect(w.find('[data-testid="nav-player"]').attributes('href')).toBe('/myCourses')
+  })
+
+  it('選定科目並掛載後，nav-player 連到該科目的看課頁', async () => {
+    const { w } = await mountSidebar({}, ({ subject }) => subject.setCurrent('1001', 'SUB-A'))
+    expect(w.find('[data-testid="nav-player"]').attributes('href')).toBe('/courses/1001/SUB-A')
+  })
+
+  it('掛載後才選定科目，nav-player 也會更新', async () => {
+    const { w, subject } = await mountSidebar()
+    subject.setCurrent('1001', 'SUB-A')
+    await nextTick()
+    expect(w.find('[data-testid="nav-player"]').attributes('href')).toBe('/courses/1001/SUB-A')
+  })
+
+  it('其餘導覽項目連到各自的 to', async () => {
+    const { w } = await mountSidebar()
+    for (const item of NAV_ITEMS.filter((i) => i.key !== 'player')) {
+      expect(w.find(`[data-testid="nav-${item.key}"]`).attributes('href')).toBe(item.to)
+    }
+  })
+
+  it('rail 版有 sidebar-toggle，點擊後收合並加上 is-collapsed，再點擊則展開', async () => {
+    const { w, ui } = await mountSidebar({ variant: 'rail' })
+    const root = w.find('[data-testid="app-sidebar"]')
+    const toggle = w.find('[data-testid="sidebar-toggle"]')
+    expect(toggle.exists()).toBe(true)
+    expect(ui.isSidebarCollapsed).toBe(false)
+    expect(root.classes()).not.toContain('is-collapsed')
+    expect(toggle.attributes('aria-label')).toBe('收合選單')
+
+    await toggle.trigger('click')
+
+    expect(ui.isSidebarCollapsed).toBe(true)
+    expect(root.classes()).toContain('is-collapsed')
+    expect(toggle.attributes('aria-label')).toBe('展開選單')
+
+    await toggle.trigger('click')
+
+    expect(ui.isSidebarCollapsed).toBe(false)
+    expect(root.classes()).not.toContain('is-collapsed')
+  })
+
+  it('預設 variant 為 rail', async () => {
+    const { w } = await mountSidebar()
+    expect(w.find('[data-testid="sidebar-toggle"]').exists()).toBe(true)
+  })
+
+  it('rail 版在 store 本來就是收合時，掛載後帶有 is-collapsed', async () => {
+    const { w } = await mountSidebar({}, ({ ui }) => {
+      ui.isSidebarCollapsed = true
+    })
+    expect(w.find('[data-testid="app-sidebar"]').classes()).toContain('is-collapsed')
+  })
+
+  it('drawer 版沒有 sidebar-toggle，即使 store 為收合也沒有 is-collapsed', async () => {
+    const { w, ui } = await mountSidebar({ variant: 'drawer' }, ({ ui }) => {
+      ui.isSidebarCollapsed = true
+    })
+    expect(ui.isSidebarCollapsed).toBe(true)
+    expect(w.find('[data-testid="sidebar-toggle"]').exists()).toBe(false)
+    expect(w.find('[data-testid="app-sidebar"]').classes()).not.toContain('is-collapsed')
+  })
+
+  it('點擊任一導覽項目都會 emit navigate', async () => {
+    const { w } = await mountSidebar({ variant: 'drawer' })
+    const links = navLinks(w)
+    expect(links).toHaveLength(8)
+    for (const [index, link] of links.entries()) {
+      await link.trigger('click')
+      expect(w.emitted('navigate')).toHaveLength(index + 1)
+    }
+  })
+})
