@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
 }
 
 .carousel-skeleton {
-    background-color: #e0e0e0;
+    background-color: var(--c-border);
 }
 
 .skeleton-shimmer {
@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
     right: 0;
     padding: 2rem;
     background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
-    color: #ffffff;
+    color: var(--c-text-inverse);
     text-align: center;
 }
 
@@ -274,14 +274,14 @@ onBeforeUnmount(() => {
             }
 
             &.p-highlight button {
-                background-color: #ffffff;
+                background-color: var(--c-text-inverse);
             }
         }
     }
 
     .p-carousel-prev,
     .p-carousel-next {
-        color: #ffffff;
+        color: var(--c-text-inverse);
         background-color: rgba(0, 0, 0, 0.3);
         border: none;
         border-radius: 50%;

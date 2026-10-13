@@ -122,7 +122,7 @@ const consentConfirmed = ref(false)
 
 // 確認按鈕顏色依品牌決定
 const consentBtnSeverity = computed(() => {
-  return pendingBrand.value === 'superbox' ? 'warn' : 'primary'
+  return 'primary'
 })
 
 /**
@@ -258,7 +258,7 @@ const handleConsentConfirm = async () => {
 .login-page {
   min-height: 100vh;
   min-height: 100dvh;
-  background-color: #e5e5e5; // 頁面底色（容器外側可見）
+  background-color: var(--c-bg-deep); // 頁面底色（容器外側可見）
   display: flex;
   justify-content: center;
   overflow-y: auto;
@@ -269,8 +269,8 @@ const handleConsentConfirm = async () => {
   max-width: 1440px;
   min-height: 100vh;
   min-height: 100dvh;
-  background-color: #f5f5f5; // 容器內背景色
-  box-shadow: 0 0 20px rgba(0, 0, 0, 0.1); // 可選：增加陰影區分
+  background-color: var(--c-bg); // 容器內背景色
+  box-shadow: var(--sh-lg); // 可選：增加陰影區分
   display: flex;
   flex-direction: column;
 }
@@ -378,7 +378,7 @@ const handleConsentConfirm = async () => {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: var(--p-orange-500);
+  color: var(--c-warning-dark);
   margin-top: 0.5rem;
 }
 </style>

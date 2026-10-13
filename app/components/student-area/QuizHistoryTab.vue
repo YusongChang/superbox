@@ -114,7 +114,7 @@
                             <span>測驗時間：<strong>{{ formatDisplayDate(selectedQuizDate) }}</strong></span>
                             <span> | 得分：<strong>{{ selectedDetail.score }}分</strong></span>
                         </div>
-                        <Button v-if="!isDetailExpired" label="前往課程" severity="warn" size="small" rounded
+                        <Button v-if="!isDetailExpired" label="前往課程" size="small" rounded
                             icon="pi pi-play" class="goto-course-btn" @click="goToCourse(selectedDetail)" />
                     </div>
                 </div>
@@ -705,13 +705,13 @@ onMounted(() => {
         .tab-title {
             font-size: 1.5rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
             margin: 0 0 0.25rem 0;
         }
 
         .tab-description {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -724,25 +724,25 @@ onMounted(() => {
     justify-content: center;
     padding: 3rem;
     gap: 1rem;
-    color: #64748b;
+    color: var(--c-text-2);
 }
 
 .score-excellent {
     font-size: 1.125rem;
     font-weight: 700;
-    color: #22c55e;
+    color: var(--c-success);
 }
 
 .score-pass {
     font-size: 1.125rem;
     font-weight: 700;
-    color: #f97316;
+    color: var(--c-warning-dark);
 }
 
 .score-fail {
     font-size: 1.125rem;
     font-weight: 700;
-    color: #ef4444;
+    color: var(--c-danger);
 }
 
 .desktop-table {
@@ -761,24 +761,24 @@ onMounted(() => {
 
 .history-table {
     :deep(.p-datatable-thead > tr > th) {
-        background: #f8fafc;
-        color: #475569;
+        background: var(--c-bg);
+        color: var(--c-text-2);
         font-weight: 600;
-        border-bottom: 1px solid #e2e8f0;
+        border-bottom: 1px solid var(--c-border);
     }
 
     :deep(.p-datatable-tbody > tr) {
         &:hover {
-            background: #f8fafc;
+            background: var(--c-bg);
         }
     }
 
     .view-btn {
-        color: #f97316;
-        border-color: #f97316;
+        color: var(--c-primary);
+        border-color: var(--c-primary);
 
         &:hover {
-            background: rgba(249, 115, 22, 0.1);
+            background: rgba(var(--c-primary-rgb), 0.1);
         }
     }
 
@@ -820,19 +820,19 @@ onMounted(() => {
             .card-title {
                 font-size: 1rem;
                 font-weight: 600;
-                color: #0f172a;
+                color: var(--c-text);
                 margin: 0 0 0.25rem 0;
             }
 
             .card-course {
                 font-size: 0.875rem;
-                color: #64748b;
+                color: var(--c-text-2);
                 margin: 0 0 0.25rem 0;
             }
 
             .card-date {
                 font-size: 0.75rem;
-                color: #94a3b8;
+                color: var(--c-text-2);
                 margin: 0;
             }
         }
@@ -849,11 +849,11 @@ onMounted(() => {
         align-items: center;
 
         .view-btn {
-            color: #f97316;
-            border-color: #f97316;
+            color: var(--c-primary);
+            border-color: var(--c-primary);
 
             &:hover {
-                background: rgba(249, 115, 22, 0.1);
+                background: rgba(var(--c-primary-rgb), 0.1);
             }
         }
     }
@@ -866,12 +866,12 @@ onMounted(() => {
 
         .empty-icon {
             font-size: 3rem;
-            color: #cbd5e1;
+            color: var(--c-text-muted);
             margin-bottom: 1rem;
         }
 
         .empty-text {
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -880,8 +880,8 @@ onMounted(() => {
 /* ============ Dialog 樣式 ============ */
 
 .dialog-header-info {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    background: var(--c-bg);
+    border: 1px solid var(--c-border);
     border-radius: 0.5rem;
     padding: 1rem 1.25rem;
     margin-bottom: 1.5rem;
@@ -895,17 +895,17 @@ onMounted(() => {
 
         .meta-text {
             font-size: 1.1rem;
-            color: #475569;
+            color: var(--c-text-2);
 
             strong {
-                color: #0f172a;
+                color: var(--c-text);
             }
         }
     }
 
     .header-subtitle {
         font-size: 1.1rem;
-        color: #64748b;
+        color: var(--c-text-2);
         margin-bottom: 0.75rem;
     }
 }
@@ -917,23 +917,23 @@ onMounted(() => {
 }
 
 .question-block {
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--c-border);
     border-radius: 0.5rem;
     padding: 1.25rem;
 
     &.block-correct {
-        border-color: #22c55e;
+        border-color: var(--c-success-mid);
     }
 
     &.block-wrong {
-        border-color: #ef4444;
+        border-color: var(--c-danger-mid);
     }
 }
 
 .question-header {
     font-size: 0.9rem;
     font-weight: 600;
-    color: #475569;
+    color: var(--c-text-2);
     margin-bottom: 0.75rem;
     display: flex;
     align-items: center;
@@ -943,7 +943,7 @@ onMounted(() => {
 .question-text {
     font-size: 0.9rem;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--c-text);
     line-height: 1.7;
     margin-bottom: 1rem;
 }
@@ -958,34 +958,34 @@ onMounted(() => {
     display: flex;
     align-items: flex-start;
     gap: 0.5rem;
-    border: 2px solid #e2e8f0;
+    border: 2px solid var(--c-border);
     border-radius: 0.5rem;
     padding: 0.75rem 1rem;
     font-size: 0.875rem;
-    color: #334155;
+    color: var(--c-text);
     line-height: 1.5;
 
     &.option-correct {
-        border-color: #22c55e;
-        background: #f0fdf4;
+        border-color: var(--c-success-mid);
+        background: var(--c-success-xl);
 
         .option-icon i {
-            color: #22c55e;
+            color: var(--c-success);
         }
     }
 
     &.option-wrong {
-        border-color: #ef4444;
-        background: #fef2f2;
+        border-color: var(--c-danger-mid);
+        background: var(--c-danger-xl);
 
         .option-icon i {
-            color: #ef4444;
+            color: var(--c-danger);
         }
     }
 
     &.option-default {
         .option-icon i {
-            color: #94a3b8;
+            color: var(--c-text-muted);
         }
     }
 }
@@ -1002,7 +1002,7 @@ onMounted(() => {
 .option-label {
     flex-shrink: 0;
     font-weight: 600;
-    color: #475569;
+    color: var(--c-text-2);
 }
 
 .option-content {
@@ -1011,13 +1011,13 @@ onMounted(() => {
 
 /* 過期科目樣式 */
 .is-expired {
-    background-color: #f3f4f6 !important;
+    background-color: var(--c-bg-deep) !important;
     filter: grayscale(60%);
     opacity: 0.7;
 }
 
 :deep(.is-expired-row) {
-    background-color: #f3f4f6 !important;
+    background-color: var(--c-bg-deep) !important;
     filter: grayscale(60%);
     opacity: 0.7;
 }
@@ -1047,13 +1047,13 @@ onMounted(() => {
 
 .dispute-trigger-btn {
     font-size: 0.8rem !important;
-    color: #64748b !important;
-    border-color: #cbd5e1 !important;
+    color: var(--c-text-2) !important;
+    border-color: var(--c-border-strong) !important;
 
     &:hover {
-        color: #f97316 !important;
-        border-color: #f97316 !important;
-        background: #fff7ed !important;
+        color: var(--c-primary) !important;
+        border-color: var(--c-primary) !important;
+        background: var(--c-primary-light) !important;
     }
 }
 
@@ -1062,12 +1062,12 @@ onMounted(() => {
 :deep(.dispute-dialog) {
     .p-dialog-header {
         padding: 1.25rem 1.5rem;
-        border-bottom: 1px solid #e2e8f0;
+        border-bottom: 1px solid var(--c-border);
 
         .p-dialog-title {
             font-size: 1.1rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
         }
     }
 
@@ -1079,8 +1079,8 @@ onMounted(() => {
 /* --- 題目預覽 --- */
 
 .dispute-question-preview {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    background: var(--c-bg);
+    border: 1px solid var(--c-border);
     border-radius: 0.5rem;
     padding: 1.25rem;
 }
@@ -1088,7 +1088,7 @@ onMounted(() => {
 .dispute-question-header {
     font-size: 0.9rem;
     font-weight: 600;
-    color: #475569;
+    color: var(--c-text-2);
     margin-bottom: 0.75rem;
     display: flex;
     align-items: center;
@@ -1098,7 +1098,7 @@ onMounted(() => {
 .dispute-question-text {
     font-size: 0.9rem;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--c-text);
     line-height: 1.7;
     margin-bottom: 1rem;
 }
@@ -1113,34 +1113,34 @@ onMounted(() => {
     display: flex;
     align-items: flex-start;
     gap: 0.5rem;
-    border: 2px solid #e2e8f0;
+    border: 2px solid var(--c-border);
     border-radius: 0.5rem;
     padding: 0.75rem 1rem;
     font-size: 0.875rem;
-    color: #334155;
+    color: var(--c-text);
     line-height: 1.5;
 
     &.option-correct {
-        border-color: #22c55e;
-        background: #f0fdf4;
+        border-color: var(--c-success-mid);
+        background: var(--c-success-xl);
 
         .option-icon i {
-            color: #22c55e;
+            color: var(--c-success);
         }
     }
 
     &.option-wrong {
-        border-color: #ef4444;
-        background: #fef2f2;
+        border-color: var(--c-danger-mid);
+        background: var(--c-danger-xl);
 
         .option-icon i {
-            color: #ef4444;
+            color: var(--c-danger);
         }
     }
 
     &.option-default {
         .option-icon i {
-            color: #94a3b8;
+            color: var(--c-text-muted);
         }
     }
 }
@@ -1157,18 +1157,18 @@ onMounted(() => {
     gap: 0.5rem;
     font-size: 1.05rem;
     font-weight: 700;
-    color: #0f172a;
+    color: var(--c-text);
     margin-bottom: 0.375rem;
 
     i {
-        color: #3b82f6;
+        color: var(--c-info);
         font-size: 1.15rem;
     }
 }
 
 .dispute-report-desc {
     font-size: 0.85rem;
-    color: #64748b;
+    color: var(--c-text-2);
     margin: 0 0 1.25rem 0;
 }
 
@@ -1180,11 +1180,11 @@ onMounted(() => {
     display: block;
     font-size: 0.9rem;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--c-text);
     margin-bottom: 0.5rem;
 
     .required-mark {
-        color: #ef4444;
+        color: var(--c-danger);
         margin-left: 0.125rem;
     }
 }
@@ -1200,38 +1200,38 @@ onMounted(() => {
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    border: 2px solid #e2e8f0;
+    border: 2px solid var(--c-border);
     border-radius: 0.5rem;
     cursor: pointer;
     transition: all 0.15s;
-    background: white;
+    background: var(--c-surface);
 
     &:hover {
-        border-color: #cbd5e1;
-        background: #f8fafc;
+        border-color: var(--c-border-strong);
+        background: var(--c-bg);
     }
 
     &.selected {
-        border-color: #3b82f6;
-        background: #eff6ff;
+        border-color: var(--c-primary);
+        background: var(--c-primary-light);
     }
 
     .dispute-answer-label {
         font-size: 0.9rem;
         font-weight: 600;
-        color: #334155;
+        color: var(--c-text);
     }
 }
 
 .dispute-textarea {
     width: 100%;
-    border-color: #e2e8f0;
+    border-color: var(--c-border);
     border-radius: 0.5rem;
     font-size: 0.875rem;
 
     &:focus {
-        border-color: #3b82f6;
-        box-shadow: 0 0 0 1px #3b82f6;
+        border-color: var(--c-primary);
+        box-shadow: 0 0 0 1px var(--c-primary);
     }
 }
 
@@ -1241,25 +1241,25 @@ onMounted(() => {
     justify-content: space-between;
     margin-top: 1.5rem;
     padding-top: 1rem;
-    border-top: 1px solid #e2e8f0;
+    border-top: 1px solid var(--c-border);
 }
 
 .dispute-footer-note {
     font-size: 0.8rem;
-    color: #f97316;
+    color: var(--c-warning-dark);
     font-weight: 500;
 }
 
 .dispute-submit-btn {
-    background: #1e3a5f !important;
-    border-color: #1e3a5f !important;
-    color: white !important;
+    background: var(--c-primary) !important;
+    border-color: var(--c-primary) !important;
+    color: var(--c-text-inverse) !important;
     font-weight: 600;
     padding: 0.625rem 1.5rem;
 
     &:hover:not(:disabled) {
-        background: #15294a !important;
-        border-color: #15294a !important;
+        background: var(--c-primary-mid) !important;
+        border-color: var(--c-primary-mid) !important;
     }
 
     &:disabled {

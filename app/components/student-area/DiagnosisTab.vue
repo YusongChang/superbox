@@ -13,9 +13,9 @@
         <div class="course-selector-buttons max-md:justify-center md:justify-start">
             <button
                 v-for="course in courseList" :key="course.seq" :class="[
-                'rounded px-6 py-2.5 text-sm font-semibold transition-all',
+                'rounded-lg px-6 py-2.5 text-sm font-semibold transition-all',
                 selectedCourseSeq === course.seq
-                    ? 'bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-lg shadow-orange-200 hover:shadow-xl'
+                    ? 'bg-brand text-white shadow-md hover:shadow-lg'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             ]" @click="selectedCourseSeq = course.seq">
                 {{ course.name }}
@@ -259,6 +259,34 @@ const getInsightIcon = (type: 'success' | 'warning' | 'danger') => {
     }
 }
 
+/** 讀取設計 token 的實際色值，供無法使用 CSS 變數的圖表套件使用 */
+const tokenColor = (name: string, fallback: string): string => {
+    if (!import.meta.client) return fallback
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    return /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback
+}
+
+/** 把 #rrggbb 轉成帶透明度的 rgba() 字串 */
+const withAlpha = (hex: string, alpha: number): string => {
+    const r = parseInt(hex.slice(1, 3), 16)
+    const g = parseInt(hex.slice(3, 5), 16)
+    const b = parseInt(hex.slice(5, 7), 16)
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+const readChartColors = () => ({
+    success: tokenColor('--c-success-mid', '#4caf50'),
+    highlight: tokenColor('--c-highlight', '#ff6b00'),
+    surface: tokenColor('--c-surface', '#ffffff'),
+    border: tokenColor('--c-border', '#e2e8f0')
+})
+
+// 圖表色彩：初始為備援值（SSR 安全），掛載後重新讀取 token 並觸發圖表設定重算
+const chartColors = ref(readChartColors())
+onMounted(() => {
+    chartColors.value = readChartColors()
+})
+
 const radarChartData = computed(() => {
     const labels = learningStats.value.map((s: LearningStats) => s.subject)
     const effortData = learningStats.value.map((s: LearningStats) => s.effort === 0 ? null : s.effort)
@@ -280,20 +308,20 @@ const radarChartData = computed(() => {
             {
                 label: '學習投入度',
                 data: effortData,
-                backgroundColor: 'rgba(16, 185, 129, 0.2)',
-                borderColor: '#10b981',
+                backgroundColor: withAlpha(chartColors.value.success, 0.2),
+                borderColor: chartColors.value.success,
                 borderWidth: 2,
-                pointBackgroundColor: '#10b981',
-                pointHoverBackgroundColor: '#ffffff'
+                pointBackgroundColor: chartColors.value.success,
+                pointHoverBackgroundColor: chartColors.value.surface
             },
             {
                 label: '學科掌握度',
                 data: masteryData,
-                backgroundColor: 'rgba(249, 115, 22, 0.2)',
-                borderColor: '#f97316',
+                backgroundColor: withAlpha(chartColors.value.highlight, 0.2),
+                borderColor: chartColors.value.highlight,
                 borderWidth: 2,
-                pointBackgroundColor: '#f97316',
-                pointHoverBackgroundColor: '#ffffff'
+                pointBackgroundColor: chartColors.value.highlight,
+                pointHoverBackgroundColor: chartColors.value.surface
             }
         ]
     }
@@ -346,10 +374,10 @@ const radarChartOptions = computed(() => ({
                 padding: isMobile.value ? 8 : 15
             },
             grid: {
-                color: '#e2e8f0'
+                color: chartColors.value.border
             },
             angleLines: {
-                color: '#e2e8f0'
+                color: chartColors.value.border
             }
         }
     }
@@ -376,7 +404,7 @@ const radarChartOptions = computed(() => ({
         .tab-title {
             font-size: 1.5rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
             margin: 0 0 0.25rem 0;
 
             @media (max-width: 640px) {
@@ -386,7 +414,7 @@ const radarChartOptions = computed(() => ({
 
         .tab-description {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
 
             @media (max-width: 640px) {
@@ -422,10 +450,10 @@ const radarChartOptions = computed(() => ({
         align-items: center;
         justify-content: center;
         padding: 3rem;
-        color: #94a3b8;
-        background: white;
+        color: var(--c-text-2);
+        background: var(--c-surface);
         border-radius: 0.5rem;
-        border: 1px solid #e2e8f0;
+        border: 1px solid var(--c-border);
 
         i {
             font-size: 2rem;
@@ -447,10 +475,10 @@ const radarChartOptions = computed(() => ({
         align-items: center;
         justify-content: center;
         padding: 5rem 2rem;
-        color: #64748b;
-        background: white;
+        color: var(--c-text-2);
+        background: var(--c-surface);
         border-radius: 0.5rem;
-        border: 1px solid #e2e8f0;
+        border: 1px solid var(--c-border);
 
         p {
             margin-top: 1rem;
@@ -480,13 +508,13 @@ const radarChartOptions = computed(() => ({
     }
 
     &:hover {
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        box-shadow: var(--sh-lg);
     }
 
     .section-title {
         font-size: 1.25rem;
         font-weight: 700;
-        color: #0f172a;
+        color: var(--c-text);
         margin: 0 0 1.5rem 0;
 
         @media (max-width: 640px) {
@@ -556,21 +584,21 @@ const radarChartOptions = computed(() => ({
     .insights-title {
         font-size: 1rem;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--c-text);
         margin: 0 0 1rem 0;
     }
 
     .no-insights {
         padding: 2rem;
         text-align: center;
-        background: #f8fafc;
+        background: var(--c-bg);
         border-radius: 0.5rem;
-        border: 1px dashed #cbd5e1;
+        border: 1px dashed var(--c-border);
         width: 100%;
 
         p {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -592,41 +620,41 @@ const radarChartOptions = computed(() => ({
     max-width: 100%;
 
     &.success {
-        background: #f0fdf4;
-        border-color: #bbf7d0;
+        background: var(--c-success-xl);
+        border-color: rgba(var(--c-success-rgb), 0.3);
 
         .insight-header {
-            color: #166534;
+            color: var(--c-success);
         }
 
         .insight-text {
-            color: #15803d;
+            color: var(--c-text);
         }
     }
 
     &.warning {
-        background: #fff7ed;
-        border-color: #fed7aa;
+        background: var(--c-warning-xl);
+        border-color: rgba(var(--c-warning-rgb), 0.3);
 
         .insight-header {
-            color: #9a3412;
+            color: var(--c-warning-dark);
         }
 
         .insight-text {
-            color: #c2410c;
+            color: var(--c-text);
         }
     }
 
     &.danger {
-        background: #fef2f2;
-        border-color: #fecaca;
+        background: var(--c-danger-xl);
+        border-color: rgba(var(--c-danger-rgb), 0.3);
 
         .insight-header {
-            color: #991b1b;
+            color: var(--c-danger);
         }
 
         .insight-text {
-            color: #dc2626;
+            color: var(--c-text);
         }
     }
 
@@ -683,19 +711,19 @@ const radarChartOptions = computed(() => ({
     flex-shrink: 0;
     text-align: center;
     padding-right: 2rem;
-    border-right: 1px solid #e2e8f0;
+    border-right: 1px solid var(--c-border);
 
     @media (max-width: 768px) {
         padding-right: 0;
         padding-bottom: 1.5rem;
         border-right: none;
-        border-bottom: 1px solid #e2e8f0;
+        border-bottom: 1px solid var(--c-border);
     }
 
     .pr-value {
         font-size: 3rem;
         font-weight: 700;
-        color: #3b82f6;
+        color: var(--c-info);
 
         @media (max-width: 640px) {
             font-size: 2.25rem;
@@ -704,7 +732,7 @@ const radarChartOptions = computed(() => ({
 
     .pr-desc {
         font-size: 0.875rem;
-        color: #64748b;
+        color: var(--c-text-2);
         margin: 0;
 
         @media (max-width: 640px) {
@@ -719,7 +747,7 @@ const radarChartOptions = computed(() => ({
     .chart-title {
         font-size: 0.875rem;
         font-weight: 600;
-        color: #475569;
+        color: var(--c-text-2);
         margin: 0 0 1rem 0;
     }
 }
@@ -735,7 +763,7 @@ const radarChartOptions = computed(() => ({
         left: 0;
         right: 0;
         height: 0.5rem;
-        background: linear-gradient(to right, #fecaca, #fef08a, #bbf7d0);
+        background: linear-gradient(to right, rgba(var(--c-danger-rgb), 0.3), rgba(var(--c-warning-rgb), 0.3), rgba(var(--c-success-rgb), 0.3));
         border-radius: 0.25rem;
     }
 
@@ -747,7 +775,7 @@ const radarChartOptions = computed(() => ({
         .marker-line {
             width: 2px;
             height: 1.5rem;
-            background: #94a3b8;
+            background: var(--c-text-muted);
         }
 
         .marker-label {
@@ -756,25 +784,25 @@ const radarChartOptions = computed(() => ({
             left: 50%;
             transform: translateX(-50%);
             font-size: 0.75rem;
-            color: #64748b;
+            color: var(--c-text-2);
             white-space: nowrap;
         }
 
         &.top .marker-line {
-            background: #22c55e;
+            background: var(--c-success-mid);
         }
 
         &.top .marker-label {
-            color: #15803d;
+            color: var(--c-success);
         }
 
         &.user {
             .user-dot {
                 width: 2rem;
                 height: 2rem;
-                background: #f97316;
+                background: var(--c-highlight);
                 border-radius: 50%;
-                border: 3px solid white;
+                border: 3px solid var(--c-surface);
                 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
                 display: flex;
                 align-items: center;
@@ -782,7 +810,7 @@ const radarChartOptions = computed(() => ({
                 margin-top: -0.75rem;
 
                 i {
-                    color: white;
+                    color: var(--c-text-inverse);
                     font-size: 0.875rem;
                 }
             }
@@ -790,7 +818,7 @@ const radarChartOptions = computed(() => ({
             .user-label {
                 top: 2.5rem;
                 font-weight: 700;
-                color: #f97316;
+                color: var(--c-highlight-dark);
             }
         }
     }
@@ -800,7 +828,7 @@ const radarChartOptions = computed(() => ({
     display: flex;
     justify-content: space-between;
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: var(--c-text-2);
     margin-top: 0.5rem;
 }
 
@@ -824,7 +852,7 @@ const radarChartOptions = computed(() => ({
     transition: box-shadow 0.2s;
 
     &:hover {
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        box-shadow: var(--sh-lg);
     }
 }
 
@@ -836,7 +864,7 @@ const radarChartOptions = computed(() => ({
     .stat-info {
         .stat-label {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0 0 0.25rem 0;
 
             @media (max-width: 640px) {
@@ -854,15 +882,15 @@ const radarChartOptions = computed(() => ({
             }
 
             &.orange {
-                color: #f97316;
+                color: var(--c-highlight);
             }
 
             &.blue {
-                color: #3b82f6;
+                color: var(--c-info);
             }
 
             &.green {
-                color: #22c55e;
+                color: var(--c-success);
             }
         }
     }
@@ -876,15 +904,15 @@ const radarChartOptions = computed(() => ({
         }
 
         &.orange {
-            color: #f97316;
+            color: var(--c-highlight);
         }
 
         &.blue {
-            color: #3b82f6;
+            color: var(--c-info);
         }
 
         &.green {
-            color: #22c55e;
+            color: var(--c-success);
         }
     }
 }
@@ -901,7 +929,7 @@ const radarChartOptions = computed(() => ({
     justify-content: space-between;
     align-items: center;
     padding: 0.75rem 0;
-    border-bottom: 1px solid #f1f5f9;
+    border-bottom: 1px solid var(--c-border-light);
     gap: 0.5rem;
 
     @media (max-width: 480px) {
@@ -916,7 +944,7 @@ const radarChartOptions = computed(() => ({
 
     .activity-desc {
         font-size: 0.875rem;
-        color: #475569;
+        color: var(--c-text-2);
 
         @media (max-width: 640px) {
             font-size: 0.8125rem;
@@ -925,7 +953,7 @@ const radarChartOptions = computed(() => ({
 
     .activity-time {
         font-size: 0.875rem;
-        color: #94a3b8;
+        color: var(--c-text-2);
         white-space: nowrap;
         flex-shrink: 0;
 

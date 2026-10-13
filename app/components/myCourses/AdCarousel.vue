@@ -9,15 +9,15 @@ v-for="(ad, index) in adImages" :key="ad.id" :class="[
                 <!-- Background Image with Gradient Overlay -->
                 <div class="absolute inset-0">
                     <div class="h-full w-full" :style="{ backgroundColor: ad.bgColor }"/>
-                    <div class="absolute inset-0 bg-gradient-to-r from-orange-900/90 via-orange-800/80 to-transparent"/>
+                    <div class="absolute inset-0 bg-[linear-gradient(to_right,rgba(var(--c-primary-rgb),0.9),rgba(var(--c-primary-rgb),0.8),transparent)]"/>
                 </div>
 
                 <!-- Content -->
                 <div class="relative flex h-full items-center px-8">
                     <div class="max-w-xl text-white">
                         <h3 class="mb-2 text-3xl font-bold">{{ ad.title }}</h3>
-                        <p class="mb-4 text-sm text-orange-100">{{ ad.subtitle }}</p>
-                        <Button class="gap-2 bg-white text-orange-600 shadow-lg hover:bg-orange-50 border-0">
+                        <p class="mb-4 text-sm text-white/80">{{ ad.subtitle }}</p>
+                        <Button class="gap-2 bg-surface text-brand shadow-lg hover:bg-surface-deep border-0">
                             立即了解
                             <i class="pi pi-arrow-right"/>
                         </Button>
@@ -57,19 +57,19 @@ const adImages = [
         id: 1,
         title: '升學輔導課程',
         subtitle: '專業師資團隊，助您一臂之力',
-        bgColor: '#c2410c',
+        bgColor: 'var(--c-primary)',
     },
     {
         id: 2,
         title: '考試準備技巧',
         subtitle: '掌握關鍵，輕鬆過關',
-        bgColor: '#9a3412',
+        bgColor: 'var(--c-primary-mid)',
     },
     {
         id: 3,
         title: '線上學習優惠',
         subtitle: '限時優惠，立即加入',
-        bgColor: '#7c2d12',
+        bgColor: 'var(--c-accent-dark)',
     },
 ]
 

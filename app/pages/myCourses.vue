@@ -10,7 +10,7 @@
         <!-- 錯誤狀態 -->
         <div v-else-if="courseStore.error" class="empty-state">
             <div class="empty-card">
-                <i class="pi pi-exclamation-triangle empty-icon" style="color: #f59e0b;" />
+                <i class="pi pi-exclamation-triangle empty-icon" style="color: var(--c-warning);" />
                 <h3 class="empty-title">載入失敗</h3>
                 <p class="empty-desc">{{ courseStore.error }}</p>
                 <Button label="重新載入" icon="pi pi-refresh" severity="secondary" class="mt-3"
@@ -85,7 +85,7 @@ const classes = computed<Class[]>(() => {
 
     .loading-text {
         margin-top: 1rem;
-        color: #6b7280;
+        color: var(--c-text-2);
         font-size: 0.95rem;
     }
 }
@@ -98,16 +98,16 @@ const classes = computed<Class[]>(() => {
     .empty-card {
         text-align: center;
         padding: 3rem;
-        background: #ffffff;
+        background: var(--c-surface);
         border-radius: 12px;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+        box-shadow: var(--sh-md);
         width: 100%;
         max-width: 400px;
     }
 
     .empty-icon {
         font-size: 3rem;
-        color: #d1d5db;
+        color: var(--c-text-muted);
         margin-bottom: 1rem;
     }
 
@@ -115,11 +115,11 @@ const classes = computed<Class[]>(() => {
         font-size: 1.25rem;
         font-weight: 600;
         margin: 0 0 0.5rem 0;
-        color: #374151;
+        color: var(--c-text);
     }
 
     .empty-desc {
-        color: #9ca3af;
+        color: var(--c-text-2);
         margin: 0;
     }
 }

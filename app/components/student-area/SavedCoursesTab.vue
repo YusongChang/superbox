@@ -437,13 +437,13 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
         .tab-title {
             font-size: 1.5rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
             margin: 0 0 0.25rem 0;
         }
 
         .tab-description {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -456,7 +456,7 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
     justify-content: center;
     padding: 3rem;
     gap: 1rem;
-    color: #64748b;
+    color: var(--c-text-2);
 }
 
 .courses-container {
@@ -489,7 +489,7 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
     transition: box-shadow 0.2s;
 
     &:hover {
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        box-shadow: var(--sh-lg);
     }
 }
 
@@ -510,38 +510,38 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
         .card-title {
             font-size: 1.125rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
             margin: 0 0 0.25rem 0;
         }
 
         .card-instructor {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0 0 0.25rem 0;
         }
 
         .card-date {
             font-size: 0.75rem;
-            color: #94a3b8;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
 
     .favorite-btn {
-        color: #f87171;
+        color: var(--c-danger-mid);
 
         :deep(.p-button-icon) {
             font-size: 0.875rem;
-            color: #f87171;
+            color: var(--c-danger-mid);
         }
 
         // :not(:disabled) 讓權重高於 PrimeVue 文字按鈕 hover 規則，不依賴樣式載入順序
         &:hover:not(:disabled) {
-            background: rgba(239, 68, 68, 0.1);
-            color: #ef4444;
+            background: rgba(var(--c-danger-rgb), 0.1);
+            color: var(--c-danger);
 
             :deep(.p-button-icon) {
-                color: #ef4444;
+                color: var(--c-danger);
             }
         }
     }
@@ -555,13 +555,13 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
 
         .progress-label {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
         }
 
         .progress-value {
             font-size: 0.875rem;
             font-weight: 500;
-            color: #f97316;
+            color: var(--c-highlight-dark);
         }
     }
 
@@ -569,19 +569,19 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
         height: 0.5rem;
 
         :deep(.p-progressbar-value) {
-            background: #f97316;
+            background: var(--c-highlight);
         }
     }
 }
 
 .goto-btn {
     width: 100%;
-    background: #f97316;
-    border-color: #f97316;
+    background: var(--c-primary);
+    border-color: var(--c-primary);
 
     &:hover {
-        background: #ea580c;
-        border-color: #ea580c;
+        background: var(--c-primary-mid);
+        border-color: var(--c-primary-mid);
     }
 }
 
@@ -592,12 +592,12 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
 
         .empty-icon {
             font-size: 3rem;
-            color: #cbd5e1;
+            color: var(--c-text-muted);
             margin-bottom: 1rem;
         }
 
         .empty-text {
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -605,7 +605,7 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
 
 /* 過期科目卡片樣式 */
 .is-expired {
-    background-color: #f3f4f6 !important;
+    background-color: var(--c-bg-deep) !important;
     filter: grayscale(60%);
     opacity: 0.7;
 }

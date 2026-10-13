@@ -8,7 +8,7 @@
                 :class="[
                     'rounded-full px-6 py-2.5 text-sm font-semibold transition-all',
                     selectedClassId === classItem.id
-                        ? 'bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-lg shadow-orange-200 hover:shadow-xl'
+                        ? 'bg-brand text-white shadow-md hover:shadow-lg'
                         : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 ]"
                 @click="selectClass(classItem.id)"
@@ -19,14 +19,14 @@
 
         <!-- 置頂公告 -->
         <template v-if="pinnedAnnouncements.length > 0">
-            <div class="announcement-section mb-6 rounded-xl bg-gradient-to-br from-orange-50/50 to-amber-50/30 p-4 shadow-sm ring-1 ring-orange-100/30">
+            <div class="announcement-section mb-6 rounded-lg bg-accent-xl p-4 shadow-sm ring-1 ring-line">
                 <div
                     v-for="ann in pinnedAnnouncements"
                     :key="ann.id"
                     class="announcement-bulletin-board flex items-start gap-3 py-3"
                     :class="getSeverity(ann)"
                 >
-                    <div class="announcement-icon-box flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg shadow-md text-white">
+                    <div class="announcement-icon-box flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-sm shadow-md text-white">
                         <i class="pi pi-exclamation-circle text-sm" />
                     </div>
                     <div>
@@ -219,46 +219,46 @@ watch(() => props.classes, (newClasses: any) => {
     transition: all 0.3s ease;
 
     .announcement-header {
-        color: #2D2D2D;
+        color: var(--c-text);
     }
 
     .announcement-content {
-        color: #6B6B6B;
+        color: var(--c-text-2);
     }
 
     &.info {
-        border-color: #bae6fd;
-        --tw-ring-color: #bae6fd;
+        border-color: rgba(var(--c-info-rgb), 0.3);
+        --tw-ring-color: rgba(var(--c-info-rgb), 0.3);
 
         .announcement-icon-box {
-            background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+            background: var(--c-info);
         }
     }
 
     &.warn {
-        border-color: #fde68a;
-        --tw-ring-color: #fde68a;
+        border-color: rgba(var(--c-warning-rgb), 0.3);
+        --tw-ring-color: rgba(var(--c-warning-rgb), 0.3);
 
         .announcement-icon-box {
-            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            background: var(--c-warning);
         }
     }
 
     &.success {
-        border-color: #bbf7d0;
-        --tw-ring-color: #bbf7d0;
+        border-color: rgba(var(--c-success-rgb), 0.3);
+        --tw-ring-color: rgba(var(--c-success-rgb), 0.3);
 
         .announcement-icon-box {
-            background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+            background: var(--c-success);
         }
     }
 
     &.danger {
-        border-color: #fecaca;
-        --tw-ring-color: #fecaca;
+        border-color: rgba(var(--c-danger-rgb), 0.3);
+        --tw-ring-color: rgba(var(--c-danger-rgb), 0.3);
 
         .announcement-icon-box {
-            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            background: var(--c-danger);
         }
     }
 }
@@ -283,10 +283,10 @@ watch(() => props.classes, (newClasses: any) => {
 .empty-state {
     text-align: center;
     padding: 3rem;
-    color: #9ca3af;
-    background: #f9fafb;
+    color: var(--c-text-2);
+    background: var(--c-bg);
     border-radius: 8px;
-    border: 1px dashed #e5e7eb;
+    border: 1px dashed var(--c-border);
 
     .empty-icon {
         font-size: 2rem;

@@ -89,7 +89,7 @@ v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
 v-model:visible="dialogVisible" :header="dialogTitle" modal class="ai-dialog"
             :style="{ width: '50rem' }" :breakpoints="{ '768px': '90vw' }" :draggable="false">
             <div v-if="selectedItem" class="dialog-meta">
-                <Tag :value="selectedItem.course" severity="warn" />
+                <Tag :value="selectedItem.course" severity="secondary" />
                 <span class="dialog-date">{{ selectedItem.date }}</span>
             </div>
 
@@ -389,7 +389,7 @@ onMounted(() => {
     justify-content: center;
     padding: 3rem;
     gap: 1rem;
-    color: #64748b;
+    color: var(--c-text-2);
 
     &.detail-loading {
         padding: 5rem 0;
@@ -403,13 +403,13 @@ onMounted(() => {
         .tab-title {
             font-size: 1.5rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
             margin: 0 0 0.25rem 0;
         }
 
         .tab-description {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -425,15 +425,15 @@ onMounted(() => {
 
 .history-table {
     :deep(.p-datatable-thead > tr > th) {
-        background: #f8fafc;
-        color: #475569;
+        background: var(--c-bg);
+        color: var(--c-text-2);
         font-weight: 600;
-        border-bottom: 1px solid #e2e8f0;
+        border-bottom: 1px solid var(--c-border);
     }
 
     :deep(.p-datatable-tbody > tr) {
         &:hover {
-            background: #f8fafc;
+            background: var(--c-bg);
         }
     }
 
@@ -443,16 +443,16 @@ onMounted(() => {
         line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
-        color: #475569;
+        color: var(--c-text-2);
         font-size: 15px;
     }
 
     .view-btn {
-        color: #f97316;
-        border-color: #f97316;
+        color: var(--c-primary);
+        border-color: var(--c-primary);
 
         &:hover {
-            background: rgba(249, 115, 22, 0.1);
+            background: rgba(var(--c-primary-rgb), 0.1);
         }
     }
 }
@@ -487,19 +487,19 @@ onMounted(() => {
         .card-label {
             font-size: 0.75rem;
             font-weight: 500;
-            color: #94a3b8;
+            color: var(--c-text-2);
             text-transform: uppercase;
         }
 
         .card-value {
             font-size: 0.875rem;
-            color: #0f172a;
+            color: var(--c-text);
         }
 
         .card-question,
         .card-summary {
             font-size: 0.875rem;
-            color: #475569;
+            color: var(--c-text-2);
             margin: 0.25rem 0 0 0;
             line-height: 1.5;
         }
@@ -508,11 +508,11 @@ onMounted(() => {
     .view-btn {
         width: 100%;
         margin-top: 0.5rem;
-        color: #f97316;
-        border-color: #f97316;
+        color: var(--c-primary);
+        border-color: var(--c-primary);
 
         &:hover {
-            background: rgba(249, 115, 22, 0.1);
+            background: rgba(var(--c-primary-rgb), 0.1);
         }
     }
 }
@@ -535,12 +535,12 @@ onMounted(() => {
 
         .empty-icon {
             font-size: 3rem;
-            color: #cbd5e1;
+            color: var(--c-text-muted);
             margin-bottom: 1rem;
         }
 
         .empty-text {
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -553,11 +553,11 @@ onMounted(() => {
     gap: 0.75rem;
     margin-bottom: 1.25rem;
     padding-bottom: 1rem;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--c-border);
 
     .dialog-date {
         font-size: 0.85rem;
-        color: #64748b;
+        color: var(--c-text-2);
     }
 }
 
@@ -591,29 +591,29 @@ onMounted(() => {
 
     &.user {
         align-self: flex-end;
-        background: #fff7ed;
-        border: 1px solid #fed7aa;
+        background: var(--c-highlight-light);
+        border: 1px solid rgba(var(--c-highlight-rgb), 0.25);
 
         .bubble-label {
-            color: #ea580c;
+            color: var(--c-highlight-dark);
         }
 
         .bubble-content {
-            color: #9a3412;
+            color: var(--c-text);
         }
     }
 
     &.ai {
         align-self: flex-start;
-        background: #f0f9ff;
-        border: 1px solid #bae6fd;
+        background: var(--c-ai-light);
+        border: 1px solid rgba(var(--c-ai-rgb), 0.25);
 
         .bubble-label {
-            color: #0284c7;
+            color: var(--c-ai);
         }
 
         .bubble-content {
-            color: #0c4a6e;
+            color: var(--c-text);
         }
     }
 }
@@ -674,8 +674,8 @@ onMounted(() => {
     }
 
     :deep(pre) {
-        background: #1e293b;
-        color: #e2e8f0;
+        background: var(--c-code-bg);
+        color: var(--c-code-text);
         padding: 0.75em 1em;
         border-radius: 6px;
         overflow-x: auto;
@@ -689,11 +689,11 @@ onMounted(() => {
     }
 
     :deep(blockquote) {
-        border-left: 3px solid #0284c7;
+        border-left: 3px solid var(--c-ai);
         margin: 0.5em 0;
         padding: 0.25em 0.75em;
-        color: #475569;
-        background: rgba(2, 132, 199, 0.05);
+        color: var(--c-text-2);
+        background: rgba(var(--c-ai-rgb), 0.05);
         border-radius: 0 4px 4px 0;
     }
 
@@ -705,25 +705,25 @@ onMounted(() => {
 
         th,
         td {
-            border: 1px solid #e2e8f0;
+            border: 1px solid var(--c-border);
             padding: 0.4em 0.6em;
             text-align: left;
         }
 
         th {
-            background: #f8fafc;
+            background: var(--c-bg);
             font-weight: 600;
         }
     }
 
     :deep(a) {
-        color: #0284c7;
+        color: var(--c-ai);
         text-decoration: underline;
     }
 
     :deep(hr) {
         border: none;
-        border-top: 1px solid #e2e8f0;
+        border-top: 1px solid var(--c-border);
         margin: 0.75em 0;
     }
 }

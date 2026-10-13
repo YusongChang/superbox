@@ -14,7 +14,7 @@
                     <InputText v-model="searchQuery" placeholder="搜尋筆記" fluid @keydown.enter="handleSearch" />
                 </IconField>
                 <Button
-label="搜尋" icon="pi pi-search" severity="warn" size="small" class="search-btn"
+label="搜尋" icon="pi pi-search" size="small" class="search-btn"
                     :loading="isSearchCooldown" :disabled="!searchQuery.trim() || isSearchCooldown"
                     @click="handleSearch" />
                 <Button
@@ -40,7 +40,7 @@ v-for="group in noteGroups"
                     :class="['note-group-card', { 'is-expired': group.is_expire === 1 }]" @click="openDetail(group)">
                     <template #content>
                         <div class="group-card-content">
-                            <Badge :value="group.noteCount + ' 則筆記'" size="large" severity="warn" />
+                            <Badge :value="group.noteCount + ' 則筆記'" size="large" severity="secondary" />
                             <div class="group-info">
                                 <h3 class="group-title">{{ group.title }}</h3>
                                 <div class="group-meta">
@@ -78,7 +78,7 @@ v-if="totalGroups > 0" v-model:first="groupFirstOffset" :rows="groupPerPage"
                     <Button
 icon="pi pi-arrow-left" variant="text" severity="secondary" class="back-btn"
                         @click="backToList" />
-                    <Badge :value="selectedGroup.noteCount + ' 則筆記'" severity="warn" size="large" />
+                    <Badge :value="selectedGroup.noteCount + ' 則筆記'" severity="secondary" size="large" />
                     <div class="detail-info">
                         <h3 class="detail-title">{{ selectedGroup.title }}</h3>
                         <div class="detail-meta">
@@ -89,7 +89,7 @@ icon="pi pi-arrow-left" variant="text" severity="secondary" class="back-btn"
                 </div>
                 <div class="detail-header-right">
                     <Button
-icon="pi pi-download" label="下載筆記" severity="warn" size="small"
+icon="pi pi-download" label="下載筆記" size="small"
                         :loading="downloading" @click="downloadNotes" />
                 </div>
             </div>
@@ -552,13 +552,13 @@ onMounted(() => {
         .tab-title {
             font-size: 1.5rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
             margin: 0 0 0.25rem 0;
         }
 
         .tab-description {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -571,13 +571,13 @@ onMounted(() => {
     margin-bottom: 1rem;
 
     // .search-btn {
-    //     background: #f97316;
-    //     border-color: #f97316;
+    //     background: var(--c-primary);
+    //     border-color: var(--c-primary);
     //     flex-shrink: 0;
 
     //     &:hover {
-    //         background: #ea580c;
-    //         border-color: #ea580c;
+    //         background: var(--c-primary-mid);
+    //         border-color: var(--c-primary-mid);
     //     }
     // }
 }
@@ -585,7 +585,7 @@ onMounted(() => {
 /* 統計 */
 .notes-stats {
     font-size: 0.9rem;
-    color: #475569;
+    color: var(--c-text-2);
     margin-bottom: 1rem;
 }
 
@@ -608,7 +608,7 @@ onMounted(() => {
     transition: box-shadow 0.2s;
 
     &:hover {
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        box-shadow: var(--sh-lg);
     }
 }
 
@@ -630,7 +630,7 @@ onMounted(() => {
     .group-title {
         font-size: 1.05rem;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--c-text);
         margin: 0 0 0.35rem 0;
     }
 
@@ -639,7 +639,7 @@ onMounted(() => {
         flex-wrap: wrap;
         gap: 1rem;
         font-size: 0.8rem;
-        color: #64748b;
+        color: var(--c-text-2);
     }
 }
 
@@ -648,8 +648,8 @@ onMounted(() => {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    background: var(--c-bg);
+    border: 1px solid var(--c-border);
     border-radius: 0.5rem;
     padding: 1rem 1.25rem;
     margin-bottom: 1.25rem;
@@ -681,7 +681,7 @@ onMounted(() => {
     .detail-title {
         font-size: 1.05rem;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--c-text);
         margin: 0 0 0.25rem 0;
     }
 
@@ -690,7 +690,7 @@ onMounted(() => {
         flex-wrap: wrap;
         gap: 1rem;
         font-size: 0.8rem;
-        color: #64748b;
+        color: var(--c-text-2);
     }
 }
 
@@ -704,7 +704,7 @@ onMounted(() => {
     .toolbar-title {
         font-size: 0.95rem;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--c-text);
     }
 }
 
@@ -716,7 +716,7 @@ onMounted(() => {
 }
 
 .note-item {
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--c-border);
     border-radius: 0.5rem;
     overflow: hidden;
 }
@@ -725,21 +725,21 @@ onMounted(() => {
     padding: 0.75rem 1rem 0.25rem;
 
     .jump-btn {
-        color: #f97316;
+        color: var(--c-primary);
         font-weight: 600;
         font-size: 0.85rem;
         padding: 0.25rem 0.5rem;
 
         &:hover {
-            color: #ea580c;
-            background: #eef2ff;
+            color: var(--c-primary-mid);
+            background: var(--c-primary-light);
         }
     }
 
     // 已過期筆記：時間點僅顯示為純文字
     .note-timestamp-text {
         display: inline-block;
-        color: #94a3b8;
+        color: var(--c-text-2);
         font-weight: 600;
         font-size: 0.85rem;
         padding: 0.25rem 0.5rem;
@@ -763,7 +763,7 @@ onMounted(() => {
 
     .note-content {
         font-size: 0.9rem;
-        color: #334155;
+        color: var(--c-text);
         line-height: 1.6;
         margin: 0;
     }
@@ -776,7 +776,7 @@ onMounted(() => {
 
     .action-btn {
         font-size: 0.8rem;
-        color: #64748b;
+        color: var(--c-text-2);
         cursor: pointer;
         display: flex;
         align-items: center;
@@ -784,11 +784,11 @@ onMounted(() => {
         white-space: nowrap;
 
         &:hover {
-            color: #f97316;
+            color: var(--c-primary);
         }
 
         &.delete:hover {
-            color: #ef4444;
+            color: var(--c-danger);
         }
     }
 }
@@ -808,7 +808,7 @@ onMounted(() => {
 
         .edit-label {
             font-size: 0.8rem;
-            color: #64748b;
+            color: var(--c-text-2);
             white-space: nowrap;
         }
 
@@ -816,8 +816,8 @@ onMounted(() => {
             display: flex;
             align-items: center;
             gap: 0.25rem;
-            background: #fff;
-            border: 1px solid #e2e8f0;
+            background: var(--c-surface);
+            border: 1px solid var(--c-border);
             border-radius: 0.375rem;
             padding: 0.125rem 0.25rem;
 
@@ -843,7 +843,7 @@ onMounted(() => {
             }
 
             .time-separator {
-                color: #94a3b8;
+                color: var(--c-text-muted);
                 font-weight: 500;
             }
         }
@@ -859,12 +859,12 @@ onMounted(() => {
         justify-content: flex-end;
 
         .save-edit-btn {
-            background: #f97316;
-            border-color: #f97316;
+            background: var(--c-primary);
+            border-color: var(--c-primary);
 
             &:hover {
-                background: #ea580c;
-                border-color: #ea580c;
+                background: var(--c-primary-mid);
+                border-color: var(--c-primary-mid);
             }
         }
     }
@@ -878,12 +878,12 @@ onMounted(() => {
 
         .empty-icon {
             font-size: 3rem;
-            color: #cbd5e1;
+            color: var(--c-text-muted);
             margin-bottom: 1rem;
         }
 
         .empty-text {
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -897,7 +897,7 @@ onMounted(() => {
 
 /* 過期科目卡片樣式 */
 .is-expired {
-    background-color: #f3f4f6 !important;
+    background-color: var(--c-bg-deep) !important;
     filter: grayscale(60%);
     opacity: 0.7;
 }

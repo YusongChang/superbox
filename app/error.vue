@@ -23,13 +23,13 @@ const handleError = () => clearError({ redirect: '/' })
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f3f4f6;
+  background: var(--c-bg-deep);
   text-align: center;
 }
 
 .message {
   font-size: 1.5rem;
-  color: #6b7280;
+  color: var(--c-text-2);
   margin-bottom: 2rem;
 }
 </style>

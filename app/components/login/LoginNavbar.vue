@@ -44,18 +44,15 @@ const navbarClass = computed(() => {
     z-index: 100;
     padding: 0.75rem 1.5rem;
     transition: background-color 0.3s ease;
+    background-color: var(--c-primary);
     // 左、右、下三邊陰影（參考網頁樣式）
-    box-shadow:
-        -5px 0 10px rgba(0, 0, 0, 0.1), // 左側
-        5px 0 10px rgba(0, 0, 0, 0.1), // 右側
-        0 5px 10px rgba(0, 0, 0, 0.15); // 下方
+    box-shadow: var(--sh-md);
 
+    // 兩個品牌共用深藍底色，背景已設於 .login-navbar
     &.navbar-superbox {
-        background-color: #ec8f26;
     }
 
     &.navbar-easylearn {
-        background-color: #326232;
     }
 }
 
@@ -76,7 +73,7 @@ const navbarClass = computed(() => {
 .brand-title {
     font-size: 1.125rem;
     font-weight: 600;
-    color: #ffffff;
+    color: var(--c-text-inverse);
 }
 
 .navbar-actions {
@@ -86,16 +83,16 @@ const navbarClass = computed(() => {
 }
 
 .login-btn {
-    background-color: rgba(0, 0, 0, 0.3) !important;
+    background-color: var(--c-nav-active) !important;
     border-color: transparent !important;
-    color: #ffffff !important;
+    color: var(--c-text-inverse) !important;
     font-weight: 600;
     padding: 0.5rem 1.5rem;
     border-radius: 0.375rem;
     transition: all 0.2s ease;
 
     &:hover {
-        background-color: rgba(0, 0, 0, 0.5) !important;
+        background-color: rgba(255, 255, 255, 0.2) !important;
         border-color: transparent !important;
     }
 }

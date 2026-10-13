@@ -23,8 +23,8 @@ id="password" v-model="studentpw" name="studentpw" :feedback="false" show-clear 
         </Message>
         <a
 href="https://www.public.com.tw/foundpwd" target="_blank" rel="noopener noreferrer"
-          class="text-sm flex items-center gap-1.5 self-start text-surface-600 dark:text-surface-400 hover:text-primary transition-colors mt-1">
-          <i class="pi pi-exclamation-circle text-orange-500 text-sm"/>
+          class="text-sm flex items-center gap-1.5 self-start text-ink-2 hover:text-brand transition-colors mt-1">
+          <i class="pi pi-exclamation-circle text-accent text-sm"/>
           <span>忘記密碼?</span>
         </a>
       </div>
@@ -55,7 +55,7 @@ const api = useBackendApi()
 const toast = useToast()
 
 const severity = computed(() => {
-  return props.website === 'superbox' ? 'warn' : 'primary'
+  return 'primary'
 })
 
 const emit = defineEmits(['login-click', 'show-consent'])

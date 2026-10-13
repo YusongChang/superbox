@@ -8,7 +8,9 @@
  *
  * 舊色碼的對應規則（依用途判斷，不是依色碼逐一替換）：
  * - 主要按鈕、標題、連結、品牌識別的橘色 → --c-primary（hover 用 --c-primary-mid）
- * - 進行中、未讀、目前選中、目前播放的橘色 → --c-highlight（底色用 --c-highlight-light）
+ * - 進行中、未讀、目前播放的標記（色條、圓點、邊框、進度條填色）→ --c-highlight（底色用 --c-highlight-light）；
+ *   --c-highlight 不作為文字色，也不作為文字背後的填色：文字用 --c-highlight-dark，
+ *   選中的分頁或按鈕用 --c-primary 底配 --c-text-inverse
  * - 裝飾性強調（徽章、分隔線、標籤底色）→ --c-accent、--c-accent-light
  * - 橘色漸層橫幅 → --c-primary 到 --c-primary-mid 的漸層
  * - 主要文字（#0f172a、#1e293b、#334155、#111827、#1f2937、#374151）→ --c-text
@@ -67,6 +69,14 @@
   --c-ai: #0284c7;
   --c-ai-light: #f0f9ff;
 
+  /* 文字用的深色變體：--c-highlight、--c-warning 作為文字時對比不足，文字請用這兩個 */
+  --c-highlight-dark: #c2410c;
+  --c-warning-dark: #9a5200;
+
+  /* 程式碼區塊（深色底） */
+  --c-code-bg: #1e293b;
+  --c-code-text: #e2e8f0;
+
   /*
    * RGB 分量：供需要透明度的地方使用，例如 rgba(var(--c-highlight-rgb), 0.12)。
    * 數值必須與上方同名的色碼一致；修改色碼時請一併修改。
@@ -87,6 +97,8 @@
   --c-surface-2: #fafafa;
   --c-border: #e2e8f0;
   --c-border-light: #f1f5f9;
+  /* hover 或需要強調的邊框 */
+  --c-border-strong: #cbd5e1;
 
   --c-text: #0f172a;
   --c-text-2: #475569;

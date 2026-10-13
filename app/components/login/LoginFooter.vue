@@ -42,7 +42,7 @@ const entranceNumber = computed(() => {
 
 <style scoped lang="scss">
 .login-footer {
-    background-color: #f5f5f5;
+    background-color: var(--c-bg);
     padding: 0.75rem 1.5rem;
     flex-shrink: 0; /* 防止被 flex 父容器壓縮而消失 */
 }
@@ -59,14 +59,14 @@ const entranceNumber = computed(() => {
 
 .footer-copyright {
     font-size: 0.8125rem;
-    color: #6b7280;
+    color: var(--c-text-2);
     text-align: center;
     white-space: nowrap;
 }
 
 .footer-version {
     font-size: 0.8125rem;
-    color: #6b7280;
+    color: var(--c-text-2);
     white-space: nowrap;
 }
 

@@ -15,7 +15,7 @@
             </div>
             <div class="action-buttons">
                 <Button
-label="搜尋" icon="pi pi-search" severity="warn" :loading="isLoading" :disabled="isSearchDisabled"
+label="搜尋" icon="pi pi-search" :loading="isLoading" :disabled="isSearchDisabled"
                     @click="emitFilter" />
                 <Button
 label="重設" icon="pi pi-times" severity="secondary" outlined :loading="isLoading"
@@ -91,10 +91,10 @@ defineExpose({ filterByDateRange })
 
 <style scoped lang="scss">
 .date-range-filter {
-    background: white;
+    background: var(--c-surface);
     padding: 1rem;
     border-radius: 0.5rem;
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--c-border);
     margin-bottom: 1.5rem;
 }
 
@@ -112,7 +112,7 @@ defineExpose({ filterByDateRange })
             display: block;
             font-size: 0.875rem;
             font-weight: 500;
-            color: #475569;
+            color: var(--c-text-2);
             margin-bottom: 0.5rem;
         }
     }
@@ -143,11 +143,11 @@ defineExpose({ filterByDateRange })
 .filter-result {
     margin-top: 0.75rem;
     font-size: 0.875rem;
-    color: #64748b;
+    color: var(--c-text-2);
 
     .result-count {
         font-weight: 600;
-        color: #f97316;
+        color: var(--c-primary);
     }
 }
 </style>

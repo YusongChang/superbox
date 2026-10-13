@@ -268,13 +268,13 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
         .tab-title {
             font-size: 1.5rem;
             font-weight: 700;
-            color: #0f172a;
+            color: var(--c-text);
             margin: 0 0 0.25rem 0;
         }
 
         .tab-description {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -287,7 +287,7 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
     justify-content: center;
     padding: 3rem;
     gap: 1rem;
-    color: #64748b;
+    color: var(--c-text-2);
 }
 
 .history-container {
@@ -312,7 +312,7 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
     transition: box-shadow 0.2s;
 
     &:hover {
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        box-shadow: var(--sh-lg);
     }
 }
 
@@ -333,13 +333,13 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
     .card-title {
         font-size: 1rem;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--c-text);
         margin: 0 0 0.25rem 0;
     }
 
     .card-course {
         font-size: 0.875rem;
-        color: #64748b;
+        color: var(--c-text-2);
         margin: 0 0 0.75rem 0;
     }
 
@@ -348,7 +348,7 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
         flex-wrap: wrap;
         gap: 1rem;
         font-size: 0.875rem;
-        color: #64748b;
+        color: var(--c-text-2);
 
         .meta-item {
             display: flex;
@@ -372,13 +372,13 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
 
         .progress-label {
             font-size: 0.875rem;
-            color: #64748b;
+            color: var(--c-text-2);
         }
 
         .progress-value {
             font-size: 0.875rem;
             font-weight: 500;
-            color: #f97316;
+            color: var(--c-highlight-dark);
         }
     }
 
@@ -386,7 +386,7 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
         height: 0.5rem;
 
         :deep(.p-progressbar-value) {
-            background: #f97316;
+            background: var(--c-highlight);
         }
     }
 }
@@ -395,12 +395,12 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
     flex-shrink: 0;
 
     .continue-btn {
-        background: #f97316;
-        border-color: #f97316;
+        background: var(--c-primary);
+        border-color: var(--c-primary);
 
         &:hover {
-            background: #ea580c;
-            border-color: #ea580c;
+            background: var(--c-primary-mid);
+            border-color: var(--c-primary-mid);
         }
     }
 
@@ -421,12 +421,12 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
 
         .empty-icon {
             font-size: 3rem;
-            color: #cbd5e1;
+            color: var(--c-text-muted);
             margin-bottom: 1rem;
         }
 
         .empty-text {
-            color: #64748b;
+            color: var(--c-text-2);
             margin: 0;
         }
     }
@@ -434,7 +434,7 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
 
 /* 過期科目卡片樣式 */
 .is-expired {
-    background-color: #f3f4f6 !important;
+    background-color: var(--c-bg-deep) !important;
     filter: grayscale(60%);
     opacity: 0.7;
 }
