@@ -45,6 +45,21 @@ describe('CourseOutline', () => {
     expect(wrapper.text()).not.toContain('大綱A')
   })
 
+  it('成功載入大綱後沒有「課程大綱」標題（h3.section-title 不存在），內容照常顯示', async () => {
+    mockGet.mockResolvedValue({ data: '# 大綱A\n\n### 第一章\n\n- 重點一\n- 重點二' })
+    const wrapper = await mountSuspended(CourseOutline, { props: { videoName: 'A' } })
+    await flushPromises()
+
+    // 先確認大綱真的載入並渲染出來，沒有因為還在載入或進入錯誤狀態而假通過
+    expect(wrapper.find('.outline-text').exists()).toBe(true)
+    expect(wrapper.text()).toContain('大綱A')
+    expect(wrapper.text()).toContain('重點一')
+    // Markdown 內容本身的 h3 照常渲染（不帶 section-title），只有固定的「課程大綱」標題被移除
+    expect(wrapper.find('.outline-text h3').text()).toBe('第一章')
+    expect(wrapper.find('h3.section-title').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('課程大綱')
+  })
+
   describe('後端回傳 JSON 錯誤內容時不得顯示原始訊息', () => {
     const RAW_MESSAGE = 'SQLSTATE[23000]: raw backend text'
 

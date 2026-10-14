@@ -589,10 +589,10 @@ async function submitDispute() {
 <style scoped lang="scss">
 .quiz-player {
   padding: 1.5rem;
-  background: white;
+  background: var(--c-surface);
   border-radius: 8px;
   min-height: 400px;
-  border: 1px solid #f1f5f9;
+  border: 1px solid var(--c-border-light);
 }
 
 /* ============ 載入 / 空狀態 ============ */
@@ -605,24 +605,24 @@ async function submitDispute() {
   justify-content: center;
   height: 300px;
   gap: 1rem;
-  color: #64748b;
+  color: var(--c-text-2);
 }
 
 .empty-icon {
   font-size: 3rem;
-  color: #e2e8f0;
+  color: var(--c-text-muted);
 }
 
 .ai-gen-btn,
 .ai-regen-btn {
-  background: #f97316;
-  border-color: #f97316;
-  color: white;
+  background: var(--c-primary);
+  border-color: var(--c-primary);
+  color: var(--c-text-inverse);
 
   &:hover {
-    background: #ea580c;
-    border-color: #ea580c;
-    color: white;
+    background: var(--c-primary-mid);
+    border-color: var(--c-primary-mid);
+    color: var(--c-text-inverse);
   }
 }
 
@@ -633,14 +633,14 @@ async function submitDispute() {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 1.5rem;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--c-border);
   padding-bottom: 1rem;
 
   h3 {
     margin: 0;
     font-size: 1.1rem;
     font-weight: 700;
-    color: #0f172a;
+    color: var(--c-text);
   }
 }
 
@@ -653,23 +653,23 @@ async function submitDispute() {
 }
 
 .question-block {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--c-border);
   border-radius: 0.5rem;
   padding: 1.25rem;
 
   &.block-correct {
-    border-color: #22c55e;
+    border-color: var(--c-success-mid);
   }
 
   &.block-wrong {
-    border-color: #ef4444;
+    border-color: var(--c-danger-mid);
   }
 }
 
 .question-header {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #475569;
+  color: var(--c-text-2);
   margin-bottom: 0.75rem;
   display: flex;
   align-items: center;
@@ -679,7 +679,7 @@ async function submitDispute() {
 .question-text {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--c-text);
   line-height: 1.7;
   margin-bottom: 1rem;
 }
@@ -694,11 +694,11 @@ async function submitDispute() {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  border: 2px solid #e2e8f0;
+  border: 2px solid var(--c-border);
   border-radius: 0.5rem;
   padding: 0.75rem 1rem;
   font-size: 0.875rem;
-  color: #334155;
+  color: var(--c-text);
   line-height: 1.5;
 
   /* 答題模式 — 可互動 */
@@ -707,45 +707,45 @@ async function submitDispute() {
     transition: all 0.15s;
 
     &:hover {
-      border-color: #cbd5e1;
-      background: #f8fafc;
+      border-color: var(--c-border-strong);
+      background: var(--c-bg);
     }
   }
 
   /* 答題模式 — 已選取 */
   &.option-selected {
-    border-color: #f97316;
-    background: #fff7ed;
+    border-color: var(--c-primary);
+    background: var(--c-primary-light);
 
     .option-icon i {
-      color: #f97316;
+      color: var(--c-primary);
     }
   }
 
   /* 訂正模式 — 正確 */
   &.option-correct {
-    border-color: #22c55e;
-    background: #f0fdf4;
+    border-color: var(--c-success-mid);
+    background: var(--c-success-xl);
 
     .option-icon i {
-      color: #22c55e;
+      color: var(--c-success);
     }
   }
 
   /* 訂正模式 — 選錯 */
   &.option-wrong {
-    border-color: #ef4444;
-    background: #fef2f2;
+    border-color: var(--c-danger-mid);
+    background: var(--c-danger-xl);
 
     .option-icon i {
-      color: #ef4444;
+      color: var(--c-danger);
     }
   }
 
   /* 訂正模式 — 預設 */
   &.option-default {
     .option-icon i {
-      color: #94a3b8;
+      color: var(--c-text-muted);
     }
   }
 }
@@ -762,7 +762,7 @@ async function submitDispute() {
 .option-label {
   flex-shrink: 0;
   font-weight: 600;
-  color: #475569;
+  color: var(--c-text-2);
 }
 
 .option-content {
@@ -775,7 +775,7 @@ async function submitDispute() {
   text-align: center;
   font-size: 0.9rem;
   font-weight: 600;
-  color: #475569;
+  color: var(--c-text-2);
   margin-bottom: 1.25rem;
 }
 
@@ -784,7 +784,7 @@ async function submitDispute() {
 .form-actions {
   margin-top: 2rem;
   padding-top: 1.5rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--c-border);
   text-align: right;
 
   &.quiz-nav {
@@ -794,14 +794,14 @@ async function submitDispute() {
   }
 
   .submit-btn {
-    background: #f97316;
-    border-color: #f97316;
+    background: var(--c-primary);
+    border-color: var(--c-primary);
     padding: 0.75rem 2rem;
     font-size: 1rem;
 
     &:hover:not(:disabled) {
-      background: #ea580c;
-      border-color: #ea580c;
+      background: var(--c-primary-mid);
+      border-color: var(--c-primary-mid);
     }
   }
 }
@@ -809,8 +809,8 @@ async function submitDispute() {
 /* ============ 結果摘要 ============ */
 
 .result-summary {
-  background: #f0fdf4;
-  border: 2px solid #22c55e;
+  background: var(--c-success-xl);
+  border: 2px solid var(--c-success-mid);
   border-radius: 0.5rem;
   padding: 1.5rem;
   margin-bottom: 1.5rem;
@@ -826,7 +826,7 @@ async function submitDispute() {
     margin: 0;
     font-size: 1.25rem;
     font-weight: 700;
-    color: #0f172a;
+    color: var(--c-text);
   }
 }
 
@@ -838,19 +838,19 @@ async function submitDispute() {
     display: block;
     font-size: 1.75rem;
     font-weight: 800;
-    color: #16a34a;
+    color: var(--c-success);
   }
 
   .result-score-label {
     font-size: 0.85rem;
-    color: #475569;
+    color: var(--c-text-2);
   }
 }
 
 .result-meta-box {
   font-size: 0.875rem;
-  color: #475569;
-  background: white;
+  color: var(--c-text-2);
+  background: var(--c-surface);
   border-radius: 0.5rem;
   padding: 1rem;
   line-height: 1.6;
@@ -874,15 +874,15 @@ async function submitDispute() {
   gap: 1rem;
   margin-top: 2rem;
   padding-top: 1.5rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--c-border);
 
   .retry-btn {
-    background: #f97316;
-    border-color: #f97316;
+    background: var(--c-primary);
+    border-color: var(--c-primary);
 
     &:hover {
-      background: #ea580c;
-      border-color: #ea580c;
+      background: var(--c-primary-mid);
+      border-color: var(--c-primary-mid);
     }
   }
 }
@@ -913,13 +913,13 @@ async function submitDispute() {
 
 .dispute-trigger-btn {
   font-size: 0.8rem !important;
-  color: #64748b !important;
-  border-color: #cbd5e1 !important;
+  color: var(--c-text-2) !important;
+  border-color: var(--c-border-strong) !important;
 
   &:hover {
-    color: #f97316 !important;
-    border-color: #f97316 !important;
-    background: #fff7ed !important;
+    color: var(--c-primary) !important;
+    border-color: var(--c-primary) !important;
+    background: var(--c-primary-light) !important;
   }
 }
 
@@ -928,12 +928,12 @@ async function submitDispute() {
 :deep(.dispute-dialog) {
   .p-dialog-header {
     padding: 1.25rem 1.5rem;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--c-border);
 
     .p-dialog-title {
       font-size: 1.1rem;
       font-weight: 700;
-      color: #0f172a;
+      color: var(--c-text);
     }
   }
 
@@ -945,8 +945,8 @@ async function submitDispute() {
 /* --- 題目預覽 --- */
 
 .dispute-question-preview {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--c-bg);
+  border: 1px solid var(--c-border);
   border-radius: 0.5rem;
   padding: 1.25rem;
 }
@@ -954,7 +954,7 @@ async function submitDispute() {
 .dispute-question-header {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #475569;
+  color: var(--c-text-2);
   margin-bottom: 0.75rem;
   display: flex;
   align-items: center;
@@ -964,7 +964,7 @@ async function submitDispute() {
 .dispute-question-text {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--c-text);
   line-height: 1.7;
   margin-bottom: 1rem;
 }
@@ -979,34 +979,34 @@ async function submitDispute() {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  border: 2px solid #e2e8f0;
+  border: 2px solid var(--c-border);
   border-radius: 0.5rem;
   padding: 0.75rem 1rem;
   font-size: 0.875rem;
-  color: #334155;
+  color: var(--c-text);
   line-height: 1.5;
 
   &.option-correct {
-    border-color: #22c55e;
-    background: #f0fdf4;
+    border-color: var(--c-success-mid);
+    background: var(--c-success-xl);
 
     .option-icon i {
-      color: #22c55e;
+      color: var(--c-success);
     }
   }
 
   &.option-wrong {
-    border-color: #ef4444;
-    background: #fef2f2;
+    border-color: var(--c-danger-mid);
+    background: var(--c-danger-xl);
 
     .option-icon i {
-      color: #ef4444;
+      color: var(--c-danger);
     }
   }
 
   &.option-default {
     .option-icon i {
-      color: #94a3b8;
+      color: var(--c-text-muted);
     }
   }
 }
@@ -1023,18 +1023,18 @@ async function submitDispute() {
   gap: 0.5rem;
   font-size: 1.05rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--c-text);
   margin-bottom: 0.375rem;
 
   i {
-    color: #3b82f6;
+    color: var(--c-info);
     font-size: 1.15rem;
   }
 }
 
 .dispute-report-desc {
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--c-text-2);
   margin: 0 0 1.25rem 0;
 }
 
@@ -1046,11 +1046,11 @@ async function submitDispute() {
   display: block;
   font-size: 0.9rem;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--c-text);
   margin-bottom: 0.5rem;
 
   .required-mark {
-    color: #ef4444;
+    color: var(--c-danger);
     margin-left: 0.125rem;
   }
 }
@@ -1066,38 +1066,38 @@ async function submitDispute() {
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem 1rem;
-  border: 2px solid #e2e8f0;
+  border: 2px solid var(--c-border);
   border-radius: 0.5rem;
   cursor: pointer;
   transition: all 0.15s;
-  background: white;
+  background: var(--c-surface);
 
   &:hover {
-    border-color: #cbd5e1;
-    background: #f8fafc;
+    border-color: var(--c-border-strong);
+    background: var(--c-bg);
   }
 
   &.selected {
-    border-color: #3b82f6;
-    background: #eff6ff;
+    border-color: var(--c-primary);
+    background: var(--c-primary-light);
   }
 
   .dispute-answer-label {
     font-size: 0.9rem;
     font-weight: 600;
-    color: #334155;
+    color: var(--c-text);
   }
 }
 
 .dispute-textarea {
   width: 100%;
-  border-color: #e2e8f0;
+  border-color: var(--c-border);
   border-radius: 0.5rem;
   font-size: 0.875rem;
 
   &:focus {
-    border-color: #3b82f6;
-    box-shadow: 0 0 0 1px #3b82f6;
+    border-color: var(--c-primary);
+    box-shadow: 0 0 0 1px var(--c-primary);
   }
 }
 
@@ -1107,25 +1107,25 @@ async function submitDispute() {
   justify-content: space-between;
   margin-top: 1.5rem;
   padding-top: 1rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--c-border);
 }
 
 .dispute-footer-note {
   font-size: 0.8rem;
-  color: #f97316;
+  color: var(--c-warning-dark);
   font-weight: 500;
 }
 
 .dispute-submit-btn {
-  background: #1e3a5f !important;
-  border-color: #1e3a5f !important;
-  color: white !important;
+  background: var(--c-primary) !important;
+  border-color: var(--c-primary) !important;
+  color: var(--c-text-inverse) !important;
   font-weight: 600;
   padding: 0.625rem 1.5rem;
 
   &:hover:not(:disabled) {
-    background: #15294a !important;
-    border-color: #15294a !important;
+    background: var(--c-primary-mid) !important;
+    border-color: var(--c-primary-mid) !important;
   }
 
   &:disabled {

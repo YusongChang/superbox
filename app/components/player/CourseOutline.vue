@@ -13,7 +13,6 @@
 
     <!-- 正常內容 -->
     <div v-else-if="outlineText" class="outline-section">
-      <h3 class="section-title">課程大綱</h3>
       <div class="outline-box">
         <div class="outline-text markdown-body" v-html="renderedHtml"></div>
       </div>
@@ -133,25 +132,6 @@ watch(() => props.videoName, (newVal, oldVal) => {
   position: relative;
 }
 
-.section-title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: #0f172a;
-  margin-bottom: 0.75rem;
-  display: flex;
-  align-items: center;
-
-  &::before {
-    content: '';
-    display: block;
-    width: 4px;
-    height: 1.125rem;
-    background: #f97316;
-    margin-right: 0.5rem;
-    border-radius: 2px;
-  }
-}
-
 // 載入中
 .loading-state {
   display: flex;
@@ -166,7 +146,7 @@ watch(() => props.videoName, (newVal, oldVal) => {
   align-items: center;
   justify-content: center;
   padding: 3rem;
-  color: #94a3b8;
+  color: var(--c-text-2);
 
   i {
     font-size: 2rem;
@@ -182,14 +162,14 @@ watch(() => props.videoName, (newVal, oldVal) => {
 // 課程大綱
 .outline-section {
   .outline-box {
-    background: #f8fafc;
-    border: 2px solid #e2e8f0;
+    background: var(--c-bg);
+    border: 2px solid var(--c-border);
     border-radius: 8px;
     padding: 1rem 1.25rem;
   }
 
   .outline-text {
-    color: #334155;
+    color: var(--c-text);
     font-size: 0.95rem;
     line-height: 1.7;
     margin: 0;
@@ -202,7 +182,7 @@ watch(() => props.videoName, (newVal, oldVal) => {
       margin-top: 1rem;
       margin-bottom: 0.5rem;
       font-weight: 600;
-      color: #0f172a;
+      color: var(--c-text);
     }
 
     :deep(ul),
@@ -220,17 +200,17 @@ watch(() => props.videoName, (newVal, oldVal) => {
     }
 
     :deep(code) {
-      background: #e2e8f0;
+      background: rgba(var(--c-primary-rgb), 0.06);
       padding: 0.125rem 0.375rem;
       border-radius: 4px;
       font-size: 0.875rem;
     }
 
     :deep(pre) {
-      background: #1e293b;
-      color: #e2e8f0;
+      background: var(--c-code-bg);
+      color: var(--c-code-text);
       padding: 1rem;
-      border-radius: 6px;
+      border-radius: var(--r-sm);
       overflow-x: auto;
       margin: 0.75rem 0;
 
@@ -242,10 +222,10 @@ watch(() => props.videoName, (newVal, oldVal) => {
     }
 
     :deep(blockquote) {
-      border-left: 3px solid #f97316;
+      border-left: 3px solid var(--c-accent);
       padding-left: 0.75rem;
       margin: 0.5rem 0;
-      color: #64748b;
+      color: var(--c-text-2);
     }
 
     :deep(table) {
@@ -255,13 +235,13 @@ watch(() => props.videoName, (newVal, oldVal) => {
 
       th,
       td {
-        border: 1px solid #e2e8f0;
+        border: 1px solid var(--c-border);
         padding: 0.5rem 0.75rem;
         text-align: left;
       }
 
       th {
-        background: #f1f5f9;
+        background: var(--c-bg-deep);
         font-weight: 600;
       }
     }

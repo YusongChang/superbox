@@ -106,9 +106,9 @@ const scrollToActive = (index: number) => {
 <style scoped lang="scss">
 /* ... existing styles ... */
 .subtitle-helper {
-    background: white;
+    background: var(--c-surface);
     border-radius: 8px;
-    border: 1px solid #eee;
+    border: 1px solid var(--c-border);
     display: flex;
     flex-direction: column;
     height: 400px;
@@ -116,7 +116,7 @@ const scrollToActive = (index: number) => {
 
 .subtitle-header {
     padding: 1rem;
-    border-bottom: 1px solid #f1f5f9;
+    border-bottom: 1px solid var(--c-border-light);
 
     .search-box {
         position: relative;
@@ -126,18 +126,18 @@ const scrollToActive = (index: number) => {
             left: 0.75rem;
             top: 50%;
             transform: translateY(-50%);
-            color: #94a3b8;
+            color: var(--c-text-muted);
         }
 
         .search-input {
             width: 100%;
             padding-left: 2.5rem;
-            border-radius: 6px;
-            border-color: #e2e8f0;
+            border-radius: var(--r-sm);
+            border-color: var(--c-border);
 
             &:focus {
-                border-color: #f97316;
-                box-shadow: 0 0 0 1px #f97316;
+                border-color: var(--c-primary);
+                box-shadow: 0 0 0 1px var(--c-primary);
             }
         }
     }
@@ -150,31 +150,31 @@ const scrollToActive = (index: number) => {
             align-items: center;
             gap: 0.5rem;
             padding: 0.4rem 0.75rem;
-            border-radius: 6px;
+            border-radius: var(--r-sm);
             font-size: 0.85rem;
             cursor: pointer;
             transition: all 0.2s;
-            background: white;
-            border: 1px solid #e2e8f0;
-            color: #64748b;
+            background: var(--c-surface);
+            border: 1px solid var(--c-border);
+            color: var(--c-text-2);
 
             i {
                 font-size: 0.9rem;
             }
 
             &:hover {
-                border-color: #cbd5e1;
-                background: #f8fafc;
+                border-color: var(--c-border-strong);
+                background: var(--c-bg);
             }
 
             &.active {
-                background: #fff7ed;
-                border-color: #f97316;
-                color: #f97316;
+                background: var(--c-highlight-light);
+                border-color: var(--c-highlight);
+                color: var(--c-highlight-dark);
                 font-weight: 600;
 
                 &:hover {
-                    background: #ffedd5;
+                    background: rgba(var(--c-highlight-rgb), 0.12);
                 }
             }
         }
@@ -202,31 +202,31 @@ const scrollToActive = (index: number) => {
     border-left: 3px solid transparent;
 
     &:hover {
-        background: #fff7ed;
+        background: var(--c-bg);
 
         .time-code {
-            color: #ea580c;
+            color: var(--c-primary);
         }
     }
 
     &.active {
-        background: #fff7ed;
-        border-left-color: #f97316;
+        background: var(--c-highlight-light);
+        border-left-color: var(--c-highlight);
 
         .time-code {
-            color: #ea580c;
+            color: var(--c-highlight-dark);
             font-weight: 700;
         }
 
         .text {
-            color: #c2410c;
+            color: var(--c-highlight-dark);
             font-weight: 500;
         }
     }
 
     .time-code {
         font-family: monospace;
-        color: #64748b;
+        color: var(--c-text-2);
         font-weight: 500;
         font-size: 0.85rem;
         padding-top: 0.15rem;
@@ -235,7 +235,7 @@ const scrollToActive = (index: number) => {
 
     .text {
         flex: 1;
-        color: #334155;
+        color: var(--c-text);
         font-size: 0.95rem;
         line-height: 1.5;
     }
@@ -246,12 +246,12 @@ const scrollToActive = (index: number) => {
 .empty-state {
     text-align: center;
     padding: 2rem;
-    color: #94a3b8;
+    color: var(--c-text-2);
 }
 
 :deep(.highlight) {
-    background-color: #ffedd5;
-    color: #c2410c;
+    background-color: var(--c-accent-light);
+    color: var(--c-accent-dark);
     font-weight: 600;
 }
 </style>

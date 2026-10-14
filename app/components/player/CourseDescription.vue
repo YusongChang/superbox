@@ -33,10 +33,20 @@
               <div class="file-name">{{ file.name }}</div>
             </div>
             <a :href="file.url" target="_blank" rel="noopener noreferrer" class="download-link">
-              <Button icon="pi pi-download" label="下載" size="small" severity="success" />
+              <Button icon="pi pi-download" label="下載" size="small" />
             </a>
           </div>
         </div>
+      </div>
+
+      <!-- C. 無教材 -->
+      <div
+        v-if="!description && attachments.length === 0"
+        data-testid="materials-empty"
+        class="empty-state"
+      >
+        <i class="pi pi-info-circle" />
+        <p>本課堂沒有教材</p>
       </div>
     </template>
   </div>
@@ -125,7 +135,7 @@ watch(() => props.videoName, () => {
 .section-title {
   font-size: 1.125rem;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--c-text);
   margin-bottom: 0.75rem;
   display: flex;
   align-items: center;
@@ -135,7 +145,7 @@ watch(() => props.videoName, () => {
     display: block;
     width: 4px;
     height: 1.125rem;
-    background: #f97316;
+    background: var(--c-accent);
     margin-right: 0.5rem;
     border-radius: 2px;
   }
@@ -155,7 +165,7 @@ watch(() => props.videoName, () => {
   align-items: center;
   justify-content: center;
   padding: 3rem;
-  color: #94a3b8;
+  color: var(--c-text-2);
 
   i {
     font-size: 2rem;
@@ -171,14 +181,14 @@ watch(() => props.videoName, () => {
 // A. 課程說明
 .description-section {
   .description-box {
-    background: #f8fafc;
-    border: 2px solid #e2e8f0;
+    background: var(--c-bg);
+    border: 2px solid var(--c-border);
     border-radius: 8px;
     padding: 1rem 1.25rem;
   }
 
   .description-text {
-    color: #334155;
+    color: var(--c-text);
     font-size: 0.95rem;
     line-height: 1.7;
     white-space: pre-wrap;
@@ -199,14 +209,14 @@ watch(() => props.videoName, () => {
     align-items: center;
     justify-content: space-between;
     padding: 1rem;
-    border: 2px solid #e2e8f0;
+    border: 2px solid var(--c-border);
     border-radius: 8px;
-    background: white;
+    background: var(--c-surface);
     transition: border-color 0.2s, background 0.2s;
 
     &:hover {
-      border-color: #fdba74;
-      background: #fff7ed;
+      border-color: var(--c-accent);
+      background: var(--c-accent-xl);
     }
   }
 
@@ -217,12 +227,12 @@ watch(() => props.videoName, () => {
     width: 2.5rem;
     height: 2.5rem;
     border-radius: 8px;
-    background: #fff7ed;
+    background: var(--c-accent-light);
     flex-shrink: 0;
 
     i {
       font-size: 1.25rem;
-      color: #f97316;
+      color: var(--c-accent);
     }
   }
 
@@ -232,7 +242,7 @@ watch(() => props.videoName, () => {
 
     .file-name {
       font-weight: 500;
-      color: #0f172a;
+      color: var(--c-text);
       font-size: 0.95rem;
     }
   }

@@ -91,7 +91,7 @@ const handleNavigate = (videoFile: string) => {
 
 <style scoped lang="scss">
 .course-structure {
-  background: white;
+  background: var(--c-surface);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -102,14 +102,14 @@ const handleNavigate = (videoFile: string) => {
     border: none;
     padding: 0.25rem;
     cursor: pointer;
-    color: #f87171;
+    color: var(--c-danger);
     transition: all 0.2s;
     display: flex;
     align-items: center;
     justify-content: center;
 
     &:hover:not(:disabled) {
-      color: #ef4444;
+      color: var(--c-danger);
       transform: scale(1.1);
     }
 
@@ -119,7 +119,7 @@ const handleNavigate = (videoFile: string) => {
     }
 
     .preferred {
-      color: #f87171;
+      color: var(--c-danger);
     }
 
     i {
@@ -130,7 +130,7 @@ const handleNavigate = (videoFile: string) => {
 
 .header-section {
   padding: 1rem;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--c-border);
 
   .title-row {
     margin-bottom: 0.25rem;
@@ -138,7 +138,7 @@ const handleNavigate = (videoFile: string) => {
     .course-title {
       font-size: 1.125rem;
       font-weight: 700;
-      color: #0f172a;
+      color: var(--c-text);
       margin: 0;
       line-height: 1.4;
       flex: 1;
@@ -147,7 +147,7 @@ const handleNavigate = (videoFile: string) => {
 
   .course-meta {
     font-size: 0.875rem;
-    color: #64748b;
+    color: var(--c-text-2);
     margin-bottom: 1rem;
   }
 }
@@ -163,25 +163,25 @@ const handleNavigate = (videoFile: string) => {
     margin-bottom: 0.5rem;
 
     .label {
-      color: #475569;
+      color: var(--c-text-2);
     }
 
     .percentage {
-      color: #0f172a;
+      color: var(--c-highlight-dark);
     }
   }
 
   .progress-track {
     height: 1rem;
-    background: #f1f5f9;
-    border-radius: 0.375rem;
+    background: var(--c-bg-deep);
+    border-radius: var(--r-sm);
     overflow: hidden;
     position: relative;
     box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
 
     .progress-fill {
       height: 100%;
-      background: linear-gradient(to right, #f97316, #ea580c);
+      background: var(--c-highlight);
       transition: width 0.3s ease;
     }
   }
@@ -213,12 +213,12 @@ const handleNavigate = (videoFile: string) => {
   align-items: center;
   padding: 0.75rem 1rem;
   cursor: pointer;
-  border-left: 4px solid transparent;
+  border-left: 3px solid transparent;
   transition: all 0.2s;
-  border-bottom: 1px solid #f8fafc;
+  border-bottom: 1px solid var(--c-border-light);
 
-  &:hover:not(.disabled) {
-    background: #f8fafc;
+  &:hover:not(.disabled):not(.active) {
+    background: var(--c-bg);
   }
 
   &.disabled {
@@ -226,12 +226,8 @@ const handleNavigate = (videoFile: string) => {
   }
 
   &.active {
-    background: #fff7ed;
-    border-left-color: #f97316;
-
-    .unit-title {
-      color: #c2410c;
-    }
+    background: var(--c-highlight-light);
+    border-left-color: var(--c-highlight);
   }
 
   .status-icon {
@@ -239,14 +235,14 @@ const handleNavigate = (videoFile: string) => {
     flex-shrink: 0;
 
     .completed {
-      color: #22c55e;
+      color: var(--c-success);
       font-size: 1.25rem;
     }
 
     .empty-circle {
       width: 1.25rem;
       height: 1.25rem;
-      border: 2px solid #cbd5e1;
+      border: 2px solid var(--c-border-strong);
       border-radius: 50%;
     }
   }
@@ -263,14 +259,14 @@ const handleNavigate = (videoFile: string) => {
       .unit-title {
         font-size: 0.875rem;
         font-weight: 500;
-        color: #1e293b;
+        color: var(--c-text);
         margin: 0;
       }
     }
 
     .unit-meta {
       font-size: 0.75rem;
-      color: #64748b;
+      color: var(--c-text-2);
       display: flex;
       align-items: center;
       gap: 0.25rem;
@@ -284,7 +280,7 @@ const handleNavigate = (videoFile: string) => {
   .unit-progress {
     font-size: 0.75rem;
     font-weight: 500;
-    color: #64748b;
+    color: var(--c-text-2);
   }
 }
 

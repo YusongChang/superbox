@@ -25,7 +25,13 @@
         </div>
 
         <!-- 筆記列表 -->
-        <div v-for="note in notes" :key="note.id" class="note-item" @click="handleNoteClick(note)">
+        <div
+          v-for="note in notes"
+          :key="note.id"
+          class="note-item"
+          :class="{ 'is-editing': editingNoteId === note.id }"
+          @click="handleNoteClick(note)"
+        >
           <!-- 非編輯模式 -->
           <template v-if="editingNoteId !== note.id">
             <div class="note-time-badge">
@@ -303,14 +309,14 @@ watch(() => props.videoName, () => {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: white;
+  background: var(--c-surface);
   position: relative;
 }
 
 .note-input-section {
   padding: 1.25rem;
-  background: #fdfaf8;
-  border-bottom: 1px solid #feebe1;
+  background: var(--c-bg);
+  border-bottom: 1px solid var(--c-border);
 
   .input-header {
     display: flex;
@@ -319,27 +325,27 @@ watch(() => props.videoName, () => {
     margin-bottom: 0.75rem;
 
     .current-time-badge {
-      background: #fff7ed;
-      color: #ea580c;
+      background: var(--c-highlight-light);
+      color: var(--c-highlight-dark);
       padding: 0.25rem 0.625rem;
-      border-radius: 9999px;
+      border-radius: var(--r-pill);
       font-size: 0.875rem;
       font-weight: 600;
-      border: 1px solid #ffedd5;
+      border: 1px solid rgba(var(--c-highlight-rgb), 0.35);
       display: flex;
       align-items: center;
       gap: 0.25rem;
     }
 
     .helper-text {
-      color: #94a3b8;
+      color: var(--c-text-muted);
       font-size: 0.875rem;
     }
   }
 
   .note-textarea {
     width: 100%;
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--c-border);
     border-radius: 0.5rem;
     padding: 0.75rem;
     font-size: 0.95rem;
@@ -348,7 +354,7 @@ watch(() => props.videoName, () => {
 
     &:focus {
       outline: none;
-      border-color: #f97316;
+      border-color: var(--c-primary);
     }
   }
 
@@ -358,13 +364,13 @@ watch(() => props.videoName, () => {
     margin-top: 0.75rem;
 
     .save-btn {
-      background: #f97316;
-      border-color: #f97316;
+      background: var(--c-primary);
+      border-color: var(--c-primary);
       font-weight: 500;
 
       &:hover {
-        background: #ea580c;
-        border-color: #ea580c;
+        background: var(--c-primary-mid);
+        border-color: var(--c-primary-mid);
       }
     }
   }
@@ -380,8 +386,8 @@ watch(() => props.videoName, () => {
     padding: 1rem 1.25rem;
     font-size: 1rem;
     font-weight: 600;
-    color: #1e293b;
-    border-bottom: 1px solid #f1f5f9;
+    color: var(--c-text);
+    border-bottom: 1px solid var(--c-border-light);
     margin: 0;
   }
 
@@ -407,21 +413,30 @@ watch(() => props.videoName, () => {
 .note-item {
   display: flex;
   padding: 1rem 1.25rem;
-  border-bottom: 1px solid #f8fafc;
+  border-bottom: 1px solid var(--c-border-light);
   align-items: flex-start;
   gap: 1rem;
   transition: background 0.2s;
   cursor: pointer;
 
   &:hover {
-    background: #fff7ed;
+    background: var(--c-bg);
+  }
+
+  // 編輯中的筆記不會跳轉，不顯示可點擊的游標與 hover 底色
+  &.is-editing {
+    cursor: default;
+
+    &:hover {
+      background: transparent;
+    }
   }
 
   .note-time-badge {
-    background: #eef2ff;
-    color: #4f46e5;
+    background: var(--c-primary-light);
+    color: var(--c-primary);
     padding: 0.125rem 0.5rem;
-    border-radius: 0.375rem;
+    border-radius: var(--r-sm);
     font-size: 0.75rem;
     font-weight: 600;
     white-space: nowrap;
@@ -429,7 +444,7 @@ watch(() => props.videoName, () => {
     transition: background 0.15s;
 
     &:hover {
-      background: #c7d2fe;
+      background: rgba(var(--c-primary-rgb), 0.1);
     }
   }
 
@@ -437,7 +452,7 @@ watch(() => props.videoName, () => {
     flex: 1;
 
     .note-text {
-      color: #334155;
+      color: var(--c-text);
       font-size: 0.95rem;
       line-height: 1.5;
       margin-bottom: 0.5rem;
@@ -449,7 +464,7 @@ watch(() => props.videoName, () => {
       justify-content: space-between;
       align-items: center;
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--c-text-2);
 
       .note-action-buttons {
         display: flex;
@@ -460,10 +475,10 @@ watch(() => props.videoName, () => {
         padding: 0;
         width: 1.5rem;
         height: 1.5rem;
-        color: #cbd5e1;
+        color: var(--c-text-2);
 
         &:hover {
-          color: #f97316;
+          color: var(--c-primary);
           background: transparent;
         }
       }
@@ -472,10 +487,10 @@ watch(() => props.videoName, () => {
         padding: 0;
         width: 1.5rem;
         height: 1.5rem;
-        color: #cbd5e1;
+        color: var(--c-text-2);
 
         &:hover {
-          color: #ef4444;
+          color: var(--c-danger);
           background: transparent;
         }
       }
@@ -497,7 +512,7 @@ watch(() => props.videoName, () => {
 
     .edit-label {
       font-size: 0.8rem;
-      color: #64748b;
+      color: var(--c-text-2);
       white-space: nowrap;
     }
   }
@@ -512,12 +527,12 @@ watch(() => props.videoName, () => {
     justify-content: flex-end;
 
     .save-btn {
-      background: #f97316;
-      border-color: #f97316;
+      background: var(--c-primary);
+      border-color: var(--c-primary);
 
       &:hover {
-        background: #ea580c;
-        border-color: #ea580c;
+        background: var(--c-primary-mid);
+        border-color: var(--c-primary-mid);
       }
     }
   }
@@ -529,7 +544,7 @@ watch(() => props.videoName, () => {
   align-items: center;
   justify-content: center;
   padding: 3rem;
-  color: #94a3b8;
+  color: var(--c-text-2);
   height: 100%;
 
   i {
@@ -543,9 +558,9 @@ watch(() => props.videoName, () => {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.375rem;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
   padding: 0.125rem 0.25rem;
 
   .time-field {
@@ -570,7 +585,7 @@ watch(() => props.videoName, () => {
   }
 
   .time-separator {
-    color: #94a3b8;
+    color: var(--c-text-muted);
     font-weight: 500;
   }
 }

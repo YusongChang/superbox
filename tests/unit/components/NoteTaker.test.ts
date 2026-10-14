@@ -240,4 +240,33 @@ describe('NoteTaker - 筆記列表的點擊與跳轉', () => {
       expect(jumps()).toEqual([[75]])
     })
   })
+
+  it('點鉛筆進入編輯：該則 .note-item 有 is-editing、另一則沒有；按「取消」後都沒有', async () => {
+    await mountNotes()
+    const classesOf = (index: number) => items()[index]!.classes()
+
+    // 尚未編輯：兩則都沒有
+    expect(classesOf(0)).not.toContain('is-editing')
+    expect(classesOf(1)).not.toContain('is-editing')
+
+    // 編輯第一則：只有第一則有；取消之後兩則都沒有
+    await startEdit(0)
+    expect(classesOf(0)).toContain('is-editing')
+    expect(classesOf(1)).not.toContain('is-editing')
+    await editButton(0, '取消').trigger('click')
+    await flushPromises()
+    expect(isEditing(0)).toBe(false)
+    expect(classesOf(0)).not.toContain('is-editing')
+    expect(classesOf(1)).not.toContain('is-editing')
+
+    // 編輯第二則：標記跟著換到第二則，不是固定在第一則；取消之後同樣兩則都沒有
+    await startEdit(1)
+    expect(classesOf(1)).toContain('is-editing')
+    expect(classesOf(0)).not.toContain('is-editing')
+    await editButton(1, '取消').trigger('click')
+    await flushPromises()
+    expect(isEditing(1)).toBe(false)
+    expect(classesOf(0)).not.toContain('is-editing')
+    expect(classesOf(1)).not.toContain('is-editing')
+  })
 })

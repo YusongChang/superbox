@@ -551,8 +551,8 @@ const subtitleFontSize = ref(22) // 字幕 font size
 const subtitlesVisible = ref(true) // 字幕預設顯示
 const isNativeFullscreen = ref(false) // Video.js 原生全螢幕狀態
 
-// 字幕等比例縮放：一般模式下桌機播放器高度上限約 498px（版面最大寬度 1300px 扣除側欄 350px 與間距）；
-// 播放器高於此值（劇院模式、全螢幕）時字幕依高度等比例放大
+// 字幕等比例縮放：以 500px 為基準高度。看課頁已取消 1300px 的版面上限，
+// 一般模式的播放器也可能高於 500px，字幕隨播放器高度等比放大
 const SUBTITLE_SCALE_REFERENCE_HEIGHT = 500
 const playerHeight = ref(0) // 能放進播放器的 16:9 畫面高度（px），0 表示尚未量測
 let playerResizeObserver: ResizeObserver | null = null
@@ -2030,7 +2030,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
   display: none !important;
 }
 
-/* 設定、劇院模式、課程列表按鈕共通置中樣式 (僅對齊，不包含顯隱) */
+/* 設定、劇院模式按鈕共通置中樣式 (僅對齊，不包含顯隱) */
 .video-js :deep(.vjs-settings-button),
 .video-js :deep(.vjs-theater-button) {
   justify-content: center;
@@ -2067,11 +2067,11 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
 .video-js :deep(.vjs-settings-button.vjs-settings-active svg),
 .video-js :deep(.vjs-theater-button.vjs-theater-active svg) {
-  color: #f97316;
-  /* 橘色高亮表示開啟狀態 */
+  color: var(--c-accent-vivid);
+  /* 高亮表示開啟狀態 */
 }
 
-/* 全螢幕時隱藏劇院模式按鈕與課程列表按鈕 */
+/* 全螢幕時隱藏劇院模式按鈕 */
 .video-js.vjs-fullscreen :deep(.vjs-theater-button) {
   display: none !important;
 }
@@ -2169,7 +2169,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 }
 
 .settings-item.active {
-  color: #f97316;
+  color: var(--c-accent-vivid);
   font-weight: 500;
 }
 
@@ -2218,7 +2218,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 .settings-slider-row input[type='range'] {
   width: 100%;
   margin: 0;
-  accent-color: #f97316;
+  accent-color: var(--c-accent-vivid);
   cursor: pointer;
 }
 
@@ -2241,13 +2241,13 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 }
 
 .settings-toggle-badge.active {
-  background: rgba(249, 115, 22, 0.2);
-  color: #f97316;
-  border: 1px solid rgba(249, 115, 22, 0.4);
+  background: rgba(var(--c-accent-rgb), 0.2);
+  color: var(--c-accent-vivid);
+  border: 1px solid rgba(var(--c-accent-rgb), 0.4);
 }
 
 .check-icon {
-  stroke: #f97316;
+  stroke: var(--c-accent-vivid);
 }
 
 .color-swatch {
@@ -2296,7 +2296,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
   width: 40px;
   height: 40px;
   border: 3px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #f97316;
+  border-top-color: var(--c-accent-vivid);
   border-radius: 50%;
   animation: network-spin 0.8s linear infinite;
 }
@@ -2387,7 +2387,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
     min-width: 0 !important;
   }
 
-  /* 7. 自訂按鈕 (設定、選單、全螢幕) 也緊湊化 */
+  /* 7. 自訂按鈕 (設定、全螢幕) 也緊湊化 */
   .video-js :deep(.vjs-settings-button),
   .video-js :deep(.vjs-fullscreen-control),
   .video-js :deep(.vjs-fake-fullscreen-button) {
