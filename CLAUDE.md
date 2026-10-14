@@ -72,6 +72,8 @@ In dev, `<prefix>.localhost:3000` (e.g. `superbox3.localhost`) emulates each dom
 - `/my-notes` → `MyNotesTab`
 - `/learning-report` → `DiagnosisTab`
 
+`StudentAreaPage.vue` also hides each tab component's own `.tab-title` and `.tab-description` with a `:deep` rule, because `PageHero` supplies the heading. When the tabs are next edited, remove those headings from the tab components and remove that rule.
+
 Legacy URLs are redirect-only pages with no content. `/student-area?tab=…` redirects to the matching page via `studentAreaRedirect` (`app/utils/legacyRoutes.ts`). `/announcements`, `/notifications` and `/notifications/:id` redirect to `/myCourses?dialog=…[&dialogId=…]` via `dialogRedirect`; announcements and notifications are dialogs, not pages (see the app shell section). A new page needs `middleware: 'auth'` and an entry in `NAV_ITEMS`.
 
 Components are grouped by page in `app/components/<area>/`. Branding (title, favicon) comes from `app.config.ts` `brands` via `authStore.websiteProperties`.
@@ -93,6 +95,10 @@ Layout rules that matter for future edits:
 - The top bar is not sticky on `/courses/` routes (`is-player-route`), because the player's own sticky outline and high z-index elements would overlap it.
 - While `uiStore.activeDialog` is set, the layout registers a document-level keydown listener that stops every key except Escape from reaching the player's window-level shortcut handler; keep that guard when changing dialogs.
 - State restored from localStorage (sidebar collapsed, current subject) is only used after mount. The server cannot see localStorage, so anything in a server-rendered template that depends on these values must wait until the component has mounted (see the mounted flag in `AppSidebar.vue`); otherwise the first client render will not match the server HTML.
+- Page content renders inside `.layout-main` (max-width 1400px; full width in theatre mode). In-page overlays and masks stay below z-index 90, the rail's level (the existing sync mask uses 10).
+- The top bar is sticky on every non-player route, so sticky elements inside a page must offset by `var(--header-h)`.
+
+**Adding a dialog:** extend `AppDialog` and `APP_DIALOGS` in `app/stores/ui.ts`, and add a top-bar button in `AppTopbar.vue` if it should be reachable from there. Mount the component in `app/layouts/default.vue` inside the existing `<ClientOnly>`, as a sibling of the `Drawer`, never around `<slot />`. Drive its visibility from `uiStore.activeDialog`, not from the route: the URL query can be removed while the dialog stays open (see `AnnouncementsDialog.vue`). Load data on the closed-to-open transition, and discard stale responses with sequence counters as `AnnouncementsDialog.vue` does. Do not set `baseZIndex` or a z-index on the dialog. The layout's document-level keydown guard already protects the player's shortcuts, so do not add a keydown handler of your own.
 
 ## Styling
 
@@ -103,3 +109,11 @@ Layout rules that matter for future edits:
 - The PrimeVue theme is `app/theme/preset.ts` (Aura base, deep-blue primary scale). Avoid PrimeVue `severity="warn"` on buttons, badges and tags: the preset leaves it as Aura's orange. Ordinary action buttons take no `severity` (the default is the deep-blue primary); neutral badges and tags use `severity="secondary"`.
 - Tailwind colour names are defined in `tailwind.config.ts`: `brand` (DEFAULT, mid, light, xl), `accent` (DEFAULT, vivid, dark, light, xl), `hl` (DEFAULT, light), `ai` (DEFAULT, light), `surface` (DEFAULT, bg, deep), `line` (DEFAULT, light) and `ink` (DEFAULT, 2, muted). They resolve to CSS variables, so opacity modifiers such as `bg-brand/10` produce no styles; use `rgba(var(--c-*-rgb), a)` in `<style>` instead. Use `brand`, not PrimeVue's `primary`, for the deep-blue colour.
 - The player (`app/components/player/**` and the player page) has not been migrated to these tokens yet.
+
+## Migration status
+
+The new UI migration is specified in `docs/superpowers/specs/2026-10-13-new-ui-migration-design.md` and planned in `docs/superpowers/plans/2026-10-13-new-ui-migration.md`. Spec 1 (tokens, shell, student-area pages, dialogs) is implemented. Spec 2 (player relayout and colour migration) is not: until it lands, the player keeps its old orange styling inside the navy shell, which the spec accepts as a transitional state. The spec's risk table says the branch does not go live before spec 2 is complete.
+
+## Repository notes
+
+`.gitignore` line 28 is a bare `ui` rule, so git ignores any path segment named `ui`, including `app/components/ui/`. Files there that are already tracked stay tracked. A new file there needs `git add -f` until the rule is narrowed to `/ui/`. ESLint also skips that folder (it reports the files as ignored), so lint it explicitly with `eslint --no-ignore app/components/ui` until the rule is narrowed.
