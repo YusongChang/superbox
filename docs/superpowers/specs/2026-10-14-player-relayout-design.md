@@ -272,7 +272,7 @@ const props = defineProps<{
 | 半透明色 | `rgba(var(--c-*-rgb), a)` |
 
 - PrimeVue 元件不再使用 `severity="warn"` 與 `severity="success"`（`CourseDescription` 的下載按鈕、現行 AI 橫幅的發問按鈕）；一般動作按鈕不帶 severity。
-- `BaseVideoPlayer.vue` 的例外：影片上的黑、白與半透明遮罩、浮水印的顏色屬於影片本身的視覺，保留原本的 hex。控制列中的橘色強調（進度條、音量條、hover、選中的畫質或倍速）改為 token。
+- `BaseVideoPlayer.vue` 的例外：影片上的黑、白與半透明遮罩、浮水印的顏色屬於影片本身的視覺，保留原本的 hex；字幕回報視窗的配色也保留（本規格對 `BaseVideoPlayer.vue` 只換橘色強調，見硬性限制第 4 項）。橘色強調（劇院模式按鈕、設定選單的選中項目、滑桿、開關徽章、勾選圖示、網路錯誤的轉圈，都在深色底上）改為 `--c-accent-vivid`，半透明的改為 `rgba(var(--c-accent-rgb), a)`；進度條與音量條在這個檔案沒有自訂顏色。
 - 完成後更新 CLAUDE.md 的「Styling」與「Migration status」兩節：播放頁與 `player/**` 不再是色碼例外，只保留 `BaseVideoPlayer.vue` 的上述例外。
 
 ## 單元（供實作計畫參考）

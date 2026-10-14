@@ -503,7 +503,7 @@ git commit -m "feat: player relayout with tool overlay, side panel and AI assist
 - 依用途判斷，不是依色碼逐一替換。`<style>` 內用 `var(--c-*)`；半透明用 `rgba(var(--c-*-rgb), 透明度)`，透明度沿用原值；不使用 `color-mix()`。範本的 Tailwind 色彩 class 用 `tailwind.config.ts` 的色名。
 - 規格「配色」表的對應：品牌橘按鈕與選中樣式 → `--c-primary`（強調 `--c-accent`）；目前播放的課堂 → 底色 `--c-highlight-light`、左邊框 `--c-highlight`；進度條填色 → `--c-highlight`、百分比文字 → `--c-highlight-dark`；目前字幕、自動尋找開啟中 → `--c-highlight` 標記、文字 `--c-highlight-dark`；收藏愛心 → `--c-danger`；正確、錯誤、警告 → `--c-success*`、`--c-danger*`、`--c-warning*`；灰階 → `--c-text*`、`--c-border*`、`--c-surface*`、`--c-bg*`。
 - PrimeVue 按鈕不用 `severity="warn"`、`severity="success"`；一般動作按鈕不帶 severity。`<Message severity="warn">` 不在此限。
-- 陰影優先改用 `var(--sh-*)`，找不到相近的保留原值；圓角用 `var(--r-*)`。
+- 陰影優先改用 `var(--sh-*)`，找不到相近的保留原值。圓角只替換數值與 token 相同的值：`3px` → `--r-xs`；`6px`、`0.375rem` → `--r-sm`；`10px` → `--r-md`；`12px`、`0.75rem` → `--r-lg`；`16px`、`1rem` → `--r-xl`；`999px`、`9999px` → `--r-pill`。其他值（例如 `8px`、`0.5rem`、`4px`、`2px`、`50%`）保留原值，與規格 1 的做法相同，不必列入 Assumptions。（任務 1.7 驗證後明確化）
 - 只改色彩、圓角、陰影的取值，以及各單元明列的內容變更。不改版面結構、文字、邏輯、事件、API 呼叫；不新增、移除或改名任何 class、`id`、`data-*` 屬性與元素（Tailwind 色彩與圓角 class、各單元明列的變更除外）；不改任何測試檔。
 - 判斷不出用途的色碼保留原值，並在 Assumptions 列出「檔案:行號、原值、猶豫的原因」。需要的 token 不存在時，在 Contract issues 回報，不修改 `tokens.scss`。
 - 不加任何署名；不執行 `vitest`。
