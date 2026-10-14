@@ -1,0 +1,563 @@
+# 播放頁重排（規格 2）Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+>
+> **本專案的執行方式另有規定：** 使用者的 `~/.claude/rules/delegation.md` 優先於上述技能。本計畫以「波」為單位，每一波的單元並行派發給指定的子代理；主代理只撰寫波 0 的契約，不寫其他程式碼。實作與測試由不同的子代理依同一份凍結契約各自撰寫（取代單一執行者的「先寫失敗測試」流程），所以本計畫對元件給的是契約（props、事件、`data-testid`、行為），不是完整的元件程式碼。
+
+**Goal:** 把看課頁改成原型的版面（左側影片加三顆工具按鈕、右側課堂／字幕／教材面板、頂部列開啟的 AI 助教面板），並把播放頁與 `player/**` 的色碼換成設計 token，現行播放功能不倒退。
+
+**Architecture:** 在 `feat/new-ui-migration` 分支分四波。波 0 在 `ui` store 加上 AI 面板狀態並凍結三個新元件的介面；波 1 並行完成版面（`PlayerToolArea`、`PlayerSidePanel`、播放頁、版面檔）、AI 面板、頂部列按鈕與測試；波 2 依檔案並行換色；波 3 更新文件與版本。播放頁的資料與播放邏輯原封不動，新元件只負責排版與轉交事件。
+
+**Tech Stack:** Nuxt 4、Vue 3、PrimeVue 4、Pinia（`pinia-plugin-persistedstate`）、Video.js、Vitest（`nuxt` 環境、happy-dom、`@vue/test-utils`、`@nuxt/test-utils/runtime`）。
+
+**Spec:** `docs/superpowers/specs/2026-10-14-player-relayout-design.md`
+
+## Global Constraints
+
+- 從 `<slot />` 到播放器之間的每一層（含新元件）不得使用 `transform`、`filter`、`backdrop-filter`、`perspective`、`contain`、`will-change`，也不得同時設定定位與 `z-index`。模擬全螢幕的 `position: fixed; z-index: 9999` 設在 `.video-player-wrapper` 本身（`[id].vue` 第 1229–1236 行），必須繼續生效。
+- 頁內 `z-index` 一律小於 90；工具面板用 20（高於影片載入遮罩的 10、11）。
+- 版面與播放頁繼續共用 `useState<boolean>('theater-mode')`，名稱不變。
+- `BaseVideoPlayer.vue` 只允許兩項修改：移除抽屜按鈕（波 1）、控制列的橘色強調換成 token（波 2）。播放、浮水印、畫質、快捷鍵、全螢幕的程式碼不得修改。
+- `[id].vue` 的資料與播放邏輯不得修改，只改 template、樣式，以及任務 1.1 明列的少量狀態。
+- 不另外加 keydown 處理：播放器快捷鍵已在 `BaseVideoPlayer.vue` 第 1164 行略過 INPUT、TEXTAREA 與 contenteditable。
+- 介面文字與程式註解使用繁體中文。Prettier：無分號、單引號、尾隨逗號、寬度 100。既有檔案沿用該檔原本的縮排（`ui.ts`、`AppTopbar.vue`、`[id].vue` 是 2 格；`AiAssistantModal.vue`、`SubtitleHelper.vue`、`AiHistoryTab.vue` 是 4 格）；新檔案用 2 格。
+- 任何檔案與提交訊息都不得出現署名（作者、產生工具、`Co-Authored-By` 等）。
+- 圖示用 PrimeIcons；不新增任何相依套件（不使用 `@vueuse`）。
+- 斷點：播放頁兩欄與單欄的分界是 1024px（`max-width: 1023px` 為單欄）；頂部列的手機斷點維持 768px。
+- 色碼：`<style>` 內用 `var(--c-*)`、`var(--r-*)`、`var(--sh-*)`；半透明用 `rgba(var(--c-*-rgb), a)`；`--c-highlight` 只當標記色，文字用 `--c-highlight-dark`；按鈕不用 `severity="warn"`／`"success"`。
+- 指令：`pnpm` 不在 PATH，一律用 `node_modules/.bin/eslint`、`node_modules/.bin/vitest run`、`node_modules/.bin/nuxt build`；三者不可同時執行。並行的寫入單元不執行 `vitest`，整合後的測試由主代理在每一波的合併驗證統一執行（測試單元除外，見各任務）。
+- 提交時逐一指定檔名或目錄，不使用 `git add -A` 或 `git add docs/`。`tmp/`、`output/`、`docs/*.docx` 不納入。
+
+## Review Focus
+
+規格沒有明說、各單元的測試也不會自然涵蓋，但最可能讓使用者踩到的五種情況。每一項都已指定負責的任務與測試，並回寫到規格。
+
+1. **中文輸入法按 Enter 選字。** 學員用注音或倉頡輸入時，按 Enter 是確認選字，不是送出；現行彈窗用 `@keypress.enter`，選字的 Enter 可能直接送出半句話。預期：`isComposing` 為真的 Enter 不送出。→ 任務 1.2，測試在任務 1.4（`AiAssistantPanel.test.ts`）。
+2. **AI 回覆或歷史讀取還沒回來就切換課堂。** AI 回覆可能要等十幾秒，學員常在等待時點下一堂。預期：上一堂的回覆與歷史不會出現在新課堂的對話裡，「思考中」狀態解除。→ 任務 1.2，測試在任務 1.4。
+3. **劇院模式中按頂部列的 AI助教。** 劇院模式會隱藏右側面板，按下後若什麼都沒發生，學員會以為按鈕壞了。預期：離開劇院模式並顯示 AI 面板。→ 任務 1.1 的播放頁，測試在任務 1.4（`playerLayout.test.ts`）。
+4. **工具面板或 AI 面板開著時進入模擬全螢幕。** iPhone 上點全螢幕時，工具面板不得蓋在播放器上或殘留在畫面外。預期：模擬全螢幕期間工具按鈕與工具面板不顯示，離開後回到原本開啟的工具。→ 任務 1.1（`hideTools` 也涵蓋模擬全螢幕），測試在任務 1.4（`PlayerToolArea.test.ts`），並列入手動檢查 P8。
+5. **沒有教材也沒有課程說明的課堂。** 現行 `CourseDescription` 在兩者皆無時渲染空白，放進「教材」分頁後就是一個空白分頁。預期：顯示「本課堂沒有教材」。→ 任務 2.3，測試在任務 2.4（`CourseDescription.test.ts`）。
+
+另有一項跨任務的實作風險不在上列：工具面板與 AI 面板都改為「首次開啟才掛載、之後以 `v-show` 保留」。若任何一層改用 `v-if` 切換，筆記草稿與 AI 對話會在關閉時遺失；任務 1.4 的測試會檢查這兩點。
+
+## File Structure
+
+| 檔案 | 波 | 動作 | 職責 |
+|---|---|---|---|
+| `app/stores/ui.ts` | 0 | 修改 | 加入 AI 面板開關狀態 |
+| `docs/superpowers/specs/2026-10-14-player-relayout-design.md` | 0 | 修改 | 回寫本計畫與規格的差異 |
+| `app/components/player/PlayerToolArea.vue` | 1 | 新增 | 影片插槽、三顆工具按鈕、工具面板 |
+| `app/components/player/PlayerSidePanel.vue` | 1 | 新增 | 右側面板：☰、三個分頁、AI 面板切換 |
+| `app/pages/courses/[classId]/[id].vue` | 1 | 改寫 template 與樣式 | 組合新元件；移除舊的提示列、橫幅、分頁、Drawer、彈窗 |
+| `app/layouts/default.vue` | 1 | 修改一行 | 看課頁滿版 |
+| `app/components/player/BaseVideoPlayer.vue` | 1、2 | 修改 | 波 1 移除抽屜按鈕；波 2 控制列換色 |
+| `app/components/player/AiAssistantPanel.vue` | 1 | 新增 | AI 對話、新對話、唯讀歷史 |
+| `app/components/player/AiAssistantModal.vue` | 1 | 刪除 | 由 `AiAssistantPanel` 取代 |
+| `app/components/shell/AppTopbar.vue` | 1 | 修改 | 看課頁的 AI助教 按鈕 |
+| `tests/unit/stores/ui.test.ts` | 1 | 修改 | AI 面板狀態 |
+| `tests/unit/components/PlayerToolArea.test.ts`、`PlayerSidePanel.test.ts`、`AiAssistantPanel.test.ts` | 1 | 新增 | 新元件 |
+| `tests/unit/components/AppTopbar.test.ts` | 1 | 修改 | AI助教 按鈕 |
+| `tests/unit/pages/courseQualitySwitch.test.ts` | 1 | 修改 mock 清單 | 被刪除的元件改為新元件 |
+| `tests/unit/pages/playerLayout.test.ts` | 1 | 新增 | 播放頁與新元件的接線 |
+| `app/components/player/QuizPlayer.vue` | 2 | 修改 | 換色 |
+| `app/components/player/NoteTaker.vue`、`SubtitleHelper.vue` | 2 | 修改 | 換色 |
+| `app/components/player/CourseStructure.vue`、`CourseOutline.vue`、`CourseDescription.vue` | 2 | 修改 | 換色；`CourseOutline` 拿掉標題；`CourseDescription` 加空狀態 |
+| `tests/unit/components/CourseOutline.test.ts`、`CourseDescription.test.ts` | 2 | 修改／新增 | 標題移除與空狀態 |
+| `CLAUDE.md` | 3 | 修改 | 播放頁架構、配色例外、遷移狀態 |
+| `app/app.config.ts` | 3 | 修改 | 版本號 |
+
+與規格的四處差異（任務 0.2 回寫到規格）：
+
+- `PlayerToolArea` 的 `hideTools` 在劇院模式**與模擬全螢幕**時都為 true（規格只寫劇院模式）。
+- 劇院模式中開啟 AI 面板時，播放頁離開劇院模式（規格沒有提到）。
+- `AiAssistantPanel` 的送出改為 `keydown.enter` 且略過 `isComposing`（規格沿用現行行為，現行是 `keypress.enter`）。
+- `CourseDescription` 在沒有課程說明也沒有講義時顯示「本課堂沒有教材」（規格把它列為只換色）。
+
+---
+
+## 波 0：凍結契約（主代理）
+
+### Task 0.1：`ui.ts` 加入 AI 面板狀態
+
+**Files:**
+- Modify: `app/stores/ui.ts`
+
+**Interfaces:**
+- Produces: `useUiStore()` 的 `isAiPanelOpen: boolean`、`openAiPanel(): void`、`closeAiPanel(): void`、`toggleAiPanel(): void`
+
+- [ ] **Step 1：** 在 `isMobileNavOpen` 的宣告之後加入
+
+```ts
+  /** 看課頁右側的 AI 助教面板是否開啟；不持久化 */
+  const isAiPanelOpen = ref(false)
+```
+
+- [ ] **Step 2：** 在 `closeDialog` 之後加入
+
+```ts
+  function openAiPanel() {
+    isAiPanelOpen.value = true
+  }
+
+  function closeAiPanel() {
+    isAiPanelOpen.value = false
+  }
+
+  function toggleAiPanel() {
+    isAiPanelOpen.value = !isAiPanelOpen.value
+  }
+```
+
+- [ ] **Step 3：** 回傳值改為
+
+```ts
+  return {
+    isLoggingOut,
+    activeDialog,
+    dialogTargetId,
+    isSidebarCollapsed,
+    isMobileNavOpen,
+    isAiPanelOpen,
+    openDialog,
+    closeDialog,
+    openAiPanel,
+    closeAiPanel,
+    toggleAiPanel
+  }
+```
+
+`persist.pick` 維持 `['isSidebarCollapsed']`，不得更動。
+
+### Task 0.2：回寫規格差異
+
+**Files:**
+- Modify: `docs/superpowers/specs/2026-10-14-player-relayout-design.md`
+
+- [ ] **Step 1：** `PlayerToolArea` 介面的 `hideTools` 註解改為「劇院模式或模擬全螢幕時為 true」，行為一節的 `hideTools` 項目同步修改。
+- [ ] **Step 2：** `PlayerSidePanel` 行為一節之後，加入播放頁的一項行為：「`uiStore.isAiPanelOpen` 由 false 變 true 且劇院模式開啟時，播放頁把 `theater-mode` 設為 false。」
+- [ ] **Step 3：** `AiAssistantPanel` 對話一節加入：「按 Enter 送出（`keydown.enter`）；`event.isComposing` 為 true 時（輸入法選字中）不送出。」
+- [ ] **Step 4：** 「不在範圍內」最後一項的例外清單加上「`CourseDescription` 在沒有課程說明也沒有講義時顯示『本課堂沒有教材』」；「自動測試」一節加上對應的測試。
+
+### Task 0.3：驗證並提交波 0
+
+- [ ] **Step 1：** 派 quick-tasks（haiku）依序執行 `node_modules/.bin/eslint app/stores/ui.ts`、`node_modules/.bin/vitest run tests/unit/stores/ui.test.ts`。預期：0 個錯誤；既有的 ui store 測試全部通過。全專案基準（2026-10-14 量測）：46 個測試檔、677 個測試全部通過；lint 0 個錯誤、214 個既有警告。
+- [ ] **Step 2：** 派 code-reviewer（sonnet）審查波 0 的 diff（共用契約，依 `delegation.md` 需審查）。
+- [ ] **Step 3：** 檢查即將提交的檔案不含金鑰、token、`.env` 內容後提交
+
+```bash
+git add docs/superpowers/plans/2026-10-14-player-relayout.md docs/superpowers/specs/2026-10-14-player-relayout-design.md app/stores/ui.ts
+git commit -m "feat: freeze player relayout contracts (AI panel state)"
+```
+
+---
+
+## 波 1：版面、AI 面板、頂部列、測試（四個單元並行）
+
+### Task 1.1：播放頁版面（單元 1A，ui-designer / opus）
+
+**Files:**
+- Create: `app/components/player/PlayerToolArea.vue`、`app/components/player/PlayerSidePanel.vue`
+- Modify: `app/pages/courses/[classId]/[id].vue`（template 與 `<style>` 改寫；`<script>` 只做 Step 5 列出的修改）、`app/layouts/default.vue`（只改一行）、`app/components/player/BaseVideoPlayer.vue`（只移除抽屜按鈕）
+
+**May read（不得修改）:** 規格全文、`app/stores/ui.ts`、`app/assets/styles/tokens.scss`、`tailwind.config.ts`、`app/components/player/{CourseStructure,CourseOutline,QuizPlayer,NoteTaker,SubtitleHelper,CourseDescription}.vue`、`app/components/player/AiAssistantPanel.vue`（由單元 1B 同時撰寫，只依任務 1.2 的介面使用）、`app/components/shell/AnnouncementsDialog.vue`（樣式寫法參考）。
+
+**Interfaces:**
+- Consumes:
+  - `useUiStore()`：`isAiPanelOpen`、`closeAiPanel()`
+  - `AiAssistantPanel` props：`videoName: string`、`courseSeq: string`、`subjectName: string`（任務 1.2）
+  - 子元件現行的 props 與 emits（見規格「凍結的介面」各表）
+- Produces（測試依此撰寫，名稱不得更動）:
+
+**`PlayerToolArea.vue`**
+
+| 項目 | 契約 |
+|---|---|
+| props | `videoName: string`、`subjectString: string`、`courseSeq: string`、`courName: string`、`currentTime: number`、`hideTools?: boolean`（預設 `false`） |
+| emits | `jump: [seconds: number]`，由 `NoteTaker` 的 `jump` 轉發（只轉第一個參數） |
+| 插槽 | `default`：影片區 |
+| 根元素 | `<div data-testid="player-tool-area" class="player-tool-area">`；有工具開啟時加上 class `has-open-tool` |
+| 影片格 | 插槽包在 `<div class="tool-stage">` 內 |
+| 按鈕列 | `hideTools` 為假時渲染 `<div data-testid="tool-buttons">`，內含三個 `<button type="button">`：`data-testid="tool-btn-outline"` 文字「重點摘要」、`tool-btn-quiz`「隨堂測驗」、`tool-btn-notes`「電子筆記」；開啟中的按鈕有 class `is-active` 與 `aria-pressed="true"`，其餘 `aria-pressed="false"` |
+| 開關 | 點擊未開啟的按鈕 → 開啟該工具（同時關閉其他工具）；點擊開啟中的按鈕 → 關閉 |
+| 工具面板 | `<section data-testid="tool-panel" class="tool-panel">`，以 `v-show="activeTool !== null && !hideTools"` 控制；標題列 `<h2 data-testid="tool-panel-title">` 顯示「重點摘要」「隨堂測驗」「電子筆記」之一；`<button type="button" data-testid="tool-panel-close" aria-label="關閉">` 點擊後關閉 |
+| 掛載 | 每個工具第一次開啟時才渲染（`v-if="mounted.<tool>"`），之後以 `v-show="activeTool === '<tool>'"` 切換；外層分別為 `<div data-testid="tool-content-outline">`、`tool-content-quiz`、`tool-content-notes`。關閉、切換、`hideTools` 都不卸載已掛載的工具 |
+| 子元件 | `outline` → `<CourseOutline :video-name="videoName" />`；`quiz` → `<QuizPlayer :video-name="videoName" :subject-string="subjectString" :course-seq="courseSeq" :cour-name="courName" />`；`notes` → `<NoteTaker :subject-string="subjectString" :course-seq="courseSeq" :video-name="videoName" :current-time="currentTime" @jump="(s) => emit('jump', s)" />` |
+| `hideTools` | 為真時按鈕列與工具面板都不顯示，但 `activeTool` 保留；變回假時恢復原本開啟的工具 |
+| 排版（桌面 ≥ 1024px） | 根元素是單欄 grid，**不設定 `position`**。`.tool-stage` 與 `.tool-panel` 都是 `grid-area: 1 / 1`；`.tool-panel` 加 `z-index: 20`，背景 `--c-surface`，內容區 `overflow-y: auto`，高度等於影片格。按鈕列在第 2 列，三顆按鈕等寬 |
+| 排版（< 1024px） | `.tool-panel` 改為 `grid-area: 3 / 1`，位於按鈕列下方，高度依內容，不蓋住影片 |
+| 配色 | 全部使用 token：按鈕底 `--c-surface`、邊框 `--c-border`，選中時邊框與文字 `--c-primary`、底色 `--c-primary-xl`；面板標題列底 `--c-bg`；圓角 `--r-*`；陰影 `--sh-*` |
+
+**`PlayerSidePanel.vue`**
+
+| 項目 | 契約 |
+|---|---|
+| props | `videos: ApiVideoItem[]`、`activeVideoFile: string`、`classId: string`、`courseTitle: string`、`totalDuration: string`、`globalProgress: number`、`favoriteIds: string[]`、`favoriteLoading: boolean`、`currentTime: number`、`courseSeq: string`、`subjectName: string`、`collapsed: boolean`、`locked: boolean` |
+| emits | `navigate: [videoFile: string]`、`'toggle-favorite': [videoFile: string]`、`jump: [seconds: number]`、`'update:collapsed': [value: boolean]` |
+| 根元素 | `<aside data-testid="player-side-panel" class="player-side-panel">`；`collapsed` 為真時加上 class `is-collapsed` |
+| ☰ | `<button type="button" data-testid="side-panel-toggle">`，`aria-label` 為「收合面板」（展開時）或「展開面板」（收合時），`aria-expanded` 為 `!collapsed`；點擊 emit `update:collapsed(!collapsed)`。< 1024px 以 CSS 隱藏 |
+| 分頁列 | `<div role="tablist" data-testid="side-tabs">` 內三個 `<button type="button" role="tab">`：`data-testid="side-tab-lessons"` 文字「課堂」、`side-tab-subtitles`「字幕」、`side-tab-materials`「教材」；選中者 `aria-selected="true"` 與 class `is-active`。預設選中「課堂」 |
+| 分頁內容 | `data-testid="side-content-lessons"`、`side-content-subtitles`、`side-content-materials`；第一次選中時才渲染（`lessons` 一開始就渲染），之後以 `v-show` 切換 |
+| 課堂 | `<CourseStructure :videos :active-video-file :class-id :course-title :total-duration :global-progress :favorite-ids :loading="favoriteLoading" @navigate @toggle-favorite />`，事件原樣轉發。`locked` 為真時 `side-content-lessons` 加上 class `is-locked`（`pointer-events: none; opacity: 0.6`） |
+| 字幕 | `<SubtitleHelper :current-time="currentTime" @jump="(s) => emit('jump', s)" />` |
+| 教材 | `<CourseDescription :video-name="activeVideoFile" />` |
+| AI 面板 | `uiStore.isAiPanelOpen` 第一次為真時才渲染 `<AiAssistantPanel :video-name="activeVideoFile" :course-seq="courseSeq" :subject-name="subjectName" />`，外層 `<div data-testid="side-ai">`，之後以 `v-show="uiStore.isAiPanelOpen"` 切換。AI 面板顯示時，分頁列與分頁內容的外層 `<div data-testid="side-tabs-area">` 以 `v-show` 隱藏（不卸載）；關閉後回到原本選中的分頁 |
+| 收合 | `collapsed` 為真時只顯示 ☰；`side-tabs-area` 與 `side-ai` 以 `v-show` 隱藏 |
+| 自動展開 | `watch(() => uiStore.isAiPanelOpen)`：由假變真且 `collapsed` 為真時 emit `update:collapsed(false)` |
+| 手機捲動 | 由假變真且 `window.matchMedia('(max-width: 1023px)').matches` 時，`nextTick` 後對根元素呼叫 `scrollIntoView({ block: 'start', behavior: 'smooth' })` |
+| 排版（桌面） | 寬 380px（收合時 48px）；`position: sticky; top: 1rem; height: calc(100vh - 2rem)`，**不設 `z-index`**；內容區 `overflow-y: auto` |
+| 排版（< 1024px） | 全寬卡片，一般排版，高度依內容；`collapsed` 視為假（`is-collapsed` 的樣式只在 ≥ 1024px 生效） |
+| 配色 | 全部使用 token；選中的分頁底色 `--c-surface`、文字 `--c-primary`，分頁列底 `--c-bg` |
+
+- [ ] **Step 1：** 以瀏覽器開啟原型 `https://www01.public.com.tw/AIPilot/Web8/index.html`，點第一堂課，截取：預設畫面、重點摘要開啟、字幕分頁、教材分頁、AI助教 開啟、☰ 收合，作為外觀參考。原型只有桌面版；手機版依本任務的契約設計。
+- [ ] **Step 2：** 建立 `PlayerToolArea.vue`，符合上方契約表的每一列。
+- [ ] **Step 3：** 建立 `PlayerSidePanel.vue`，符合上方契約表的每一列。`AiAssistantPanel.vue` 由單元 1B 同時撰寫，只依介面匯入。
+- [ ] **Step 4：** 改寫 `[id].vue` 的 template。保留：三個載入／錯誤／空狀態區塊、`.video-player-wrapper` 整塊（含兩個遮罩與 `BaseVideoPlayer` 的全部屬性與事件，**移除 `@open-drawer`**）。結構：
+
+```vue
+<div v-else :class="['player-page', { 'is-theater': isTheaterMode }]">
+  <div :class="['player-layout', { 'theater-mode': isTheaterMode, 'side-collapsed': isSidePanelCollapsed }]">
+    <PlayerToolArea
+      class="player-main"
+      :video-name="activeVideoFile"
+      :subject-string="subjectstring"
+      :course-seq="courseseq"
+      :cour-name="activeVideoTitle"
+      :current-time="currentTime"
+      :hide-tools="isTheaterMode || isFakeFullscreen"
+      @jump="handleJumpTime"
+    >
+      <div class="video-player-wrapper">…（原樣保留）…</div>
+    </PlayerToolArea>
+
+    <PlayerSidePanel
+      v-show="!isTheaterMode"
+      v-model:collapsed="isSidePanelCollapsed"
+      class="player-side"
+      :videos="siblingCourses"
+      :active-video-file="activeVideoFile"
+      :class-id="courseseq"
+      :course-title="courseTitle"
+      :total-duration="totalDurationText"
+      :global-progress="computedGlobalProgress"
+      :favorite-ids="favoriteIds"
+      :favorite-loading="isFavoriteLoading"
+      :current-time="currentTime"
+      :course-seq="courseseq"
+      :subject-name="courseTitle"
+      :locked="videoLoading"
+      @navigate="handleVideoSwitch"
+      @toggle-favorite="toggleFavorite"
+      @jump="handleJumpTime"
+    />
+  </div>
+</div>
+```
+
+移除：`.now-playing-bar`、`.ai-ask-banner`、`.content-tabs`（含 `Tabs`）、`.sidebar`、行動版 `Drawer`、`AiAssistantModal`。
+
+- [ ] **Step 5：** `[id].vue` 的 `<script>` 只做下列修改，其餘一行不動：
+  - 匯入改為 `PlayerToolArea`、`PlayerSidePanel`、`useUiStore`；移除 `CourseStructure`、`NoteTaker`、`QuizPlayer`、`SubtitleHelper`、`CourseDescription`、`CourseOutline`、`AiAssistantModal` 的匯入。
+  - 移除 `isDrawerVisible`、`isAiChatOpen`、`openDrawer`，以及 `handleVideoSwitch` 中的 `isDrawerVisible.value = false` 那一行。
+  - 新增 `const uiStore = useUiStore()` 與 `const isSidePanelCollapsed = ref(false) // 右側面板收合（☰），不持久化`。
+  - 新增
+
+```ts
+// 劇院模式中開啟 AI 助教面板：離開劇院模式，讓面板看得到
+watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
+  if (open && isTheaterMode.value) isTheaterMode.value = false
+})
+```
+
+  - `onUnmounted` 內在 `isFakeFullscreen.value = false` 之後加入 `uiStore.closeAiPanel()`。
+- [ ] **Step 6：** 改寫 `[id].vue` 的 `<style>`：
+  - `.player-page` 取消 `max-width: 1300px`，padding 改為 `1rem`（劇院模式 0）；影片上方不留額外空白。
+  - `.player-layout`：桌面 `grid-template-columns: minmax(0, 1fr) 380px; gap: 1.25rem`；`.side-collapsed` 時第二欄 48px；劇院模式單欄；`max-width: 1023px` 單欄。
+  - 影片格：`aspect-ratio: 16 / 9`，`max-height: calc(100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem)`（按鈕列高度固定 3.25rem、影片與按鈕列間距 0.75rem、頁面上下 padding 各 1rem），超過時以高度為準縮小並水平置中；背景 `#000`、圓角 `var(--r-lg)`。按鈕列高度與間距必須與 `PlayerToolArea` 的樣式一致，兩處都加註解互相指向。
+  - 模擬全螢幕區塊（`.fake-fullscreen-mode`）：保留 `.video-player-wrapper` 的 fixed／9999 規則與 `.video-js` 的覆寫；把隱藏舊元素的規則（`.now-playing-bar`、`.sidebar`、`.ai-ask-banner`、`.content-tabs`、`:deep(.vjs-drawer-button)`）改為隱藏 `.player-side`；`.player-layout` 的單欄與 `gap: 0` 規則保留。
+  - 刪除只屬於已移除元素的樣式。新寫的樣式只用 token，例外是影片背景的 `#000`。
+- [ ] **Step 7：** `app/layouts/default.vue`：`<main class="layout-main" :class="{ 'fluid-width': isTheaterMode }">` 改為 `:class="{ 'fluid-width': isTheaterMode || isPlayerRoute }"`。其他部分不得修改。
+- [ ] **Step 8：** `BaseVideoPlayer.vue`：刪除 `drawerBtn` 的建立與點擊處理（約第 1385–1399 行）、兩處插入（`insertBefore(drawerBtn, …)` 與 `appendChild(drawerBtn)`）、`defineEmits` 中的 `'open-drawer'`、以及只屬於 `.vjs-drawer-button` 的樣式（約第 2056–2103 行）。`.vjs-mobile-only`、`.vjs-desktop-only` 的規則保留（其他按鈕仍在使用）。執行 `grep -n "drawer" app/components/player/BaseVideoPlayer.vue`，預期沒有輸出。
+- [ ] **Step 9：** 執行 `node_modules/.bin/eslint app/components/player app/pages/courses app/layouts/default.vue`，預期 0 個錯誤。
+- [ ] **Step 10：** 依標準格式回報。Verified 必須包含步驟 8、9 的指令與結果，以及堆疊層的自我檢查：列出 `.layout-main` 到 `.video-player-wrapper` 之間每一層元素的 `position`、`z-index`、`overflow`、`transform`。
+
+**Out of scope：** 工具元件與 `CourseStructure` 的內部樣式與色碼（波 2）、`AiAssistantPanel.vue`、`AppTopbar.vue`、任何測試檔、`[id].vue` 中 Step 5 以外的邏輯、`BaseVideoPlayer.vue` 中抽屜按鈕以外的任何程式碼。
+
+### Task 1.2：AI 助教面板（單元 1B，implementer / sonnet）
+
+**Files:**
+- Create: `app/components/player/AiAssistantPanel.vue`
+- Delete: `app/components/player/AiAssistantModal.vue`
+
+**May read（不得修改）:** 規格全文、`app/components/player/AiAssistantModal.vue`（刪除前作為邏輯來源）、`app/components/student-area/AiHistoryTab.vue`（第 260–315 行，歷史請求與解析）、`app/components/shell/AnnouncementsDialog.vue`（序號計數器的寫法）、`app/stores/ui.ts`、`app/types/ai.ts`、`app/types/student-area.ts`（`ApiAiHistoryResponse`、`ApiAiHistoryMessageItem`）、`app/utils/apiPolicy.ts`、`app/assets/styles/tokens.scss`、`app/components/ui/EmptyState.vue`。
+
+**Interfaces:**
+- Consumes：`useUiStore().closeAiPanel()`、`useBackendApi()` 的 `post`、`API_TIMEOUT.ai`、`marked`
+- Produces（測試依此撰寫，名稱不得更動）:
+
+| 項目 | 契約 |
+|---|---|
+| props | `videoName: string`、`courseSeq: string`、`subjectName: string` |
+| emits | 無；× 呼叫 `uiStore.closeAiPanel()` |
+| 根元素 | `<section data-testid="ai-panel" class="ai-panel">` |
+| 標題列 | 「AI 助教」、`<span data-testid="ai-subject-tag">{{ subjectName }}</span>`、`<button type="button" data-testid="ai-new-chat">＋ 新對話</button>`、`<button type="button" data-testid="ai-history-toggle" aria-label="歷史問答">`（時鐘圖示 `pi pi-history`，歷史檢視中 `aria-pressed="true"`）、`<button type="button" data-testid="ai-close" aria-label="關閉">` |
+| 問候語 | 第一則訊息，`role: 'assistant'`，內容「你好！我是你的 AI 助教。有任何關於課程內容的問題都可以問我喔！」 |
+| 訊息 | 每則 `<div data-testid="ai-message">`，學生加 class `is-user`、AI 加 class `is-assistant`；AI 內容以 `marked.parse` 轉成 HTML 後 `v-html`（`breaks: true, gfm: true`，與現行相同） |
+| 輸入 | 原生 `<input data-testid="ai-input" type="text" placeholder="請輸入您的問題...">`（`v-model`）；`<button type="button" data-testid="ai-send">發送</button>` |
+| 送出條件 | 點擊 `ai-send`，或在 `ai-input` 上 `keydown.enter` 且 `event.isComposing` 為假；內容 `trim()` 後為空或發問中時不送出 |
+| 發問請求 | `post('/ai-talk/ask', { video_name: videoName, course_seq: courseSeq, question, session_id }, { timeout: API_TIMEOUT.ai })`；第一次 `session_id` 為 `null` |
+| 發問成功 | `data.error_code === 0`：若 `data.data.session_id` 有值則存起來；推入 AI 訊息 `data.data.answer`，沒有內容時用「抱歉，我無法回答這個問題。」 |
+| 發問失敗 | 拋錯或 `error_code !== 0`：推入 AI 訊息「抱歉，請稍後再嘗試發問。」 |
+| 發問中 | 停用 `ai-input` 與 `ai-send`，顯示 `<div data-testid="ai-thinking">AI 助教思考中...</div>` |
+| 重設 | 點擊 `ai-new-chat`，或 `videoName` 改變：訊息回到只有問候語、`session_id` 設為 `null`、清空輸入、發問中狀態解除、離開歷史檢視；以序號計數器丟棄重設前送出的請求回應 |
+| 保留 | 面板只是被隱藏時（父層 `v-show`），訊息與 `session_id` 不變 |
+| 歷史檢視 | 點擊 `ai-history-toggle` 切換；歷史檢視時對話區與輸入列隱藏（`v-show`，不卸載），改顯示 `<div data-testid="ai-history">`，內有 `<button type="button" data-testid="ai-history-back">返回對話</button>` |
+| 歷史請求 | 每次進入歷史檢視都送出 `post('/ai-talk/history', payload)`；`payload = { video_name: videoName, page: 1, per_page: 100 }`，`Number.parseInt(String(courseSeq).split('_')[0], 10)` 為有限數字時加上 `course_seq` |
+| 歷史解析 | 與 `AiHistoryTab.vue` 相同：`error_code === 0` 且有 `data` 時，`data` 是陣列就直接用，否則用 `data.list ?? []`；`role_text === 'student'` 或 `role === 0` 為學生，其餘為 AI；內容取 `context ?? ''`。`error_code !== 0` 視為失敗 |
+| 歷史呈現 | 每則 `<div data-testid="ai-history-item">`，學生加 `is-user`、AI 加 `is-assistant`，AI 內容同樣以 markdown 呈現 |
+| 歷史狀態 | 載入中 `<div data-testid="ai-history-loading">`（ProgressSpinner）；空資料 `<div data-testid="ai-history-empty">本課堂還沒有問答紀錄</div>`；失敗 `<div data-testid="ai-history-error">讀取失敗，請稍後再試</div>` 加 `<button type="button" data-testid="ai-history-retry">重試</button>`（重新送出歷史請求） |
+| 歷史過期 | 以序號計數器丟棄過期回應：離開歷史檢視、`videoName` 改變、重試之後，先前的歷史回應不得改變畫面 |
+| 捲動 | 新訊息加入後捲到對話區底部（沿用現行 `scrollToBottom`） |
+| 排版 | 填滿父層高度：標題列、內容區（`flex: 1; min-height: 0; overflow-y: auto`）、輸入列。不使用 `Teleport`、`position: fixed`、`backdrop-filter`、`z-index` |
+| 配色 | 全部使用 token；學生泡泡底 `--c-primary`、文字 `--c-text-inverse`；AI 泡泡底 `--c-bg`；發送按鈕 `--c-accent`；科目標籤 `--c-ai-light` 底、`--c-ai` 字 |
+
+- [ ] **Step 1：** 讀 `AiAssistantModal.vue` 的 `<script>`，確認發問、`session_id`、`marked`、`scrollToBottom` 的現行寫法。
+- [ ] **Step 2：** 建立 `AiAssistantPanel.vue`，符合上方契約表的每一列。
+- [ ] **Step 3：** 刪除 `AiAssistantModal.vue`。執行 `grep -rn "AiAssistantModal" app`，預期只剩 `app/pages/courses/[classId]/[id].vue`（由單元 1A 同時移除）或沒有輸出。
+- [ ] **Step 4：** 執行 `node_modules/.bin/eslint app/components/player/AiAssistantPanel.vue`，預期 0 個錯誤。
+- [ ] **Step 5：** 依標準格式回報。
+
+**Out of scope：** `[id].vue`、`PlayerSidePanel.vue`、`AiHistoryTab.vue`、`app/types/**`、任何測試檔。不修改 `marked` 的使用方式以外的任何 markdown 處理（`v-html` 的來源與現行相同）。
+
+### Task 1.3：頂部列的 AI助教 按鈕（單元 1C，ui-tweaks / sonnet）
+
+**Files:**
+- Modify: `app/components/shell/AppTopbar.vue`
+
+**May read（不得修改）:** `app/stores/ui.ts`、`app/assets/styles/tokens.scss`、`app/layouts/default.vue`（`isPlayerRoute` 的寫法）。
+
+**Interfaces:**
+- Consumes：`useUiStore()` 的 `isAiPanelOpen`、`toggleAiPanel()`；`useRoute()`
+- Produces：
+
+| 項目 | 契約 |
+|---|---|
+| 顯示條件 | `const isPlayerRoute = computed(() => route.path.startsWith('/courses/'))`；為真時才渲染 |
+| 元素 | `<button type="button" data-testid="topbar-ai" class="topbar-ai" aria-label="AI助教" title="AI助教" :aria-pressed="uiStore.isAiPanelOpen ? 'true' : 'false'" @click="uiStore.toggleAiPanel()">`，內含 `<i class="pi pi-sparkles" aria-hidden="true" />` 與 `<span class="topbar-ai__text">AI助教</span>` |
+| 位置 | `.topbar-actions` 內的第一個元素（`<SpeedTest />` 之前），也就是科目選單右側、測速左側 |
+| 樣式 | 底色 `var(--c-ai)`、文字 `var(--c-text-inverse)`、圓角 `var(--r-sm)`、高度 2.25rem；`aria-pressed="true"` 時加上 `box-shadow: inset 0 0 0 2px rgba(var(--c-primary-rgb), 0.35)`；`:focus-visible` 外框同 `.topbar-btn` |
+| 手機（≤ 768px） | `.topbar-ai__text` 隱藏，只剩圖示，點擊區至少 40×40px |
+
+- [ ] **Step 1：** 依上表修改 `AppTopbar.vue`。其他按鈕、`data-testid`、邏輯不得更動。
+- [ ] **Step 2：** 執行 `node_modules/.bin/eslint app/components/shell/AppTopbar.vue`，預期 0 個錯誤。
+- [ ] **Step 3：** 依標準格式回報。
+
+**Out of scope：** `AppTopbar.vue` 中與 AI助教 按鈕無關的部分、其他 shell 元件、測試檔。
+
+### Task 1.4：波 1 測試（單元 1D，test-writer / sonnet）
+
+**Files:**
+- Create: `tests/unit/components/PlayerToolArea.test.ts`、`tests/unit/components/PlayerSidePanel.test.ts`、`tests/unit/components/AiAssistantPanel.test.ts`、`tests/unit/pages/playerLayout.test.ts`
+- Modify: `tests/unit/stores/ui.test.ts`（只新增測試）、`tests/unit/components/AppTopbar.test.ts`（只新增測試與必要的 `useRoute` mock）、`tests/unit/pages/courseQualitySwitch.test.ts`（只改 mock 清單）
+
+**May read（不得修改）:** 本計畫的任務 0.1、1.1、1.2、1.3（契約）、`app/stores/ui.ts`、`tests/unit/components/AnnouncementsDialog.test.ts`（`mockNuxtImport('useRoute', …)` 與序號計數器的測法）、`tests/unit/components/CourseOutline.test.ts`（`deferred()` 的寫法）、`tests/unit/pages/courseQualitySwitch.test.ts`（播放頁的 mock 組合）。實作檔由其他單元同時撰寫，可能尚未存在；測試只依契約撰寫，不得為了讓測試通過而調整契約。
+
+寫法慣例：`vi.mock('~/composables/useBackendApi', …)` 模擬後端；每個測試前 `setActivePinia(createPinia())`；元件用 `mount` 或 `mountSuspended`；子元件（`CourseOutline`、`QuizPlayer`、`NoteTaker`、`SubtitleHelper`、`CourseDescription`、`CourseStructure`、`AiAssistantPanel`）在測試父層元件時以 `vi.mock` 換成帶 `name` 與 props／emits 宣告的 stub；測試描述使用繁體中文。
+
+必須涵蓋的案例：
+
+| 檔案 | 案例 → 預期 |
+|---|---|
+| `ui.test.ts`（新增） | 初始 `isAiPanelOpen` 為假；`openAiPanel()` 後為真；`closeAiPanel()` 後為假；`toggleAiPanel()` 兩次後回到假；以 `createPinia().use(createPersistedState())`（`pinia-plugin-persistedstate`）建立 store，`openAiPanel()` 與 `isSidebarCollapsed = true` 後 `localStorage.getItem('ui')` 解析出的物件有 `isSidebarCollapsed` 但沒有 `isAiPanelOpen` |
+| `PlayerToolArea.test.ts` | 預設 `tool-panel` 不可見、三顆按鈕 `aria-pressed="false"`、沒有任何 `tool-content-*`；點 `tool-btn-notes` → `tool-panel` 可見、標題「電子筆記」、`tool-btn-notes` 有 `is-active` 與 `aria-pressed="true"`、根元素有 `has-open-tool`；再點一次 → 面板不可見；點 `tool-btn-quiz` 再點 `tool-btn-outline` → 標題「重點摘要」，`tool-content-quiz` 仍存在但不可見；點 `tool-panel-close` → 面板不可見，`tool-content-*` 仍存在；**筆記草稿保留**：開啟電子筆記、關閉、再開啟 → `NoteTaker` stub 是同一個元件實例（掛載次數為 1）；`hideTools` 為真 → 沒有 `tool-buttons`、面板不可見；`hideTools` 從真變回假 → 原本開啟的工具重新可見；`NoteTaker` stub emit `jump(42, 'x')` → 元件 emit `jump` 的參數為 `[42]`；props 正確轉交給三個子元件；插槽內容有渲染 |
+| `PlayerSidePanel.test.ts` | 預設 `side-tab-lessons` 為 `aria-selected="true"`、`side-content-lessons` 可見，沒有 `side-content-subtitles`、`side-content-materials`；點 `side-tab-materials` → `side-content-materials` 可見、`CourseDescription` stub 收到 `videoName` 等於 `activeVideoFile`；再點 `side-tab-lessons` → `side-content-materials` 仍存在但不可見；`CourseStructure` stub emit `navigate('V2')` 與 `toggle-favorite('V3')` → 元件以相同參數轉發；`favoriteLoading` 轉成 `CourseStructure` 的 `loading`；`SubtitleHelper` stub emit `jump(7)` → 元件 emit `jump(7)`；`locked` 為真 → `side-content-lessons` 有 `is-locked`；點 `side-panel-toggle` → emit `update:collapsed` 為 `[true]`，`collapsed` 為真時 `aria-label` 為「展開面板」、根元素有 `is-collapsed`；`uiStore.openAiPanel()` → `side-ai` 可見、`side-tabs-area` 不可見、`AiAssistantPanel` stub 收到 `videoName`、`courseSeq`、`subjectName`；先選「字幕」再開啟後關閉 AI 面板 → 回到 `side-tab-subtitles` 選中；**AI 對話保留**：開啟、關閉、再開啟 → `AiAssistantPanel` stub 掛載次數為 1；`collapsed` 為真時 `openAiPanel()` → emit `update:collapsed` 為 `[false]`；`collapsed` 為假時 `openAiPanel()` → 沒有 emit `update:collapsed`；`window.matchMedia` 模擬為 `(max-width: 1023px)` 符合時，`openAiPanel()` 後根元素的 `scrollIntoView` 被呼叫一次，不符合時不呼叫 |
+| `AiAssistantPanel.test.ts` | 初始只有一則 `ai-message`（`is-assistant`，問候語）；輸入「問題一」點 `ai-send` → `post` 被呼叫一次，參數為 `'/ai-talk/ask'`、`{ video_name: 'V1', course_seq: '100', question: '問題一', session_id: null }`、`{ timeout: API_TIMEOUT.ai }`；回應 `{ data: { error_code: 0, data: { answer: '答案', session_id: 'S1' } } }` → 出現 `is-user`「問題一」與 `is-assistant`「答案」；第二次發問的 `session_id` 為 `'S1'`；只輸入空白不送出；**輸入法**：在 `ai-input` 觸發 `keydown`（`key: 'Enter'`、`isComposing: true`）不送出，`isComposing: false` 送出；發問中 `ai-thinking` 存在、`ai-send` 停用、再按 Enter 不會送第二次；回應 `error_code: 1` 或 `post` 拒絕 → 出現「抱歉，請稍後再嘗試發問。」；點 `ai-new-chat` → 回到只有問候語、下一次發問的 `session_id` 為 `null`；**過期回應**：發問後（以 `deferred()` 暫停）改 `videoName` 為 'V2'，再讓回應完成 → 畫面只有問候語、沒有 `ai-thinking`；點 `ai-close` → `uiStore.isAiPanelOpen` 為假；點 `ai-history-toggle` → `post` 以 `'/ai-talk/history'` 與 `{ video_name: 'V1', page: 1, per_page: 100, course_seq: 100 }` 呼叫，載入中有 `ai-history-loading`；`courseSeq` 為 `'abc'` 時 payload 沒有 `course_seq`；`courseSeq` 為 `'123_9'` 時 `course_seq` 為 123；回應 `data` 為陣列與 `{ list }` 兩種形式都能顯示 `ai-history-item`，`role_text: 'student'` 與 `role: 0` 為 `is-user`；空陣列 → `ai-history-empty`；`error_code: 1` 或拒絕 → `ai-history-error`，點 `ai-history-retry` → 再送一次請求，成功後顯示項目；**歷史過期**：進入歷史（回應暫停）→ 點 `ai-history-back` → 讓回應完成 → 再進入歷史時顯示的是第二次請求的結果；點 `ai-history-back` → 對話內容與進入歷史前相同 |
+| `AppTopbar.test.ts`（新增） | 以 `mockNuxtImport('useRoute', …)` 提供可變的 `path`：`/myCourses` 時沒有 `topbar-ai`；`/courses/100/SUBJ` 時有 `topbar-ai`；點擊後 `uiStore.isAiPanelOpen` 為真且 `aria-pressed="true"`，再點一次為假；`topbar-ai` 位於 `.topbar-actions` 的第一個子元素。既有案例必須照樣通過 |
+| `courseQualitySwitch.test.ts`（只改 mock） | `vi.mock('~/components/player/AiAssistantModal.vue', heavyStub)` 改為 `vi.mock('~/components/player/AiAssistantPanel.vue', heavyStub)`；其他 mock 與既有案例不變（`CourseStructure` 的 stub 仍由 `findComponent({ name: 'CourseStructure' })` 找到，`PlayerSidePanel` 是真實元件並轉發 `navigate`） |
+| `playerLayout.test.ts` | 沿用 `courseQualitySwitch.test.ts` 的 mock 組合（`BaseVideoPlayer`、`CourseStructure`、各工具元件、`AiAssistantPanel`、`useBackendApi`、`axios`、`useSubtitles`）掛載播放頁：有 `player-tool-area` 與 `player-side-panel`；沒有 `.now-playing-bar`、`.ai-ask-banner`、`.content-tabs`；`useState('theater-mode')` 為真時 `PlayerToolArea` 收到 `hideTools` 為真、`player-side-panel` 不可見；`BaseVideoPlayer` stub emit `toggle-fake-fullscreen` 後 `hideTools` 為真；劇院模式為真時 `uiStore.openAiPanel()` → `theater-mode` 變為假；`PlayerSidePanel` 收到的 `locked` 等於影片載入中狀態（切換課堂期間為真）；點 `side-panel-toggle` 後 `player-side-panel` 有 `is-collapsed`；頁面卸載後 `uiStore.isAiPanelOpen` 為假 |
+
+- [ ] **Step 1：** 依上表撰寫四個新測試檔與三個既有檔的修改。
+- [ ] **Step 2：** 執行 `node_modules/.bin/vitest run tests/unit/stores/ui.test.ts`。只依賴波 0 已提交的程式碼，預期全部通過。
+- [ ] **Step 3：** 其餘測試依賴同一波的實作，可能尚未存在。能跑就跑並回報結果；因實作檔不存在而失敗的，在 Open items 列出檔名。不得為了通過而放寬斷言。
+- [ ] **Step 4：** 依標準格式回報。契約有無法測試或互相矛盾之處，在 Contract issues 回報。
+
+**Out of scope：** `app/` 下的任何檔案、既有測試的既有案例（`courseQualitySwitch.test.ts` 只改那一行 mock）。
+
+### Task 1.5：波 1 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** `git status --short` 與 `git diff --stat`。確認變更恰好是任務 1.1–1.4 列出的檔案；`AiAssistantModal.vue` 已刪除；`ui.ts`、工具元件（`CourseOutline` 等六個）、`AiHistoryTab.vue` 沒有變更。一個檔案被兩個單元修改視為越界：還原較小的變更並重新派發。
+- [ ] **Step 2：** 確認 `BaseVideoPlayer.vue` 的 diff 只有抽屜按鈕的刪除（`git diff app/components/player/BaseVideoPlayer.vue` 中沒有新增的行，只有刪除）；`default.vue` 的 diff 只有一行。
+- [ ] **Step 3：** 派 quick-tasks（haiku）依序執行整個專案的 `node_modules/.bin/eslint .`、`node_modules/.bin/vitest run`。預期：lint 0 個錯誤；測試全部通過（波 0 前的基準：46 個測試檔、677 個測試全部通過；lint 0 個錯誤、214 個既有警告。本波新增後測試檔與測試數應多於此數，警告數不得增加）。實作與測試不一致時，由主代理判斷是哪一方偏離契約，把修正派回該單元的擁有者；同一單元連續兩次失敗就縮小範圍或升一級模型。
+- [ ] **Step 4：** 確認契約沒有被改名或變更簽章：逐列比對任務 1.1–1.3 的 props、emits、`data-testid`。
+- [ ] **Step 5：** 並行派發 code-reviewer（sonnet）與 deep-reviewer（opus，本波新增共用元件、跨 player、shell、layout 三個模組）審查合併後的 diff。deep-reviewer 的重點：
+  - `.layout-main` 到 `.video-player-wrapper` 之間是否有任何元素違反堆疊層限制；模擬全螢幕的規則是否仍套用在插槽內的 `.video-player-wrapper`（scoped 樣式對插槽內容有效）。
+  - `[id].vue` 的 `<script>` diff 是否只有任務 1.1 Step 5 列出的修改。
+  - AI 面板的 `v-html` 來源是否與現行相同（`marked` 轉換後端回覆），沒有新增其他來源。
+  - 工具面板與 AI 面板是否確實以 `v-show` 保留，沒有在切換時卸載。
+- [ ] **Step 6：** 分類審查意見：明顯誤判的排除，確定要修的派回對應的單元，其餘回報給使用者。
+- [ ] **Step 7：** 檢查無金鑰後提交
+
+```bash
+git add app/components/player/PlayerToolArea.vue app/components/player/PlayerSidePanel.vue \
+  app/components/player/AiAssistantPanel.vue app/components/player/AiAssistantModal.vue \
+  app/components/player/BaseVideoPlayer.vue "app/pages/courses/[classId]/[id].vue" \
+  app/layouts/default.vue app/components/shell/AppTopbar.vue tests/unit
+git commit -m "feat: player relayout with tool overlay, side panel and AI assistant panel"
+```
+
+- [ ] **Step 8：** 請使用者在自己的瀏覽器執行手動檢查 P1–P10（見文末「手動檢查」；P3 的配色與 P10 的課堂標記色要等波 2 才會到位，本次只看版面與行為），等結果回來再開始波 2；失敗的項目以後續提交修正。
+
+---
+
+## 波 2：換色（四個單元並行）
+
+單元 2A–2C 的執行者是 **ui-tweaks（sonnet）**，單元 2D 是 **test-writer（sonnet）**。
+
+**換色共用規則**（2A–2C 每份派發都附上）
+
+- May read（不得修改）：`app/assets/styles/tokens.scss`（檔頭註解是對應規則）、`tailwind.config.ts`、`app/theme/preset.ts`、規格的「配色」一節。
+- 依用途判斷，不是依色碼逐一替換。`<style>` 內用 `var(--c-*)`；半透明用 `rgba(var(--c-*-rgb), 透明度)`，透明度沿用原值；不使用 `color-mix()`。範本的 Tailwind 色彩 class 用 `tailwind.config.ts` 的色名。
+- 規格「配色」表的對應：品牌橘按鈕與選中樣式 → `--c-primary`（強調 `--c-accent`）；目前播放的課堂 → 底色 `--c-highlight-light`、左邊框 `--c-highlight`；進度條填色 → `--c-highlight`、百分比文字 → `--c-highlight-dark`；目前字幕、自動尋找開啟中 → `--c-highlight` 標記、文字 `--c-highlight-dark`；收藏愛心 → `--c-danger`；正確、錯誤、警告 → `--c-success*`、`--c-danger*`、`--c-warning*`；灰階 → `--c-text*`、`--c-border*`、`--c-surface*`、`--c-bg*`。
+- PrimeVue 按鈕不用 `severity="warn"`、`severity="success"`；一般動作按鈕不帶 severity。`<Message severity="warn">` 不在此限。
+- 陰影優先改用 `var(--sh-*)`，找不到相近的保留原值；圓角用 `var(--r-*)`。
+- 只改色彩、圓角、陰影的取值，以及各單元明列的內容變更。不改版面結構、文字、邏輯、事件、API 呼叫；不新增、移除或改名任何 class、`id`、`data-*` 屬性與元素（Tailwind 色彩與圓角 class、各單元明列的變更除外）；不改任何測試檔。
+- 判斷不出用途的色碼保留原值，並在 Assumptions 列出「檔案:行號、原值、猶豫的原因」。需要的 token 不存在時，在 Contract issues 回報，不修改 `tokens.scss`。
+- 不加任何署名；不執行 `vitest`。
+
+**換色共用驗收**（把 `<FILES>` 換成該單元的檔案清單）
+
+```bash
+grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115, ?22|-orange-[0-9]|-amber-[0-9]|color-mix|severity=\"(warn|success)\"" <FILES>
+```
+
+預期：沒有輸出（`BaseVideoPlayer.vue` 以外）。另外回報 `grep -noE "#[0-9a-fA-F]{3,8}\b" <FILES>` 剩下的每一筆與保留原因，並執行 `node_modules/.bin/eslint <FILES>`，預期 0 個錯誤。
+
+### Task 2.1：隨堂測驗（單元 2A）
+
+**Files:**
+- Modify: `app/components/player/QuizPlayer.vue`
+
+- [ ] **Step 1：** 依共用規則換色（現有 86 個 hex）。
+- [ ] **Step 2：** 執行共用驗收，依標準格式回報。
+
+### Task 2.2：筆記與字幕（單元 2B）
+
+**Files:**
+- Modify: `app/components/player/NoteTaker.vue`、`app/components/player/SubtitleHelper.vue`
+
+- [ ] **Step 1：** 依共用規則換色（現有 34 + 25 個 hex）。`SubtitleHelper` 的目前字幕（`.subtitle-item.active`）與「自動尋找」開啟中（`.auto-locate-btn.active`）用 `--c-highlight` 標記、文字 `--c-highlight-dark`。
+- [ ] **Step 2：** 執行共用驗收，依標準格式回報。
+
+### Task 2.3：課堂清單、重點摘要、教材，與播放器控制列（單元 2C）
+
+**Files:**
+- Modify: `app/components/player/CourseStructure.vue`、`app/components/player/CourseOutline.vue`、`app/components/player/CourseDescription.vue`、`app/components/player/BaseVideoPlayer.vue`（只限控制列強調色）
+
+- [ ] **Step 1：** `CourseStructure.vue` 依共用規則換色（21 個 hex）。目前課堂（`.unit-item.active`）：底色 `--c-highlight-light`、左邊框 3px `--c-highlight`；進度條填色 `--c-highlight`、「% 已完成」文字 `--c-highlight-dark`；收藏愛心 `--c-danger`。
+- [ ] **Step 2：** `CourseOutline.vue` 換色（14 個 hex），並刪除 `<h3 class="section-title">課程大綱</h3>` 這一行與只屬於它的樣式。錯誤文案「取得課程大綱失敗」不變。
+- [ ] **Step 3：** `CourseDescription.vue` 換色（12 個 hex）；下載按鈕移除 `severity="success"`。在 `<template v-else>` 內、兩個區塊之後加入空狀態：
+
+```vue
+      <!-- C. 無教材 -->
+      <div v-if="!description && attachments.length === 0" data-testid="materials-empty" class="empty-state">
+        <i class="pi pi-info-circle" />
+        <p>本課堂沒有教材</p>
+      </div>
+```
+
+`.empty-state` 的樣式比照 `CourseOutline.vue` 的同名樣式（改用 token）。
+- [ ] **Step 4：** `BaseVideoPlayer.vue` 只改控制列的橘色強調：進度條（`.vjs-play-progress`）、音量條（`.vjs-volume-level`）、按鈕 hover、選中的畫質或倍速項目，改為 `--c-accent`（亮色版用 `--c-accent-vivid`，依原值的明暗判斷）。影片上的黑、白、半透明遮罩與浮水印的顏色保留原值。只改色值，不改任何選擇器與 JS。
+- [ ] **Step 5：** 執行共用驗收（`BaseVideoPlayer.vue` 只需確認沒有 `#f97316`、`#ea580c`、`#fb923c`、`rgba(249, 115, 22, …)`），依標準格式回報；Assumptions 列出 `BaseVideoPlayer.vue` 保留的每一個 hex 與其用途。
+
+### Task 2.4：波 2 測試（單元 2D，test-writer / sonnet）
+
+**Files:**
+- Modify: `tests/unit/components/CourseOutline.test.ts`（只新增一個測試）
+- Create: `tests/unit/components/CourseDescription.test.ts`
+
+**May read（不得修改）:** 任務 2.3（契約）、`app/components/player/CourseDescription.vue`（請求與回應的處理方式）、`tests/unit/components/CourseOutline.test.ts`（寫法範例）。
+
+| 檔案 | 案例 → 預期 |
+|---|---|
+| `CourseOutline.test.ts`（新增） | 成功載入大綱後，畫面沒有「課程大綱」字樣的標題（`h3.section-title` 不存在）；既有案例照樣通過 |
+| `CourseDescription.test.ts` | 依 `CourseDescription.vue` 現行的請求方式模擬後端：有說明與講義 → 有「課程說明」「下載講義」、沒有 `materials-empty`；只有講義 → 沒有「課程說明」、有講義項目；兩者皆無 → 有 `materials-empty`「本課堂沒有教材」；請求失敗 → 不拋錯、有 `materials-empty`；載入中沒有 `materials-empty`；下載按鈕沒有 `severity` 屬性 |
+
+- [ ] **Step 1：** 依上表撰寫。
+- [ ] **Step 2：** 能跑就跑 `node_modules/.bin/vitest run tests/unit/components/CourseOutline.test.ts tests/unit/components/CourseDescription.test.ts` 並回報；因同一波的實作尚未完成而失敗的，在 Open items 列出。
+- [ ] **Step 3：** 依標準格式回報。
+
+**Out of scope：** `app/` 下的任何檔案、其他測試檔。
+
+### Task 2.5：波 2 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** `git status --short`。確認變更恰好是任務 2.1、2.2、2.3、2.4 列出的檔案；`[id].vue`、新元件、`AiAssistantPanel.vue`、`AppTopbar.vue` 沒有變更。
+- [ ] **Step 2：** 確認 `BaseVideoPlayer.vue` 的 diff 只有 `<style>` 內的色值；`<script>` 與 `<template>` 沒有變更。
+- [ ] **Step 3：** 執行 `grep -rniE "#(f97316|ea580c|fb923c)\b|rgba\(249, ?115, ?22" app/components/player "app/pages/courses"`，預期沒有輸出。
+- [ ] **Step 4：** 派 quick-tasks（haiku）依序執行整個專案的 lint 與測試。預期：lint 0 個錯誤；測試全部通過。
+- [ ] **Step 5：** 並行派 code-reviewer（sonnet）與 deep-reviewer（opus，本波修改 7 個檔案且包含播放器本體）審查合併後的 diff，重點：三個單元對同類用途是否選了相同的 token；`--c-highlight` 是否被當成文字色；`BaseVideoPlayer.vue` 是否只改了色值。
+- [ ] **Step 6：** 整理三份回報的 Assumptions，逐筆決定對應的 token，併成一個 ui-tweaks 單元修正；需要新 token 的項目回報給使用者。
+- [ ] **Step 7：** 檢查無金鑰後提交
+
+```bash
+git add app/components/player tests/unit/components/CourseOutline.test.ts tests/unit/components/CourseDescription.test.ts
+git commit -m "refactor: replace hard-coded colours with design tokens in the player"
+```
+
+---
+
+## 波 3：文件與版本
+
+### Task 3.1：更新 CLAUDE.md（docs-writer / haiku）
+
+**Files:**
+- Modify: `CLAUDE.md`
+
+- [ ] **Step 1：** 依下列內容修改，不得更動與本次變更無關的段落，不加署名：
+  - 「Pages」：`/courses/[classId]/[id]` 改為描述新結構：`PlayerToolArea`（影片插槽、重點摘要／隨堂測驗／電子筆記三顆按鈕、蓋在影片上的工具面板）與 `PlayerSidePanel`（☰ 收合、課堂／字幕／教材分頁、AI 面板取代分頁）。
+  - 「App shell」：`AppTopbar.vue` 的清單加上「看課頁的 AI助教 按鈕」；`useUiStore` 加上 `isAiPanelOpen`、`openAiPanel()`、`closeAiPanel()`、`toggleAiPanel()`（不持久化，播放頁卸載時關閉）；「Layout rules」加上：看課頁滿版（`fluid-width`）；工具面板 `z-index: 20`，與影片區同一格 grid、不包住播放器；工具與 AI 面板首次開啟才掛載，之後以 `v-show` 保留。
+  - 「Styling」：hex 例外改為只剩 `app/components/player/BaseVideoPlayer.vue` 的影片遮罩與浮水印色，以及播放頁影片背景的 `#000`；刪除「The player … has not been migrated to these tokens yet.」。
+  - 「Migration status」：規格 2 已實作；寫明規格與計畫的路徑。
+- [ ] **Step 2：** 依標準格式回報。主代理審閱 diff 後才納入提交。
+
+### Task 3.2：版本號（implementer / sonnet）
+
+**Files:**
+- Modify: `app/app.config.ts`
+
+- [ ] **Step 1：** `version` 改為當天日期加三位流水號（格式同現值 `20261014001`；同一天已有版本時流水號加一）。
+- [ ] **Step 2：** 依標準格式回報。
+
+### Task 3.3：最終驗證與提交（主代理）
+
+- [ ] **Step 1：** 派 quick-tasks（haiku）依序執行 lint、全部測試，通過後再單獨執行 `node_modules/.bin/nuxt build`。預期：lint 0 個錯誤、測試全部通過、建置成功。
+- [ ] **Step 2：** 派 code-reviewer（sonnet）審查 `CLAUDE.md` 與 `app.config.ts` 的 diff。
+- [ ] **Step 3：** 檢查無金鑰後提交
+
+```bash
+git add CLAUDE.md app/app.config.ts
+git commit -m "docs: describe the new player layout and bump version"
+```
+
+- [ ] **Step 4：** 向使用者回報：完成的項目、仍未處理的審查意見、手動檢查 P1–P10 的哪些項目需要重跑（波 2 換色後的 P3、P10 外觀）。部署不在本計畫範圍；`.96` 部署與否由使用者決定。
+
+---
+
+## 手動檢查
+
+手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
+
+| # | 檢查 | 寬度 | 波 |
+|---|---|---|---|
+| P1 | 影片與三顆按鈕不必捲動即完整顯示；影片欄佔滿剩餘寬度 | 1920×1080、1366×768 | 1 |
+| P2 | 三個工具面板開關、切換；影片在面板下繼續播放；電子筆記草稿在關閉後仍在 | 1366 | 1 |
+| P3 | 課堂／字幕／教材分頁；字幕點擊跳轉；教材下載；課程說明位於教材上方；沒有教材的課堂顯示「本課堂沒有教材」 | 1366 | 1、2 |
+| P4 | ☰ 收合與展開；收合時影片變寬；劇院模式只剩影片，左側導覽列隱藏 | 1366 | 1 |
+| P5 | AI助教 按鈕只在看課頁出現；發問、新對話、歷史、重試；關閉再開啟對話保留；切換課堂對話清空；注音輸入時按 Enter 選字不會送出 | 1366、390 | 1 |
+| P6 | 收合狀態下按 AI助教，面板先展開；劇院模式中按 AI助教，離開劇院模式並顯示面板 | 1366 | 1 |
+| P7 | 手機單欄順序；工具面板在按鈕下方展開；控制列沒有抽屜按鈕 | 390、768 | 1 |
+| P8 | 模擬全螢幕（以 iOS 使用者代理檢查）：播放器蓋滿視窗，頂部列、側邊欄、工具面板、右側面板都被蓋住；開著工具面板進入再離開，工具面板恢復 | 390、1024 | 1 |
+| P9 | 快捷鍵在工具面板與 AI 面板的輸入框內不觸發 | 1366 | 1 |
+| P10 | 切換課堂：課堂清單鎖定、續播位置、進度儲存、收藏與現在相同；目前課堂以標記色顯示 | 1366 | 1、2 |
+
+## 標準格式
+
+每一份派發都使用 `delegation.md` 的單元規格（Goal、Owns、May read、Frozen contracts、Acceptance、Out of scope、Report format），並明確指定 `model`（opus 以下）。每一份回報都必須包含 Changed、Verified、Assumptions、Contract issues、Open items；缺少 Verified 視為未驗證，退回補齊。回報中的變更若含署名，退回移除。
