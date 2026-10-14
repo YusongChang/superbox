@@ -538,7 +538,6 @@ const emit = defineEmits([
   'ended',
   'loadedmetadata',
   'toggle-theater',
-  'open-drawer',
   'toggle-fake-fullscreen',
   'exit-fake-fullscreen',
   'quality-change',
@@ -1381,23 +1380,6 @@ const addCustomButtons = () => {
     emit('toggle-theater')
   })
 
-  // 建立課程列表按鈕（行動版顯示）
-  const drawerBtn = document.createElement('button')
-  drawerBtn.className = 'vjs-control vjs-button vjs-drawer-button vjs-mobile-only'
-  drawerBtn.setAttribute('type', 'button')
-  drawerBtn.setAttribute('title', '課程列表')
-  drawerBtn.setAttribute('aria-label', '課程列表')
-  // 使用 Menu (pi-menu 相似風格) SVG
-  drawerBtn.innerHTML = `
-    <span class="vjs-icon-placeholder" aria-hidden="true">
-      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>
-      </svg>
-    </span>`
-  drawerBtn.addEventListener('click', () => {
-    emit('open-drawer')
-  })
-
   // 建立設定按鈕（齒輪圖示）
   const settingsBtn = document.createElement('button')
   settingsBtn.className = 'vjs-control vjs-button vjs-settings-button'
@@ -1432,7 +1414,6 @@ const addCustomButtons = () => {
     // 插入到全螢幕按鈕前
     controlBarEl.insertBefore(settingsBtn, fullscreenBtn)
     controlBarEl.insertBefore(theaterBtn, fullscreenBtn)
-    controlBarEl.insertBefore(drawerBtn, fullscreenBtn)
 
     // Apple 裝置：攔截全螢幕按鈕，改為模擬全螢幕
     if (isAppleDevice.value) {
@@ -1453,7 +1434,6 @@ const addCustomButtons = () => {
     // 否則直接附加到最後
     controlBarEl.appendChild(theaterBtn)
     controlBarEl.appendChild(settingsBtn)
-    controlBarEl.appendChild(drawerBtn)
   }
 
   // 點擊控制列按鈕後自動移除焦點，避免 Video.js 攔截鍵盤事件（如音量上下鍵）
@@ -2052,8 +2032,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
 /* 設定、劇院模式、課程列表按鈕共通置中樣式 (僅對齊，不包含顯隱) */
 .video-js :deep(.vjs-settings-button),
-.video-js :deep(.vjs-theater-button),
-.video-js :deep(.vjs-drawer-button) {
+.video-js :deep(.vjs-theater-button) {
   justify-content: center;
   align-items: center;
 }
@@ -2065,7 +2044,6 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
 .video-js :deep(.vjs-settings-button .vjs-icon-placeholder),
 .video-js :deep(.vjs-theater-button .vjs-icon-placeholder),
-.video-js :deep(.vjs-drawer-button .vjs-icon-placeholder),
 .video-js :deep(.vjs-fake-fullscreen-button .vjs-icon-placeholder) {
   display: flex !important;
   justify-content: center;
@@ -2076,7 +2054,6 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
 .video-js :deep(.vjs-settings-button svg),
 .video-js :deep(.vjs-theater-button svg),
-.video-js :deep(.vjs-drawer-button svg),
 .video-js :deep(.vjs-fake-fullscreen-button svg) {
   transition: color 0.2s, transform 0.2s;
 }
@@ -2084,7 +2061,6 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 /* 清除 Video.js 預設圖示內容，避免擠壓自訂 SVG */
 .video-js :deep(.vjs-settings-button .vjs-icon-placeholder:before),
 .video-js :deep(.vjs-theater-button .vjs-icon-placeholder:before),
-.video-js :deep(.vjs-drawer-button .vjs-icon-placeholder:before),
 .video-js :deep(.vjs-fake-fullscreen-button .vjs-icon-placeholder:before) {
   content: none !important;
 }
@@ -2096,8 +2072,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 }
 
 /* 全螢幕時隱藏劇院模式按鈕與課程列表按鈕 */
-.video-js.vjs-fullscreen :deep(.vjs-theater-button),
-.video-js.vjs-fullscreen :deep(.vjs-drawer-button) {
+.video-js.vjs-fullscreen :deep(.vjs-theater-button) {
   display: none !important;
 }
 
@@ -2414,7 +2389,6 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
   /* 7. 自訂按鈕 (設定、選單、全螢幕) 也緊湊化 */
   .video-js :deep(.vjs-settings-button),
-  .video-js :deep(.vjs-drawer-button),
   .video-js :deep(.vjs-fullscreen-control),
   .video-js :deep(.vjs-fake-fullscreen-button) {
     width: 30px !important;
@@ -2423,7 +2397,6 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
   /* 8. 自訂按鈕內 SVG 尺寸稍微縮小以配合緊湊佈局 */
   .video-js :deep(.vjs-settings-button svg),
-  .video-js :deep(.vjs-drawer-button svg),
   .video-js :deep(.vjs-fake-fullscreen-button svg) {
     width: 16px !important;
     height: 16px !important;

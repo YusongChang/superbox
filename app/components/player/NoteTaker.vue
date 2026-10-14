@@ -25,7 +25,7 @@
         </div>
 
         <!-- 筆記列表 -->
-        <div v-for="note in notes" :key="note.id" class="note-item" @click="emit('jump', note.seconds)">
+        <div v-for="note in notes" :key="note.id" class="note-item" @click="handleNoteClick(note)">
           <!-- 非編輯模式 -->
           <template v-if="editingNoteId !== note.id">
             <div class="note-time-badge">
@@ -49,7 +49,7 @@ icon="pi pi-trash" text rounded size="small" class="delete-btn"
 
           <!-- 編輯模式 -->
           <template v-else>
-            <div class="edit-mode">
+            <div class="edit-mode" @click.stop>
               <div class="edit-time-row">
                 <label class="edit-label">時間點</label>
                 <div class="time-input-group">
@@ -282,6 +282,13 @@ const cancelEdit = () => {
   editH.value = 0
   editM.value = 0
   editS.value = 0
+}
+
+// 編輯中的筆記不跳轉：點到筆記外框的內距時在這裡擋下；編輯區內的點擊（時間、內容、儲存、取消）
+// 由 .edit-mode 的 .stop 擋下，不會冒泡到這裡
+const handleNoteClick = (note: Note) => {
+  if (editingNoteId.value === note.id) return
+  emit('jump', note.seconds)
 }
 
 // ============ 監聽影片切換 ============

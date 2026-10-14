@@ -1,0 +1,844 @@
+<template>
+  <section data-testid="ai-panel" class="ai-panel" aria-label="AI 助教">
+    <!-- 標題列 -->
+    <header class="ai-panel__header">
+      <h2 class="ai-panel__title">AI 助教</h2>
+      <span data-testid="ai-subject-tag" class="ai-panel__tag" :title="subjectName">
+        {{ subjectName }}
+      </span>
+      <div class="ai-panel__actions">
+        <button
+          type="button"
+          data-testid="ai-new-chat"
+          class="ai-panel__btn"
+          @click="resetConversation"
+        >
+          ＋ 新對話
+        </button>
+        <button
+          type="button"
+          data-testid="ai-history-toggle"
+          class="ai-panel__btn ai-panel__btn--icon"
+          aria-label="歷史問答"
+          title="歷史問答"
+          :aria-pressed="isHistoryView ? 'true' : 'false'"
+          @click="toggleHistory"
+        >
+          <i class="pi pi-history" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="ai-close"
+          class="ai-panel__btn ai-panel__btn--icon"
+          aria-label="關閉"
+          title="關閉"
+          @click="handleClose"
+        >
+          <i class="pi pi-times" aria-hidden="true" />
+        </button>
+      </div>
+    </header>
+
+    <!-- 對話區：歷史檢視時以 v-show 隱藏，不卸載，對話內容與捲動位置得以保留 -->
+    <div
+      v-show="!isHistoryView"
+      ref="chatAreaRef"
+      data-testid="ai-chat"
+      class="ai-panel__content"
+      role="log"
+      aria-label="對話內容"
+    >
+      <div class="ai-panel__messages">
+        <div
+          v-for="message in messages"
+          :key="message.id"
+          data-testid="ai-message"
+          class="ai-bubble"
+          :class="message.role === 'user' ? 'is-user' : 'is-assistant'"
+          role="group"
+          :aria-label="message.role === 'user' ? '你' : 'AI 助教'"
+        >
+          <template v-if="message.role === 'user'">{{ message.content }}</template>
+          <div v-else class="markdown-body" v-html="renderMarkdown(message.content)" />
+        </div>
+
+        <!-- AI 助教思考中 -->
+        <div v-if="isSending" data-testid="ai-thinking" class="ai-thinking" role="status">
+          <i class="pi pi-spin pi-spinner" aria-hidden="true" />
+          <span>AI 助教思考中...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 輸入列：歷史檢視時以 v-show 隱藏，不卸載 -->
+    <div v-show="!isHistoryView" class="ai-panel__input-row">
+      <input
+        ref="inputRef"
+        v-model="inputValue"
+        data-testid="ai-input"
+        class="ai-panel__input"
+        type="text"
+        placeholder="請輸入您的問題..."
+        aria-label="向 AI 助教提問"
+        autocomplete="off"
+        :readonly="isSending"
+        @keydown.enter="handleInputEnter"
+      >
+      <button
+        type="button"
+        data-testid="ai-send"
+        class="ai-panel__send"
+        :disabled="isSending"
+        @click="sendQuestion"
+      >
+        發送
+      </button>
+    </div>
+
+    <!-- 歷史檢視（唯讀）：每次進入都重新讀取 -->
+    <div v-if="isHistoryView" data-testid="ai-history" class="ai-panel__history">
+      <div class="ai-panel__history-bar">
+        <button
+          type="button"
+          data-testid="ai-history-back"
+          class="ai-panel__btn"
+          @click="leaveHistory"
+        >
+          返回對話
+        </button>
+        <span class="ai-panel__history-title">本課堂的歷史問答</span>
+      </div>
+
+      <div class="ai-panel__content">
+        <div
+          v-if="historyStatus === 'loading'"
+          data-testid="ai-history-loading"
+          class="ai-panel__state"
+          role="status"
+        >
+          <ProgressSpinner
+            style="width: 2.5rem; height: 2.5rem"
+            stroke-width="4"
+            aria-label="載入中"
+          />
+        </div>
+
+        <div v-else-if="historyStatus === 'error'" class="ai-panel__state" role="alert">
+          <div data-testid="ai-history-error">讀取失敗，請稍後再試</div>
+          <button
+            type="button"
+            data-testid="ai-history-retry"
+            class="ai-panel__btn ai-panel__btn--outline"
+            @click="fetchHistory"
+          >
+            重試
+          </button>
+        </div>
+
+        <EmptyState
+          v-else-if="historyItems.length === 0"
+          data-testid="ai-history-empty"
+          title="本課堂還沒有問答紀錄"
+          icon="pi pi-comments"
+        />
+
+        <div v-else class="ai-panel__messages">
+          <div
+            v-for="item in historyItems"
+            :key="item.id"
+            data-testid="ai-history-item"
+            class="ai-bubble"
+            :class="item.role === 'user' ? 'is-user' : 'is-assistant'"
+            role="group"
+            :aria-label="item.role === 'user' ? '你' : 'AI 助教'"
+          >
+            <template v-if="item.role === 'user'">{{ item.content }}</template>
+            <div v-else class="markdown-body" v-html="renderMarkdown(item.content)" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { marked } from 'marked'
+import EmptyState from '~/components/ui/EmptyState.vue'
+import { useBackendApi } from '~/composables/useBackendApi'
+import { useUiStore } from '~/stores/ui'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
+import type { AiAssistantMessage, ApiAiHistoryMessageItem, ApiAiHistoryResponse } from '~/types'
+
+/**
+ * 看課頁右側的 AI 助教面板（取代舊的 AI 助教彈窗）
+ *
+ * - 面板的開關由父層用 v-show 控制；被隱藏時對話與 session_id 原樣保留，
+ *   只有「新對話」與 videoName 改變會重設。
+ * - 關閉由本元件呼叫 uiStore.closeAiPanel()，不使用 emit。
+ * - 發問與歷史各有一組序號計數器：重設、離開歷史檢視、重試時遞增，
+ *   較舊的回應回來時序號已不相符，直接丟棄，不得蓋掉較新的畫面。
+ */
+const props = defineProps<{
+  /** 目前影片編碼（檔名） */
+  videoName: string
+  /** 班級選課序 */
+  courseSeq: string
+  /** 標題旁的科目標籤 */
+  subjectName: string
+}>()
+
+/** /ai-talk/ask 的回應 */
+interface AiAskResponse {
+  error_code: number
+  message?: string
+  data?: {
+    answer?: string
+    session_id?: string
+  }
+}
+
+/** 歷史檢視中的一則訊息 */
+interface HistoryItem {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+}
+
+type HistoryStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+const GREETING = '你好！我是你的 AI 助教。有任何關於課程內容的問題都可以問我喔！'
+const EMPTY_ANSWER = '抱歉，我無法回答這個問題。'
+const ASK_FAILED = '抱歉，請稍後再嘗試發問。'
+
+const uiStore = useUiStore()
+const api = useBackendApi()
+
+// --- marked 設定（與舊彈窗相同） ---
+marked.setOptions({
+  breaks: true,
+  gfm: true,
+})
+
+const renderMarkdown = (content: string): string => {
+  return marked.parse(content) as string
+}
+
+// --- 對話狀態 ---
+const chatAreaRef = ref<HTMLDivElement | null>(null)
+const inputRef = ref<HTMLInputElement | null>(null)
+const inputValue = ref('')
+const isSending = ref(false)
+const sessionId = ref<string | null>(null)
+
+// 訊息編號用遞增計數器：Date.now() 在同一毫秒內會重複，造成 v-for 的 key 衝突
+let messageCounter = 0
+const createMessage = (role: AiAssistantMessage['role'], content: string): AiAssistantMessage => ({
+  id: `msg-${++messageCounter}`,
+  role,
+  content,
+  timestamp: new Date(),
+})
+const createGreeting = () => createMessage('assistant', GREETING)
+
+const messages = ref<AiAssistantMessage[]>([createGreeting()])
+
+// --- 歷史檢視狀態 ---
+const isHistoryView = ref(false)
+const historyStatus = ref<HistoryStatus>('idle')
+const historyItems = ref<HistoryItem[]>([])
+
+/**
+ * 發問序號：「新對話」與 videoName 改變時遞增。
+ * 發問時記下當時的序號，回應回來時序號不同就代表對話已被重設，整筆丟棄。
+ */
+let askSeq = 0
+
+/**
+ * 歷史序號：離開歷史檢視、videoName 改變、重試（以及重新進入）時遞增。
+ */
+let historySeq = 0
+
+// --- 捲動 ---
+const scrollToBottom = () => {
+  nextTick(() => {
+    if (chatAreaRef.value) {
+      chatAreaRef.value.scrollTop = chatAreaRef.value.scrollHeight
+    }
+  })
+}
+
+// --- 發問 ---
+const sendQuestion = async () => {
+  const question = inputValue.value.trim()
+  if (!question || isSending.value) return
+
+  const seq = askSeq
+  messages.value.push(createMessage('user', question))
+  inputValue.value = ''
+  isSending.value = true
+
+  // 點「發送」（或以 Tab 移到「發送」按 Enter）時焦點在按鈕上，按鈕停用後焦點會掉到 body，
+  // 等待回覆時空白鍵與方向鍵會觸發播放器快捷鍵，回覆後也要再點一次輸入框，
+  // 所以送出時把焦點交回輸入框。必須在點擊的事件中同步呼叫（iOS 只接受使用者手勢內的 focus），
+  // 也不以視窗寬度或裝置分支；按 Enter 送出時焦點本來就在輸入框，這個呼叫不改變任何事
+  inputRef.value?.focus()
+
+  try {
+    const response = await api.post<AiAskResponse>(
+      '/ai-talk/ask',
+      {
+        video_name: props.videoName,
+        course_seq: props.courseSeq,
+        question,
+        session_id: sessionId.value,
+      },
+      { timeout: API_TIMEOUT.ai },
+    )
+    // 發問期間對話已被重設：回應屬於舊對話，丟棄
+    if (seq !== askSeq) return
+
+    const data = response.data
+    if (data.error_code !== 0) {
+      throw new Error(data.message || 'AI 回應異常')
+    }
+
+    // 儲存 session_id 用於下次發問
+    if (data.data?.session_id) {
+      sessionId.value = data.data.session_id
+    }
+    messages.value.push(createMessage('assistant', data.data?.answer || EMPTY_ANSWER))
+  } catch (error: unknown) {
+    if (seq !== askSeq) return
+    console.error('AI 助教發問失敗:', error)
+    messages.value.push(createMessage('assistant', ASK_FAILED))
+  } finally {
+    // 只解除自己這一次發問的狀態；重設時已經解除過，舊回應不能動到新發問的狀態
+    if (seq === askSeq) {
+      isSending.value = false
+    }
+  }
+}
+
+const handleInputEnter = (event: KeyboardEvent) => {
+  // 輸入法選字中的 Enter 是確認選字，不是送出。
+  // macOS Safari 確認選字時 isComposing 可能已為 false，但 keyCode 仍是 229。
+  if (event.isComposing || event.keyCode === 229) return
+  sendQuestion()
+}
+
+// --- 歷史 ---
+const buildHistoryPayload = () => {
+  const payload: { video_name: string; page: number; per_page: number; course_seq?: number } = {
+    video_name: props.videoName,
+    page: 1,
+    per_page: 100,
+  }
+  // courseSeq 可能是複合 ID（例如 "123_9"），取底線前的數字；無法解析時不帶 course_seq
+  const seq = Number.parseInt(String(props.courseSeq).split('_')[0] ?? '', 10)
+  if (Number.isFinite(seq)) {
+    payload.course_seq = seq
+  }
+  return payload
+}
+
+const fetchHistory = async () => {
+  const seq = ++historySeq
+  historyStatus.value = 'loading'
+  historyItems.value = []
+
+  try {
+    const response = await api.post<ApiAiHistoryResponse>(
+      '/ai-talk/history',
+      buildHistoryPayload(),
+    )
+    // 已離開歷史檢視、切換課堂或重試過：這筆回應過期，丟棄
+    if (seq !== historySeq) return
+
+    const body = response.data
+    if (body?.error_code !== 0) {
+      throw new Error(body?.message || '歷史問答讀取異常')
+    }
+
+    // data 可能是陣列，也可能是 { list, pagination }（與 AiHistoryTab 相同）
+    const raw = body.data
+    const list: ApiAiHistoryMessageItem[] = !raw ? [] : Array.isArray(raw) ? raw : (raw.list ?? [])
+    historyItems.value = list.map((item, index) => ({
+      id: `history-${index}`,
+      // API 定義：role 0 為學生、1 為 AI
+      role: item.role_text === 'student' || item.role === 0 ? 'user' : 'assistant',
+      content: item.context ?? '',
+    }))
+    historyStatus.value = 'ready'
+  } catch (error: unknown) {
+    if (seq !== historySeq) return
+    console.error('AI 助教歷史問答讀取失敗:', error)
+    historyItems.value = []
+    historyStatus.value = 'error'
+  }
+}
+
+const enterHistory = () => {
+  isHistoryView.value = true
+  fetchHistory()
+}
+
+const leaveHistory = () => {
+  // 讓還沒回來的歷史回應失效
+  historySeq++
+  isHistoryView.value = false
+  historyStatus.value = 'idle'
+  historyItems.value = []
+  // 對話區剛從隱藏恢復顯示，回到最新的訊息
+  scrollToBottom()
+}
+
+const toggleHistory = () => {
+  if (isHistoryView.value) {
+    leaveHistory()
+  } else {
+    enterHistory()
+  }
+}
+
+// --- 重設與關閉 ---
+/** 新對話：回到只有問候語，session_id 清空，並丟棄重設前送出的請求回應 */
+const resetConversation = () => {
+  askSeq++
+  messages.value = [createGreeting()]
+  sessionId.value = null
+  inputValue.value = ''
+  isSending.value = false
+  leaveHistory()
+}
+
+// 關閉後把焦點還給頂部列開啟面板的 AI助教 按鈕（面板被隱藏時，× 上的焦點會掉到 body）；
+// 按鈕不存在或被隱藏時不處理。用 preventScroll 是因為看課頁的頂部列不固定，窄螢幕開啟面板時
+// 頁面已捲到面板、按鈕在畫面外，預設的 focus 會把頁面瞬間捲回頂端
+const handleClose = async () => {
+  uiStore.closeAiPanel()
+  await nextTick()
+  const aiButton = document.querySelector<HTMLElement>('[data-testid="topbar-ai"]')
+  if (!aiButton || getComputedStyle(aiButton).display === 'none') return
+  aiButton.focus({ preventScroll: true })
+}
+
+// 切換課堂：上一堂的對話與歷史都不能留在新課堂裡
+watch(() => props.videoName, resetConversation)
+
+// 新訊息加入、或「思考中」出現／消失時，捲到對話區底部
+watch([() => messages.value.length, isSending], scrollToBottom)
+
+// 面板由關閉變為開啟時（父層的 v-show 從 display: none 恢復），回到最新的訊息，
+// 涵蓋面板隱藏期間收到的回覆；只捲動，不改動訊息、session_id 或其他狀態
+watch(
+  () => uiStore.isAiPanelOpen,
+  (open: boolean) => {
+    if (open) scrollToBottom()
+  },
+)
+</script>
+
+<style scoped lang="scss">
+.ai-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+
+/* 標題列 */
+.ai-panel__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.ai-panel__title {
+  flex: none;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--c-text);
+  white-space: nowrap;
+}
+
+.ai-panel__tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12rem;
+  padding: 0.125rem 0.625rem;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--c-ai-light);
+  color: var(--c-ai);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.ai-panel__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+/* 標題列與歷史列共用的按鈕 */
+.ai-panel__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--c-text-2);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--tr-fast);
+
+  &:hover {
+    background: var(--c-bg-deep);
+    color: var(--c-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--c-primary);
+    outline-offset: 2px;
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--c-ai-light);
+    color: var(--c-ai);
+  }
+}
+
+.ai-panel__btn--icon {
+  width: 2rem;
+  padding: 0;
+
+  i {
+    font-size: 0.875rem;
+  }
+}
+
+.ai-panel__btn--outline {
+  border-color: var(--c-border-strong);
+  background: var(--c-surface);
+}
+
+/* 內容區：對話與歷史清單共用，自行捲動 */
+.ai-panel__content {
+  flex: 1;
+  min-height: 0; // 關鍵：避免 flex 子元素撐破父層高度
+  overflow-y: auto;
+  padding: 1rem;
+}
+
+.ai-panel__messages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* 對話泡泡（對話與歷史共用） */
+.ai-bubble {
+  max-width: 92%;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--r-md);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+
+  &.is-user {
+    align-self: flex-end;
+    background: var(--c-primary);
+    color: var(--c-text-inverse);
+    border-bottom-right-radius: var(--r-xs);
+    white-space: pre-wrap;
+  }
+
+  &.is-assistant {
+    align-self: flex-start;
+    background: var(--c-bg);
+    color: var(--c-text);
+    border: 1px solid var(--c-border);
+    border-bottom-left-radius: var(--r-xs);
+  }
+}
+
+.ai-thinking {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px dashed var(--c-border-strong);
+  border-radius: var(--r-md);
+  background: var(--c-bg);
+  color: var(--c-text-2);
+  font-size: 0.8125rem;
+
+  i {
+    font-size: 1rem;
+    color: var(--c-ai);
+  }
+}
+
+/* Markdown 渲染樣式（v-html 的內容沒有 scoped 屬性，所以用 :deep） */
+.markdown-body {
+  :deep(p) {
+    margin: 0 0 0.5em;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  :deep(h1),
+  :deep(h2),
+  :deep(h3),
+  :deep(h4),
+  :deep(h5),
+  :deep(h6) {
+    margin: 0.75em 0 0.5em;
+    font-weight: 600;
+    line-height: 1.3;
+
+    &:first-child {
+      margin-top: 0;
+    }
+  }
+
+  :deep(h1) {
+    font-size: 1.15em;
+  }
+
+  :deep(h2) {
+    font-size: 1.1em;
+  }
+
+  :deep(h3) {
+    font-size: 1.05em;
+  }
+
+  :deep(ul),
+  :deep(ol) {
+    margin: 0.5em 0;
+    padding-left: 1.5em;
+  }
+
+  :deep(li) {
+    margin-bottom: 0.25em;
+  }
+
+  :deep(code) {
+    padding: 0.15em 0.4em;
+    border-radius: var(--r-xs);
+    background: rgba(var(--c-primary-rgb), 0.06);
+    font-family: 'Fira Code', 'Consolas', monospace;
+    font-size: 0.85em;
+  }
+
+  :deep(pre) {
+    margin: 0.5em 0;
+    padding: 0.75em 1em;
+    overflow-x: auto;
+    border-radius: var(--r-sm);
+    background: var(--c-code-bg);
+    color: var(--c-code-text);
+
+    code {
+      padding: 0;
+      background: none;
+      color: inherit;
+    }
+  }
+
+  :deep(blockquote) {
+    margin: 0.5em 0;
+    padding: 0.25em 0.75em;
+    border-left: 3px solid var(--c-ai);
+    border-radius: 0 var(--r-xs) var(--r-xs) 0;
+    background: rgba(var(--c-ai-rgb), 0.05);
+    color: var(--c-text-2);
+  }
+
+  :deep(table) {
+    display: block;
+    max-width: 100%;
+    margin: 0.5em 0;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.85em;
+
+    th,
+    td {
+      padding: 0.4em 0.6em;
+      border: 1px solid var(--c-border);
+      text-align: left;
+    }
+
+    th {
+      background: var(--c-bg-deep);
+      font-weight: 600;
+    }
+  }
+
+  :deep(a) {
+    color: var(--c-ai);
+    text-decoration: underline;
+  }
+
+  :deep(img) {
+    max-width: 100%;
+    height: auto;
+  }
+
+  :deep(hr) {
+    margin: 0.75em 0;
+    border: none;
+    border-top: 1px solid var(--c-border);
+  }
+}
+
+/* 輸入列 */
+.ai-panel__input-row {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-bg);
+}
+
+.ai-panel__input {
+  flex: 1;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+  font-size: 0.875rem;
+
+  &::placeholder {
+    color: var(--c-text-muted);
+  }
+
+  &:focus-visible {
+    border-color: var(--c-primary);
+    outline: 2px solid var(--c-primary);
+    outline-offset: 1px;
+  }
+
+  // 發問中（唯讀）：焦點留在輸入框，只以底色與游標提示正在等待回覆
+  &[readonly] {
+    background: var(--c-bg);
+    cursor: progress;
+  }
+}
+
+.ai-panel__send {
+  flex: none;
+  height: 2.5rem;
+  padding: 0 1rem;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--c-accent);
+  color: var(--c-text-inverse);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--tr-fast);
+
+  &:hover:not(:disabled) {
+    background: var(--c-accent-dark);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--c-primary);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+/* 歷史檢視 */
+.ai-panel__history {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ai-panel__history-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--c-border-light);
+  background: var(--c-bg);
+}
+
+.ai-panel__history-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-panel__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1rem;
+  color: var(--c-text-2);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* 手機：點擊區至少 40px */
+@media (max-width: 768px) {
+  .ai-panel__btn {
+    min-height: 2.5rem;
+  }
+
+  .ai-panel__btn--icon {
+    width: 2.5rem;
+  }
+}
+</style>

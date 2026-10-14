@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import AppTopbar from '~/components/shell/AppTopbar.vue'
 import { useUiStore } from '~/stores/ui'
 import { useAuthStore } from '~/stores/auth'
@@ -19,6 +20,19 @@ vi.mock('~/composables/useAnnouncementCache', async () => {
   const state = { hasAnyUnread: ref(false), backgroundInit: vi.fn() }
   return { useAnnouncementCache: () => state }
 })
+
+// 目前路由由測試控制（只替換 useRoute，不替換 useRouter）；預設是非看課頁
+mockNuxtImport('useRoute', async () => {
+  const { reactive } = await import('vue')
+  const state = reactive({ path: '/myCourses', fullPath: '/myCourses', params: {}, query: {} })
+  return () => state
+})
+
+const setRoute = (path: string) => {
+  const route = useRoute()
+  route.path = path
+  route.fullPath = path
+}
 
 describe('AppTopbar', () => {
   let wrapper: VueWrapper | undefined
@@ -163,5 +177,115 @@ describe('AppTopbar', () => {
     await mountTopbar()
     expect(notificationCache.backgroundInit).toHaveBeenCalledTimes(1)
     expect(announcementCache.backgroundInit).toHaveBeenCalledTimes(1)
+  })
+
+  describe('AI助教 按鈕', () => {
+    beforeEach(() => {
+      setRoute('/myCourses')
+    })
+
+    afterEach(() => {
+      setRoute('/myCourses')
+    })
+
+    it('路徑為 /myCourses 時沒有 topbar-ai', async () => {
+      const w = await mountTopbar()
+      expect(w.find('[data-testid="topbar-ai"]').exists()).toBe(false)
+    })
+
+    it.each(['/watch-history', '/favorites', '/courses', '/login'])(
+      '路徑為 %s（不是 /courses/ 開頭的看課頁）時沒有 topbar-ai',
+      async (path) => {
+        setRoute(path)
+        const w = await mountTopbar()
+        expect(w.find('[data-testid="topbar-ai"]').exists()).toBe(false)
+      },
+    )
+
+    it('路徑為 /courses/100/SUBJ 時有 topbar-ai', async () => {
+      setRoute('/courses/100/SUBJ')
+      const w = await mountTopbar()
+      expect(w.find('[data-testid="topbar-ai"]').exists()).toBe(true)
+    })
+
+    it('路徑由 /myCourses 變為看課頁時出現，離開看課頁後消失', async () => {
+      const w = await mountTopbar()
+      expect(w.find('[data-testid="topbar-ai"]').exists()).toBe(false)
+
+      setRoute('/courses/100/SUBJ')
+      await nextTick()
+      expect(w.find('[data-testid="topbar-ai"]').exists()).toBe(true)
+
+      setRoute('/myCourses')
+      await nextTick()
+      expect(w.find('[data-testid="topbar-ai"]').exists()).toBe(false)
+    })
+
+    it('元素：button type="button"、class topbar-ai、aria-label 與 title 為「AI助教」，內含 pi-sparkles 圖示與文字', async () => {
+      setRoute('/courses/100/SUBJ')
+      const w = await mountTopbar()
+      const button = w.find('[data-testid="topbar-ai"]')
+      expect(button.element.tagName).toBe('BUTTON')
+      expect(button.attributes('type')).toBe('button')
+      expect(button.classes()).toContain('topbar-ai')
+      expect(button.attributes('aria-label')).toBe('AI助教')
+      expect(button.attributes('title')).toBe('AI助教')
+      expect(button.find('i.pi.pi-sparkles').exists()).toBe(true)
+      expect(button.find('.topbar-ai__text').text()).toBe('AI助教')
+    })
+
+    it('點擊後 isAiPanelOpen 為真且 aria-pressed="true"，再點一次為假且 aria-pressed="false"', async () => {
+      setRoute('/courses/100/SUBJ')
+      const w = await mountTopbar()
+      const ui = useUiStore()
+      const button = w.find('[data-testid="topbar-ai"]')
+      expect(ui.isAiPanelOpen).toBe(false)
+      expect(button.attributes('aria-pressed')).toBe('false')
+
+      await button.trigger('click')
+      expect(ui.isAiPanelOpen).toBe(true)
+      expect(button.attributes('aria-pressed')).toBe('true')
+
+      await button.trigger('click')
+      expect(ui.isAiPanelOpen).toBe(false)
+      expect(button.attributes('aria-pressed')).toBe('false')
+    })
+
+    it('面板從別處開啟時，按鈕的 aria-pressed 跟著變為 "true"', async () => {
+      setRoute('/courses/100/SUBJ')
+      const w = await mountTopbar()
+      const ui = useUiStore()
+
+      ui.openAiPanel()
+      await nextTick()
+      expect(w.find('[data-testid="topbar-ai"]').attributes('aria-pressed')).toBe('true')
+
+      ui.closeAiPanel()
+      await nextTick()
+      expect(w.find('[data-testid="topbar-ai"]').attributes('aria-pressed')).toBe('false')
+    })
+
+    it('topbar-ai 位於 .topbar-actions 的第一個子元素（測速之前）', async () => {
+      setRoute('/courses/100/SUBJ')
+      const w = await mountTopbar()
+      const actions = w.find('.topbar-actions')
+      expect(actions.exists()).toBe(true)
+      const first = actions.element.firstElementChild
+      expect(first).not.toBeNull()
+      expect(first?.getAttribute('data-testid')).toBe('topbar-ai')
+      expect(first).toBe(w.find('[data-testid="topbar-ai"]').element)
+    })
+
+    it('不影響其他按鈕：看課頁上通知與公告按鈕仍在，點擊 topbar-ai 不會開啟彈窗', async () => {
+      setRoute('/courses/100/SUBJ')
+      const w = await mountTopbar()
+      const ui = useUiStore()
+      expect(w.find('[data-testid="topbar-notifications"]').exists()).toBe(true)
+      expect(w.find('[data-testid="topbar-announcements"]').exists()).toBe(true)
+      expect(w.find('[data-testid="topbar-logout"]').exists()).toBe(true)
+
+      await w.find('[data-testid="topbar-ai"]').trigger('click')
+      expect(ui.activeDialog).toBeNull()
+    })
   })
 })

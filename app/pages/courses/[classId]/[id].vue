@@ -12,21 +12,25 @@
     <div v-else-if="siblingCourses.length === 0" class="error-state">
       <Message severity="warn">此科目目前暫無影片</Message>
     </div>
-    <!-- 主要播放頁面 -->
+    <!-- 主要播放頁面：左欄影片與工具按鈕，右欄課堂／字幕／教材或 AI 助教 -->
     <div v-else :class="['player-page', { 'is-theater': isTheaterMode }]">
-      <div :class="['player-layout', { 'theater-mode': isTheaterMode }]">
-        <div class="main-content">
-          <!-- 正在播放提示 bar -->
-          <div class="now-playing-bar">
-            <div class="pulse-container">
-              <span class="pulse-dot" />
-              <span class="pulse-ring" />
-            </div>
-            <span class="label">正在播放：</span>
-            <span class="title">{{ activeVideoTitle }}</span>
-          </div>
-
-          <!-- 影片播放器區域（含 Loading 遮罩） -->
+      <div
+        :class="[
+          'player-layout',
+          { 'theater-mode': isTheaterMode, 'side-collapsed': isSidePanelCollapsed },
+        ]"
+      >
+        <PlayerToolArea
+          class="player-main"
+          :video-name="activeVideoFile"
+          :subject-string="subjectstring"
+          :course-seq="courseseq"
+          :cour-name="activeVideoTitle"
+          :current-time="currentTime"
+          :hide-tools="isTheaterMode || isFakeFullscreen"
+          @jump="handleJumpTime"
+        >
+          <!-- 影片播放器區域（含 Loading 遮罩）；模擬全螢幕時本層改為 fixed 蓋滿視窗 -->
           <div class="video-player-wrapper">
             <div v-if="videoLoading" class="video-loading-overlay">
               <ProgressSpinner />
@@ -35,83 +39,57 @@
             <Transition name="quality-fade">
               <div v-if="qualitySwitching || videoUnavailable" class="quality-switching-overlay">
                 <div v-if="qualitySwitching" class="quality-switching-spinner" />
-                <span class="quality-switching-text">{{ videoUnavailable ? '請重新整理' : '畫質切換中...' }}</span>
+                <span class="quality-switching-text">{{
+                  videoUnavailable ? '請重新整理' : '畫質切換中...'
+                }}</span>
               </div>
             </Transition>
-            <BaseVideoPlayer :key="videoPlayUrl" ref="videoPlayerRef" :src="videoPlayUrl" :video-code="activeVideoFile"
-              :cour-name="activeVideoTitle" :course-seq="courseseq" :is-theater-mode="isTheaterMode"
-              :is-fake-fullscreen="isFakeFullscreen" :active-subtitle="activeSubtitleText"
-              :initial-quality="selectedQuality" :resume-state="qualityResumeState"
-              :watermark-text="authStore.user?.check || authStore.user?.name || '學員預覽'" @timeupdate="handleTimeUpdate"
-              @ended="handleEnded" @loadedmetadata="handleLoadedMetadata" @toggle-theater="toggleTheaterMode"
-              @open-drawer="openDrawer" @toggle-fake-fullscreen="toggleFakeFullscreen"
-              @exit-fake-fullscreen="isFakeFullscreen = false" @quality-change="handleQualityChange"
-              @play-error="handlePlayError" />
+            <BaseVideoPlayer
+              :key="videoPlayUrl"
+              ref="videoPlayerRef"
+              :src="videoPlayUrl"
+              :video-code="activeVideoFile"
+              :cour-name="activeVideoTitle"
+              :course-seq="courseseq"
+              :is-theater-mode="isTheaterMode"
+              :is-fake-fullscreen="isFakeFullscreen"
+              :active-subtitle="activeSubtitleText"
+              :initial-quality="selectedQuality"
+              :resume-state="qualityResumeState"
+              :watermark-text="authStore.user?.check || authStore.user?.name || '學員預覽'"
+              @timeupdate="handleTimeUpdate"
+              @ended="handleEnded"
+              @loadedmetadata="handleLoadedMetadata"
+              @toggle-theater="toggleTheaterMode"
+              @toggle-fake-fullscreen="toggleFakeFullscreen"
+              @exit-fake-fullscreen="isFakeFullscreen = false"
+              @quality-change="handleQualityChange"
+              @play-error="handlePlayError"
+            />
           </div>
+        </PlayerToolArea>
 
-          <!-- AI 問答區塊 -->
-          <div class="ai-ask-banner">
-            <div class="ai-ask-info">
-              <div class="ai-ask-text">
-                <span class="ai-ask-title">AI 助教</span>
-                <span class="ai-ask-desc">針對本課程提問，AI 助教即時解答</span>
-              </div>
-            </div>
-            <Button label="發問" severity="warn" rounded class="ai-ask-btn" @click="isAiChatOpen = true" />
-          </div>
-
-          <!-- 內容 Tabs - 劇院模式時隱藏 -->
-          <div v-if="!isTheaterMode" class="content-tabs">
-            <Tabs value="0">
-              <TabList>
-                <Tab value="0">課程大綱</Tab>
-                <Tab value="1">隨堂測驗</Tab>
-                <Tab value="2">電子筆記</Tab>
-                <Tab value="3">搭配教材與課程說明</Tab>
-                <Tab value="4">字幕小幫手</Tab>
-              </TabList>
-              <TabPanels>
-                <TabPanel value="0">
-                  <CourseOutline :video-name="activeVideoFile" />
-                </TabPanel>
-                <TabPanel value="1">
-                  <QuizPlayer :video-name="activeVideoFile" :subject-string="subjectstring" :course-seq="courseseq"
-                    :cour-name="activeVideoTitle" />
-                </TabPanel>
-                <TabPanel value="2">
-                  <NoteTaker :subject-string="subjectstring" :course-seq="courseseq" :video-name="activeVideoFile"
-                    :current-time="currentTime" @jump="handleJumpTime" />
-                </TabPanel>
-                <TabPanel value="3">
-                  <CourseDescription :video-name="activeVideoFile" />
-                </TabPanel>
-                <TabPanel value="4">
-                  <SubtitleHelper :current-time="currentTime" @jump="handleJumpTime" />
-                </TabPanel>
-              </TabPanels>
-            </Tabs>
-          </div>
-        </div>
-
-        <div v-show="!isTheaterMode" :class="['sidebar', { 'sidebar-locked': videoLoading }]">
-          <CourseStructure :videos="siblingCourses" :active-video-file="activeVideoFile" :class-id="courseseq"
-            :course-title="courseTitle" :total-duration="totalDurationText" :global-progress="computedGlobalProgress"
-            :favorite-ids="favoriteIds" :loading="isFavoriteLoading" @navigate="handleVideoSwitch"
-            @toggle-favorite="toggleFavorite" />
-        </div>
+        <PlayerSidePanel
+          v-show="!isTheaterMode"
+          v-model:collapsed="isSidePanelCollapsed"
+          class="player-side"
+          :videos="siblingCourses"
+          :active-video-file="activeVideoFile"
+          :class-id="courseseq"
+          :course-title="courseTitle"
+          :total-duration="totalDurationText"
+          :global-progress="computedGlobalProgress"
+          :favorite-ids="favoriteIds"
+          :favorite-loading="isFavoriteLoading"
+          :current-time="currentTime"
+          :course-seq="courseseq"
+          :subject-name="courseTitle"
+          :locked="videoLoading || isSwitchingVideo"
+          @navigate="handleVideoSwitch"
+          @toggle-favorite="toggleFavorite"
+          @jump="handleJumpTime"
+        />
       </div>
-
-      <!-- 行動版課程列表 Drawer -->
-      <Drawer v-model:visible="isDrawerVisible" header="課程內容" position="right" class="course-drawer">
-        <CourseStructure :videos="siblingCourses" :active-video-file="activeVideoFile" :class-id="courseseq"
-          :course-title="courseTitle" :total-duration="totalDurationText" :global-progress="computedGlobalProgress"
-          :favorite-ids="favoriteIds" :loading="isFavoriteLoading" @navigate="handleVideoSwitch"
-          @toggle-favorite="toggleFavorite" />
-      </Drawer>
-
-      <!-- AI 助教彈窗 -->
-      <AiAssistantModal :visible="isAiChatOpen" :video-name="activeVideoFile" :course-seq="courseseq"
-        @close="isAiChatOpen = false" />
     </div>
   </div>
 </template>
@@ -119,13 +97,8 @@
 <script setup lang="ts">
 import type { ApiVideoItem, ApiVideoListResponse, ApiGenLinkResponse, ApiPlayUrlResponse } from '~/types'
 import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
-import CourseStructure from '~/components/player/CourseStructure.vue'
-import NoteTaker from '~/components/player/NoteTaker.vue'
-import QuizPlayer from '~/components/player/QuizPlayer.vue'
-import SubtitleHelper from '~/components/player/SubtitleHelper.vue'
-import CourseDescription from '~/components/player/CourseDescription.vue'
-import CourseOutline from '~/components/player/CourseOutline.vue'
-import AiAssistantModal from '~/components/player/AiAssistantModal.vue'
+import PlayerToolArea from '~/components/player/PlayerToolArea.vue'
+import PlayerSidePanel from '~/components/player/PlayerSidePanel.vue'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 import axios from 'axios'
@@ -133,6 +106,7 @@ import { API_TIMEOUT, withNetworkRetry } from '~/utils/apiPolicy'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore, isSubjectExpired } from '~/stores/course'
+import { useUiStore } from '~/stores/ui'
 
 definePageMeta({
   middleware: 'auth'
@@ -190,15 +164,26 @@ const isSwitchingVideo = ref(false) // 側邊欄切換課堂防連點鎖
 const { loadSubtitles, getActiveSubtitleText } = useSubtitles()
 const activeSubtitleText = computed(() => getActiveSubtitleText(currentTime.value))
 
-// 劇院模式與行動版 Drawer 狀態
+// 劇院模式、右側面板收合與模擬全螢幕狀態
 const isTheaterMode = useState('theater-mode', () => false)
-const isDrawerVisible = ref(false)
-const isAiChatOpen = ref(false)
+const uiStore = useUiStore()
+const isSidePanelCollapsed = ref(false) // 右側面板收合（☰），不持久化
 const isFakeFullscreen = ref(false)
 const favoriteIds = ref<string[]>([])
 const isFavoriteLoading = ref(false)
 const favoriteCache = useFavoriteCache()
 const progressCache = useProgressCache()
+
+// 劇院模式中開啟 AI 助教面板：離開劇院模式，讓面板看得到
+watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
+  if (open && isTheaterMode.value) isTheaterMode.value = false
+})
+
+// 進入劇院模式時收起 AI 助教面板（劇院模式看不到右側面板；對話以 v-show 保留），
+// 之後按頂部列的 AI助教 一定是「關→開」，會離開劇院模式並顯示面板
+watch(isTheaterMode, (on: boolean) => {
+  if (on && uiStore.isAiPanelOpen) uiStore.closeAiPanel()
+})
 
 // 收藏快取於背景同步完成後，重新讀取此科目的收藏狀態
 watch(() => favoriteCache.isSyncing.value, (syncing: boolean, wasSyncing: boolean) => {
@@ -633,7 +618,6 @@ const handleVideoSwitch = async (videoFileId: string) => {
     qualitySwitching.value = false
 
     videoLoading.value = true
-    isDrawerVisible.value = false
 
     try {
       const urls = await fetchVideoPlayUrl(videoFileId)
@@ -720,10 +704,6 @@ const toggleFavorite = async (videoFile: string) => {
   } finally {
     isFavoriteLoading.value = false
   }
-}
-
-const openDrawer = () => {
-  isDrawerVisible.value = true
 }
 
 /**
@@ -930,6 +910,7 @@ onMounted(async () => {
 onUnmounted(() => {
   isTheaterMode.value = false
   isFakeFullscreen.value = false
+  uiStore.closeAiPanel()
 
   // 離開頁面時儲存進度
   savePlayRecord()
@@ -937,42 +918,106 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
+/*
+ * 堆疊層限制：.player-page（外層與內層）、.player-layout、PlayerToolArea 都是播放器的祖先，
+ * 不得設定 transform、filter、backdrop-filter、perspective、contain、will-change、overflow，
+ * 也不得同時設定 position 與 z-index。模擬全螢幕的 position: fixed; z-index: 9999
+ * 設在 .video-player-wrapper 本身（見檔尾的 .fake-fullscreen-mode）。
+ */
 .player-page {
   width: 100%;
-  max-width: 1300px;
   margin: 0 auto;
+}
+
+/*
+ * 外層 .player-page 是頁面根元素（模擬全螢幕的 class 掛在這裡），內層才是播放頁本體。
+ * padding 只放在內層：上下各 1rem，與 PlayerToolArea 根元素寬度公式中的 2rem 一致，
+ * 兩處必須一起修改。
+ */
+.player-page > .player-page {
   padding: 1rem;
-  transition: all 0.3s ease;
+  transition: padding 0.3s ease;
 
   &.is-theater {
-    max-width: 100%;
     padding: 0;
   }
 }
 
 .player-layout {
   display: grid;
-  grid-template-columns: 1fr 350px;
-  gap: 2rem;
+  // 右欄寬度與 PlayerSidePanel 一致：展開 380px、收合 48px
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 1.25rem;
 
-  // 行動版：單欄佈局
-  @media (max-width: 1023px) {
-    grid-template-columns: 1fr;
+  &.side-collapsed {
+    grid-template-columns: minmax(0, 1fr) 48px;
   }
 
-  // 劇院模式：滿版單欄
+  // 劇院模式：只剩影片，單欄滿版
   &.theater-mode {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
+
+  // 行動版：單欄（影片 → 按鈕 → 工具面板 → 右側面板卡片）；收合不生效
+  @media (max-width: 1023px) {
+    &,
+    &.side-collapsed {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
 }
 
-.main-content {
-  min-width: 0;
-}
-
+/*
+ * 影片區：填滿 PlayerToolArea 的 16:9 影片格，影片大小由該元件根元素的寬度決定。
+ * isolation 讓播放器內 z-index 999～1100 的字幕、浮水印與設定選單留在本層，
+ * 工具面板（z-index: 20，影片格的兄弟元素）才蓋得住影片；isolation 不會成為 fixed 的
+ * 包含區塊，模擬全螢幕時本層照樣改為 fixed／9999。
+ *
+ * 圓角不用 overflow: hidden 裁切：播放器的設定選單固定在控制列上方，影片較小時（手機、
+ * 窄桌面）會超出影片框，裁切會截掉倍速與畫質選項。改為讓鋪滿影片框的幾層各自帶圓角。
+ */
 .video-player-wrapper {
+  --player-radius: var(--r-lg);
+
   position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--player-radius);
+  background: #000;
+
+  :deep(.video-js),
+  :deep(.vjs-tech) {
+    border-radius: var(--player-radius);
+  }
+
+  :deep(.vjs-control-bar) {
+    border-radius: 0 0 var(--player-radius) var(--player-radius);
+  }
+
+  // 原生全螢幕不留圓角
+  :deep(.vjs-fullscreen) {
+    --player-radius: 0;
+  }
+}
+
+/*
+ * 播放器固定 16:9：Video.js 的 fluid 模式依影片原始比例設定 padding-top，
+ * 非 16:9 影片會超出影片格、蓋住下方的工具按鈕。改用 aspect-ratio 固定 16:9，
+ * 非 16:9 影片在框內加黑邊（.vjs-tech 絕對定位填滿、object-fit 預設 contain）。
+ * 模擬全螢幕的類別在外層 .player-page，開頭的 :not() 讓它不套用、沿用檔尾的規則；
+ * :not(.vjs-fullscreen) 排除原生全螢幕。
+ */
+.player-page:not(.fake-fullscreen-mode) > .player-page .video-player-wrapper :deep(.video-js.vjs-fluid:not(.vjs-fullscreen)) {
+  height: auto !important;
+  padding-top: 0 !important;
+  aspect-ratio: 16 / 9;
+}
+
+// 劇院模式：影片貼齊版面，不留圓角
+.is-theater .video-player-wrapper {
+  --player-radius: 0;
 }
 
 .video-loading-overlay {
@@ -984,11 +1029,11 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 1rem;
+  border-radius: var(--player-radius);
   background: rgba(0, 0, 0, 0.7);
-  border-radius: 8px;
 
   .loading-text {
-    color: #f1f5f9;
+    color: var(--c-text-inverse);
     font-size: 0.875rem;
     font-weight: 500;
   }
@@ -1003,21 +1048,21 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 1rem;
+  border-radius: var(--player-radius);
   background: #000;
-  border-radius: 8px;
 }
 
 .quality-switching-spinner {
   width: 36px;
   height: 36px;
   border: 3px solid rgba(255, 255, 255, 0.2);
-  border-top-color: #fff;
+  border-top-color: var(--c-text-inverse);
   border-radius: 50%;
   animation: quality-spin 0.8s linear infinite;
 }
 
 .quality-switching-text {
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: 0.9rem;
   font-weight: 500;
   letter-spacing: 0.05em;
@@ -1039,17 +1084,6 @@ onUnmounted(() => {
   opacity: 0;
 }
 
-.content-tabs {
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  overflow: hidden;
-}
-
-.mt-4 {
-  margin-top: 1rem;
-}
-
 .loading-state,
 .error-state {
   display: flex;
@@ -1057,166 +1091,15 @@ onUnmounted(() => {
   padding: 4rem;
 }
 
-.sidebar {
-  display: none;
-
-  @media (min-width: 1024px) {
-    display: block;
-    position: sticky;
-    top: 1rem;
-    align-self: start;
-    height: calc(100vh - 2rem);
-  }
-
-  &.sidebar-locked {
-    pointer-events: none;
-    opacity: 0.6;
-    transition: opacity 0.2s ease;
-  }
-}
-
-.now-playing-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  border-bottom: 1px solid #27272a;
-  background: #18181b;
-  padding: 0.75rem 1.5rem;
-  font-size: 1rem;
-  color: white;
-
-  .pulse-container {
-    display: flex;
-    position: relative;
-    width: 0.5rem;
-    height: 0.5rem;
-  }
-
-  .pulse-dot {
-    position: relative;
-    display: inline-flex;
-    border-radius: 9999px;
-    height: 0.5rem;
-    width: 0.5rem;
-    background-color: #f97316;
-  }
-
-  .pulse-ring {
-    position: absolute;
-    display: inline-flex;
-    height: 100%;
-    width: 100%;
-    border-radius: 9999px;
-    background-color: #fb923c;
-    opacity: 0.75;
-    animation: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
-  }
-
-  @keyframes ping {
-
-    75%,
-    100% {
-      transform: scale(2);
-      opacity: 0;
-    }
-  }
-
-  .label {
-    color: #a1a1aa;
-  }
-
-  .title {
-    font-weight: 500;
-    color: #fb923c;
-  }
-}
-
-// Drawer 樣式覆寫
-:deep(.course-drawer) {
-  .p-drawer-content {
-    padding: 0;
-  }
-}
-
-// AI 問答區塊
-.ai-ask-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
-  padding: 0.75rem 1.25rem;
-  transition: filter 0.2s ease;
-
-  &:hover {
-    filter: brightness(1.05);
-  }
-
-  .ai-ask-info {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-  }
-
-  .ai-ask-icon {
-    font-size: 1.75rem;
-    color: white;
-  }
-
-  .ai-ask-text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-  }
-
-  .ai-ask-title {
-    font-size: 1rem;
-    font-weight: 600;
-    color: white;
-  }
-
-  .ai-ask-desc {
-    font-size: 0.75rem;
-    color: rgba(255, 255, 255, 0.85);
-  }
-
-  .ai-ask-btn {
-    border: none !important;
-    color: white !important;
-    font-weight: 600;
-    padding: 0.5rem 1.5rem;
-  }
-}
-
 // 模擬全螢幕模式（Apple 裝置）
 .fake-fullscreen-mode {
-
   // 隱藏最上方導航列
   :deep(.layout-header) {
     display: none !important;
   }
 
-  // 隱藏正在播放提示列
-  .now-playing-bar {
-    display: none !important;
-  }
-
-  // 隱藏側邊欄
-  .sidebar {
-    display: none !important;
-  }
-
-  // 隱藏 AI 問答區塊
-  .ai-ask-banner {
-    display: none !important;
-  }
-
-  // 隱藏下方 Tabs
-  .content-tabs {
-    display: none !important;
-  }
-
-  // 隱藏播放器上的課程列表按鈕
-  :deep(.vjs-drawer-button) {
+  // 隱藏右側面板（工具按鈕與工具面板由 PlayerToolArea 的 hideTools 隱藏）
+  .player-side {
     display: none !important;
   }
 
@@ -1235,6 +1118,7 @@ onUnmounted(() => {
     /* 使用 dvh 解決 iOS 動態視窗高度問題 */
     z-index: 9999;
     background: #000;
+    --player-radius: 0;
     display: flex;
     flex-direction: column;
     justify-content: center;

@@ -1,0 +1,1255 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { defineComponent, h, nextTick } from 'vue'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import AiAssistantPanel from '~/components/player/AiAssistantPanel.vue'
+import { useUiStore } from '~/stores/ui'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
+
+// === 依賴的模擬 ===
+const { api } = vi.hoisted(() => ({ api: { post: vi.fn(), get: vi.fn() } }))
+vi.mock('~/composables/useBackendApi', () => ({ useBackendApi: () => api }))
+
+// 面板可能沿用 useToast；測試不安裝 ToastService，換成空實作
+vi.mock('primevue/usetoast', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return { ...actual, useToast: () => ({ add: vi.fn() }) }
+})
+
+const ProgressSpinnerStub = defineComponent({
+  name: 'ProgressSpinner',
+  setup: () => () => h('div', { 'data-testid': 'spinner-stub' }),
+})
+
+// === 測試工具 ===
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (reason?: unknown) => void
+}
+
+const deferred = <T = unknown>(): Deferred<T> => {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+const ASK = '/ai-talk/ask'
+const HISTORY = '/ai-talk/history'
+const GREETING = '你好！我是你的 AI 助教。有任何關於課程內容的問題都可以問我喔！'
+
+const askOk = (answer?: string, sessionId?: string) => ({
+  data: {
+    error_code: 0,
+    data: { answer, ...(sessionId ? { session_id: sessionId } : {}) },
+  },
+})
+
+const historyOk = (data: unknown) => ({ data: { error_code: 0, data } })
+
+interface HistoryItem {
+  role_text?: string
+  role?: number
+  context?: string
+}
+
+const student = (context: string): HistoryItem => ({ role_text: 'student', role: 0, context })
+
+const q = (id: string) => `[data-testid="${id}"]`
+
+describe('AiAssistantPanel', () => {
+  let wrapper: VueWrapper
+
+  /** 讓指定路徑的每一次請求都停住，回傳的陣列依序收集各次請求，由測試自行放行 */
+  const holdRequests = (path: string) => {
+    const pending: Array<Deferred<unknown>> = []
+    const base = api.post.getMockImplementation()!
+    api.post.mockImplementation((url: string, ...rest: unknown[]) => {
+      if (url !== path) return base(url, ...rest)
+      const d = deferred<unknown>()
+      pending.push(d)
+      return d.promise
+    })
+    return pending
+  }
+
+  const mountPanel = async (props: Record<string, unknown> = {}) => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(AiAssistantPanel, {
+      props: { videoName: 'V1', courseSeq: '100', subjectName: '會計學 王老師', ...props },
+      attachTo: document.body,
+      global: { plugins: [pinia], stubs: { ProgressSpinner: ProgressSpinnerStub } },
+    })
+    await flushPromises()
+    return { w: wrapper, ui: useUiStore() }
+  }
+
+  const click = async (id: string) => {
+    await wrapper.find(q(id)).trigger('click')
+    await flushPromises()
+  }
+
+  const type = (text: string) => wrapper.find(q('ai-input')).setValue(text)
+
+  /** 輸入文字並按「發送」 */
+  const send = async (text: string) => {
+    await type(text)
+    await click('ai-send')
+  }
+
+  /** 直接對輸入框派送 keydown，才能控制 isComposing 與 keyCode */
+  const pressKey = async (init: KeyboardEventInit) => {
+    const input = wrapper.find(q('ai-input')).element
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+    await flushPromises()
+  }
+
+  const messages = () => wrapper.findAll(q('ai-message'))
+  const messageTexts = () => messages().map((m) => m.text())
+  const historyItems = () => wrapper.findAll(q('ai-history-item'))
+  const historyTexts = () => historyItems().map((item) => item.text())
+  const thinking = () => wrapper.find(q('ai-thinking'))
+  const inputEl = () => wrapper.find(q('ai-input')).element as HTMLInputElement
+  const sendEl = () => wrapper.find(q('ai-send')).element as HTMLButtonElement
+
+  /** 歷史檢視是否顯示在畫面上（兼容 v-if 與 v-show） */
+  const historyShown = () => {
+    const el = wrapper.find(q('ai-history'))
+    return el.exists() && el.isVisible()
+  }
+
+  const askCalls = () => api.post.mock.calls.filter((call) => call[0] === ASK)
+  const historyCalls = () => api.post.mock.calls.filter((call) => call[0] === HISTORY)
+
+  beforeEach(() => {
+    api.post.mockReset()
+    api.get.mockReset()
+    api.post.mockImplementation(async (url: string) => {
+      if (url === ASK) return askOk('預設答案')
+      if (url === HISTORY) return historyOk([])
+      throw new Error(`unexpected POST ${url}`)
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  describe('結構與初始狀態', () => {
+    it('初始只有一則 ai-message：is-assistant 的問候語；掛載時不送出任何請求', async () => {
+      await mountPanel()
+      expect(messages()).toHaveLength(1)
+      expect(messages()[0]!.classes()).toContain('is-assistant')
+      expect(messages()[0]!.classes()).not.toContain('is-user')
+      expect(messages()[0]!.text()).toContain(GREETING)
+      expect(api.post).not.toHaveBeenCalled()
+    })
+
+    it('根元素 section.ai-panel；標題列有「AI 助教」、科目標籤、新對話、歷史、關閉', async () => {
+      await mountPanel()
+      const panel = wrapper.find(q('ai-panel'))
+      expect(panel.exists()).toBe(true)
+      expect(panel.element.tagName).toBe('SECTION')
+      expect(panel.classes()).toContain('ai-panel')
+      expect(panel.text()).toContain('AI 助教')
+      expect(wrapper.find(q('ai-subject-tag')).text()).toBe('會計學 王老師')
+
+      const newChat = wrapper.find(q('ai-new-chat'))
+      expect(newChat.element.tagName).toBe('BUTTON')
+      expect(newChat.attributes('type')).toBe('button')
+      expect(newChat.text()).toBe('＋ 新對話')
+
+      const history = wrapper.find(q('ai-history-toggle'))
+      expect(history.element.tagName).toBe('BUTTON')
+      expect(history.attributes('type')).toBe('button')
+      expect(history.attributes('aria-label')).toBe('歷史問答')
+      expect(history.find('i.pi.pi-history').exists()).toBe(true)
+      expect(history.attributes('aria-pressed')).not.toBe('true')
+
+      const close = wrapper.find(q('ai-close'))
+      expect(close.element.tagName).toBe('BUTTON')
+      expect(close.attributes('type')).toBe('button')
+      expect(close.attributes('aria-label')).toBe('關閉')
+    })
+
+    it('輸入列：原生 input[type=text] 與「發送」按鈕', async () => {
+      await mountPanel()
+      const input = wrapper.find(q('ai-input'))
+      expect(input.element.tagName).toBe('INPUT')
+      expect(input.attributes('type')).toBe('text')
+      expect(input.attributes('placeholder')).toBe('請輸入您的問題...')
+      const sendButton = wrapper.find(q('ai-send'))
+      expect(sendButton.element.tagName).toBe('BUTTON')
+      expect(sendButton.attributes('type')).toBe('button')
+      expect(sendButton.text()).toBe('發送')
+      expect(inputEl().readOnly).toBe(false)
+      expect(sendEl().disabled).toBe(false)
+      expect(thinking().exists()).toBe(false)
+    })
+
+    it('ai-subject-tag 跟著 subjectName 更新，但不會重設對話', async () => {
+      await mountPanel()
+      await send('問題一')
+      expect(messages()).toHaveLength(3)
+
+      await wrapper.setProps({ subjectName: '民法 李老師' })
+
+      expect(wrapper.find(q('ai-subject-tag')).text()).toBe('民法 李老師')
+      expect(messages()).toHaveLength(3)
+    })
+  })
+
+  describe('發問', () => {
+    it('輸入「問題一」點 ai-send：post 被呼叫一次，參數為 /ai-talk/ask、完整 body 與 timeout', async () => {
+      await mountPanel()
+      await send('問題一')
+
+      expect(api.post).toHaveBeenCalledTimes(1)
+      expect(api.post).toHaveBeenCalledWith(
+        ASK,
+        { video_name: 'V1', course_seq: '100', question: '問題一', session_id: null },
+        { timeout: API_TIMEOUT.ai },
+      )
+    })
+
+    it('送出的問題去掉前後空白（沿用現行行為）', async () => {
+      await mountPanel()
+      await send('  問題一  ')
+
+      expect(askCalls()).toHaveLength(1)
+      expect(askCalls()[0]![1]).toMatchObject({ question: '問題一' })
+    })
+
+    it('回應 error_code 0：出現 is-user「問題一」與 is-assistant「答案」', async () => {
+      api.post.mockResolvedValue(askOk('答案', 'S1'))
+      await mountPanel()
+      await send('問題一')
+
+      const list = messages()
+      expect(list).toHaveLength(3)
+      expect(list[1]!.classes()).toContain('is-user')
+      expect(list[1]!.classes()).not.toContain('is-assistant')
+      expect(list[1]!.text()).toContain('問題一')
+      expect(list[2]!.classes()).toContain('is-assistant')
+      expect(list[2]!.classes()).not.toContain('is-user')
+      expect(list[2]!.text()).toContain('答案')
+      expect(thinking().exists()).toBe(false)
+    })
+
+    it('第二次發問帶上上一次回應的 session_id「S1」', async () => {
+      api.post.mockResolvedValue(askOk('答案', 'S1'))
+      await mountPanel()
+      await send('問題一')
+      await send('問題二')
+
+      expect(api.post).toHaveBeenCalledTimes(2)
+      expect(api.post).toHaveBeenNthCalledWith(
+        2,
+        ASK,
+        { video_name: 'V1', course_seq: '100', question: '問題二', session_id: 'S1' },
+        { timeout: API_TIMEOUT.ai },
+      )
+    })
+
+    it('後來的回應沒有 session_id 時，沿用先前存下的 session_id', async () => {
+      api.post.mockResolvedValueOnce(askOk('答案一', 'S1'))
+      api.post.mockResolvedValueOnce(askOk('答案二'))
+      api.post.mockResolvedValueOnce(askOk('答案三'))
+      await mountPanel()
+      await send('問題一')
+      await send('問題二')
+      await send('問題三')
+
+      expect(askCalls().map((call) => (call[1] as { session_id: unknown }).session_id)).toEqual([
+        null,
+        'S1',
+        'S1',
+      ])
+    })
+
+    it.each([
+      ['空字串', ''],
+      ['缺少 answer', undefined],
+    ])('error_code 為 0 但 answer %s：顯示「抱歉，我無法回答這個問題。」並仍存下 session_id', async (_name, answer) => {
+      api.post.mockResolvedValueOnce(askOk(answer, 'S9'))
+      await mountPanel()
+      await send('問題一')
+
+      expect(messages()).toHaveLength(3)
+      expect(messages()[2]!.classes()).toContain('is-assistant')
+      expect(messages()[2]!.text()).toContain('抱歉，我無法回答這個問題。')
+
+      await send('問題二')
+      expect(askCalls()[1]![1]).toMatchObject({ session_id: 'S9' })
+    })
+
+    it.each(['', '   ', '　', ' \t '])('只輸入空白（%j）：點 ai-send 與按 Enter 都不送出', async (blank) => {
+      await mountPanel()
+      await type(blank)
+      await click('ai-send')
+      await pressKey({ key: 'Enter', keyCode: 13 })
+
+      expect(api.post).not.toHaveBeenCalled()
+      expect(messages()).toHaveLength(1)
+    })
+
+    it('AI 回覆以 markdown 轉成 HTML（含 gfm 與換行）；學生訊息保持純文字', async () => {
+      api.post.mockResolvedValueOnce(askOk('**重點**\n第二行 ~~刪除~~', 'S1'))
+      await mountPanel()
+      await send('<b>粗體</b>')
+
+      const user = messages()[1]!
+      expect(user.classes()).toContain('is-user')
+      expect(user.find('b').exists()).toBe(false)
+      expect(user.text()).toContain('<b>粗體</b>')
+
+      const ai = messages()[2]!
+      expect(ai.find('strong').exists()).toBe(true)
+      expect(ai.find('strong').text()).toBe('重點')
+      expect(ai.find('br').exists()).toBe(true)
+      expect(ai.find('del').exists()).toBe(true)
+    })
+  })
+
+  describe('輸入法（Enter 送出條件）', () => {
+    it('在 ai-input 觸發 keydown Enter：isComposing 為真不送出，isComposing 為假才送出', async () => {
+      await mountPanel()
+      await type('問題一')
+
+      await pressKey({ key: 'Enter', isComposing: true })
+      expect(api.post).not.toHaveBeenCalled()
+      expect(messages()).toHaveLength(1)
+      expect(inputEl().value).toBe('問題一')
+
+      await pressKey({ key: 'Enter', isComposing: false, keyCode: 13 })
+      expect(api.post).toHaveBeenCalledTimes(1)
+      expect(api.post).toHaveBeenCalledWith(
+        ASK,
+        { video_name: 'V1', course_seq: '100', question: '問題一', session_id: null },
+        { timeout: API_TIMEOUT.ai },
+      )
+    })
+
+    it('keyCode 為 229 的 Enter（macOS Safari 確認選字）即使 isComposing 為假也不送出', async () => {
+      await mountPanel()
+      await type('問題一')
+
+      await pressKey({ key: 'Enter', isComposing: false, keyCode: 229 })
+
+      expect(api.post).not.toHaveBeenCalled()
+      expect(messages()).toHaveLength(1)
+      expect(inputEl().value).toBe('問題一')
+    })
+
+    it('選字結束後再按一次 Enter 才送出（isComposing 與 keyCode 229 先後各一次）', async () => {
+      await mountPanel()
+      await type('問題一')
+
+      await pressKey({ key: 'Enter', isComposing: true, keyCode: 229 })
+      await pressKey({ key: 'Enter', isComposing: false, keyCode: 229 })
+      expect(api.post).not.toHaveBeenCalled()
+
+      await pressKey({ key: 'Enter', isComposing: false, keyCode: 13 })
+      expect(api.post).toHaveBeenCalledTimes(1)
+    })
+
+    it('非 Enter 的按鍵不送出', async () => {
+      await mountPanel()
+      await type('問題一')
+
+      await pressKey({ key: 'a', keyCode: 65 })
+      await pressKey({ key: 'Tab', keyCode: 9 })
+      await pressKey({ key: 'Escape', keyCode: 27 })
+
+      expect(api.post).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('發問中狀態', () => {
+    it('ai-thinking 存在、ai-input 是 readonly 而非 disabled、ai-send 停用，再按 Enter 不會送第二次；回應後兩者都解除', async () => {
+      const asks = holdRequests(ASK)
+      await mountPanel()
+      await send('問題一')
+
+      expect(api.post).toHaveBeenCalledTimes(1)
+      expect(thinking().exists()).toBe(true)
+      expect(thinking().text()).toBe('AI 助教思考中...')
+      // 輸入框用 readonly 而不是 disabled：disabled 會讓焦點掉到 body，等待回覆時按空白鍵或方向鍵
+      // 會觸發播放器快捷鍵，回覆後還要再點一次輸入框
+      expect(wrapper.find(q('ai-input')).attributes('readonly')).toBeDefined()
+      expect(wrapper.find(q('ai-input')).attributes('disabled')).toBeUndefined()
+      expect(wrapper.find(q('ai-send')).attributes('disabled')).toBeDefined()
+
+      // 以原生事件填入內容再按 Enter，確認防護不是只靠輸入框的屬性
+      inputEl().value = '問題二'
+      inputEl().dispatchEvent(new Event('input', { bubbles: true }))
+      await pressKey({ key: 'Enter', isComposing: false, keyCode: 13 })
+      expect(api.post).toHaveBeenCalledTimes(1)
+
+      asks[0]!.resolve(askOk('答案一', 'S1'))
+      await flushPromises()
+
+      expect(thinking().exists()).toBe(false)
+      expect(wrapper.find(q('ai-input')).attributes('readonly')).toBeUndefined()
+      expect(wrapper.find(q('ai-input')).attributes('disabled')).toBeUndefined()
+      expect(wrapper.find(q('ai-send')).attributes('disabled')).toBeUndefined()
+      expect(api.post).toHaveBeenCalledTimes(1)
+    })
+
+    describe('送出後的焦點（任務 1.7）', () => {
+      // 先對按鈕呼叫 focus()，是為了重現真實瀏覽器點「發送」（或以 Tab 移到「發送」按 Enter）時
+      // 焦點在按鈕上的情況（happy-dom 的 click 不會移動焦點）
+      it('點「發送」（按鈕先取得焦點）：發問中焦點在 ai-input，回應完成後仍在 ai-input', async () => {
+        const asks = holdRequests(ASK)
+        await mountPanel()
+        await type('問題一')
+        sendEl().focus()
+        expect(document.activeElement).toBe(sendEl())
+
+        await click('ai-send')
+
+        expect(asks).toHaveLength(1)
+        expect(thinking().exists()).toBe(true)
+        expect(sendEl().disabled).toBe(true)
+        expect(document.activeElement).toBe(inputEl())
+
+        asks[0]!.resolve(askOk('答案', 'S1'))
+        await flushPromises()
+
+        expect(thinking().exists()).toBe(false)
+        expect(sendEl().disabled).toBe(false)
+        expect(document.activeElement).toBe(inputEl())
+      })
+
+      it('點「發送」：焦點在點擊事件中同步交回 ai-input（第一個 await 之前，不等下一輪畫面更新）', async () => {
+        const asks = holdRequests(ASK)
+        await mountPanel()
+        await type('問題一')
+        sendEl().focus()
+
+        // trigger 同步派送 click，下面的斷言在讓出事件迴圈之前執行：
+        // iOS 只接受使用者手勢內同步呼叫的 focus()，所以不能等 nextTick 或請求之後才聚焦
+        const clicked = wrapper.find(q('ai-send')).trigger('click')
+        expect(document.activeElement).toBe(inputEl())
+
+        await clicked
+        await flushPromises()
+        expect(asks).toHaveLength(1)
+        expect(document.activeElement).toBe(inputEl())
+      })
+
+      it('點「發送」後回應失敗：焦點同樣仍在 ai-input', async () => {
+        const asks = holdRequests(ASK)
+        await mountPanel()
+        await type('問題一')
+        sendEl().focus()
+
+        await click('ai-send')
+        expect(document.activeElement).toBe(inputEl())
+
+        asks[0]!.reject(new Error('逾時'))
+        await flushPromises()
+
+        expect(messageTexts().join('\n')).toContain('抱歉，請稍後再嘗試發問。')
+        expect(document.activeElement).toBe(inputEl())
+      })
+
+      it('在 ai-input 按 Enter 送出：焦點本來就在 ai-input，發問中與回應完成後都還在', async () => {
+        const asks = holdRequests(ASK)
+        await mountPanel()
+        await type('問題一')
+        inputEl().focus()
+
+        await pressKey({ key: 'Enter', isComposing: false, keyCode: 13 })
+
+        expect(asks).toHaveLength(1)
+        expect(thinking().exists()).toBe(true)
+        expect(document.activeElement).toBe(inputEl())
+
+        asks[0]!.resolve(askOk('答案', 'S1'))
+        await flushPromises()
+
+        expect(document.activeElement).toBe(inputEl())
+      })
+    })
+
+    it.each([
+      ['error_code 為 1', () => Promise.resolve({ data: { error_code: 1, message: '後端內部訊息' } })],
+      ['post 拒絕', () => Promise.reject(new Error('後端內部訊息'))],
+    ])('發問失敗（%s）：出現「抱歉，請稍後再嘗試發問。」，且不顯示後端訊息', async (_name, respond) => {
+      api.post.mockImplementation(respond)
+      await mountPanel()
+      await send('問題一')
+
+      expect(messages()).toHaveLength(3)
+      expect(messages()[2]!.classes()).toContain('is-assistant')
+      expect(messages()[2]!.text()).toContain('抱歉，請稍後再嘗試發問。')
+      expect(wrapper.text()).not.toContain('後端內部訊息')
+      expect(thinking().exists()).toBe(false)
+      expect(sendEl().disabled).toBe(false)
+      expect(inputEl().readOnly).toBe(false)
+    })
+
+    it('發問失敗後可以再發問，且沒有存下 session_id', async () => {
+      api.post.mockRejectedValueOnce(new Error('network down'))
+      await mountPanel()
+      await send('問題一')
+      await send('問題二')
+
+      expect(askCalls()).toHaveLength(2)
+      expect(askCalls()[1]![1]).toMatchObject({ question: '問題二', session_id: null })
+      expect(messageTexts().join('\n')).toContain('預設答案')
+    })
+  })
+
+  describe('新對話與重設', () => {
+    it('點 ai-new-chat：回到只有問候語，輸入清空，下一次發問的 session_id 為 null', async () => {
+      api.post.mockResolvedValue(askOk('答案', 'S1'))
+      await mountPanel()
+      await send('問題一')
+      await type('寫到一半的問題')
+      expect(messages()).toHaveLength(3)
+
+      await click('ai-new-chat')
+
+      expect(messages()).toHaveLength(1)
+      expect(messages()[0]!.classes()).toContain('is-assistant')
+      expect(messages()[0]!.text()).toContain(GREETING)
+      expect(inputEl().value).toBe('')
+
+      await send('問題二')
+      expect(api.post).toHaveBeenLastCalledWith(
+        ASK,
+        { video_name: 'V1', course_seq: '100', question: '問題二', session_id: null },
+        { timeout: API_TIMEOUT.ai },
+      )
+    })
+
+    it('videoName 改變：訊息回到只有問候語、輸入清空、session_id 為 null，下一次發問用新的 video_name', async () => {
+      api.post.mockResolvedValue(askOk('答案', 'S1'))
+      await mountPanel()
+      await send('問題一')
+      await type('沒送出的字')
+
+      await wrapper.setProps({ videoName: 'V2' })
+      await flushPromises()
+
+      expect(messages()).toHaveLength(1)
+      expect(messages()[0]!.text()).toContain(GREETING)
+      expect(inputEl().value).toBe('')
+
+      await send('問題二')
+      expect(api.post).toHaveBeenLastCalledWith(
+        ASK,
+        { video_name: 'V2', course_seq: '100', question: '問題二', session_id: null },
+        { timeout: API_TIMEOUT.ai },
+      )
+    })
+
+    it('videoName 設成相同的值不會重設對話', async () => {
+      api.post.mockResolvedValue(askOk('答案', 'S1'))
+      await mountPanel()
+      await send('問題一')
+
+      await wrapper.setProps({ videoName: 'V1' })
+      await flushPromises()
+
+      expect(messages()).toHaveLength(3)
+    })
+
+    it.each([
+      ['videoName 改變', () => wrapper.setProps({ videoName: 'V2' })],
+      ['點 ai-new-chat', () => wrapper.find(q('ai-new-chat')).trigger('click')],
+    ])('發問後（回應暫停）%s，再讓回應完成：畫面只有問候語、沒有 ai-thinking，舊的 session_id 不會被存下', async (_name, reset) => {
+      const asks = holdRequests(ASK)
+      await mountPanel()
+      await send('問題一')
+      expect(thinking().exists()).toBe(true)
+
+      await reset()
+      await flushPromises()
+
+      // 重設當下就解除發問中狀態
+      expect(messages()).toHaveLength(1)
+      expect(thinking().exists()).toBe(false)
+      expect(sendEl().disabled).toBe(false)
+      expect(inputEl().readOnly).toBe(false)
+
+      asks[0]!.resolve(askOk('舊課堂的答案', 'S-old'))
+      await flushPromises()
+
+      expect(messages()).toHaveLength(1)
+      expect(wrapper.text()).not.toContain('舊課堂的答案')
+      expect(thinking().exists()).toBe(false)
+
+      // 舊的 session_id 沒有被帶進新的對話
+      api.post.mockImplementation(async () => askOk('新答案'))
+      await send('問題二')
+      expect(api.post).toHaveBeenLastCalledWith(
+        ASK,
+        expect.objectContaining({ question: '問題二', session_id: null }),
+        { timeout: API_TIMEOUT.ai },
+      )
+    })
+
+    it.each([
+      ['videoName 改變', () => wrapper.setProps({ videoName: 'V2' })],
+      ['點 ai-new-chat', () => wrapper.find(q('ai-new-chat')).trigger('click')],
+    ])('發問後（回應暫停）%s，舊請求才失敗：錯誤訊息不會推進新的對話', async (_name, reset) => {
+      const asks = holdRequests(ASK)
+      await mountPanel()
+      await send('問題一')
+
+      await reset()
+      await flushPromises()
+      asks[0]!.reject(new Error('舊請求逾時'))
+      await flushPromises()
+
+      expect(messages()).toHaveLength(1)
+      expect(wrapper.text()).not.toContain('抱歉，請稍後再嘗試發問。')
+      expect(thinking().exists()).toBe(false)
+    })
+
+    it('重設後立刻發新問題：舊請求完成時不會解除新請求的發問中狀態，也不會加入訊息或覆蓋 session_id', async () => {
+      const asks = holdRequests(ASK)
+      await mountPanel()
+      await send('問題一')
+      await click('ai-new-chat')
+      await send('問題二')
+      expect(asks).toHaveLength(2)
+      expect(thinking().exists()).toBe(true)
+
+      asks[0]!.resolve(askOk('舊答案', 'S-old'))
+      await flushPromises()
+
+      expect(thinking().exists()).toBe(true)
+      expect(sendEl().disabled).toBe(true)
+      expect(wrapper.text()).not.toContain('舊答案')
+      expect(messages()).toHaveLength(2)
+
+      asks[1]!.resolve(askOk('新答案', 'S-new'))
+      await flushPromises()
+
+      expect(thinking().exists()).toBe(false)
+      expect(messages()).toHaveLength(3)
+      expect(messages()[2]!.text()).toContain('新答案')
+
+      api.post.mockImplementation(async () => askOk('第三個答案'))
+      await send('問題三')
+      expect(api.post).toHaveBeenLastCalledWith(
+        ASK,
+        expect.objectContaining({ question: '問題三', session_id: 'S-new' }),
+        { timeout: API_TIMEOUT.ai },
+      )
+    })
+
+    it.each([
+      ['歷史檢視中', true],
+      ['離開歷史檢視之後', false],
+    ])('發問期間開啟、離開歷史檢視不算重設：AI 回覆在%s才回來，仍加入對話並存下 session_id', async (_name, answerInHistory) => {
+      const asks = holdRequests(ASK)
+      await mountPanel()
+      await send('問題一')
+      await click('ai-history-toggle')
+
+      if (answerInHistory) {
+        asks[0]!.resolve(askOk('答案', 'S1'))
+        await flushPromises()
+        await click('ai-history-back')
+      } else {
+        await click('ai-history-back')
+        asks[0]!.resolve(askOk('答案', 'S1'))
+        await flushPromises()
+      }
+
+      expect(messages()).toHaveLength(3)
+      expect(messages()[2]!.text()).toContain('答案')
+      expect(thinking().exists()).toBe(false)
+      expect(sendEl().disabled).toBe(false)
+
+      api.post.mockImplementation(async () => askOk('第二個答案'))
+      await send('問題二')
+      expect(askCalls().at(-1)![1]).toMatchObject({ question: '問題二', session_id: 'S1' })
+    })
+  })
+
+  describe('關閉', () => {
+    it('點 ai-close：uiStore.isAiPanelOpen 為假，對話不會被清掉', async () => {
+      const { ui } = await mountPanel()
+      ui.openAiPanel()
+      await send('問題一')
+      expect(ui.isAiPanelOpen).toBe(true)
+
+      await click('ai-close')
+
+      expect(ui.isAiPanelOpen).toBe(false)
+      expect(messages()).toHaveLength(3)
+    })
+
+    describe('焦點交還給頂部列的 AI助教 按鈕', () => {
+      /** 在 document.body 放一顆頂部列按鈕的替身；面板只負責在關閉後把焦點交給它 */
+      const addTopbarAi = (style?: string) => {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.setAttribute('data-testid', 'topbar-ai')
+        if (style) button.setAttribute('style', style)
+        document.body.appendChild(button)
+        return button
+      }
+
+      /** 按 ai-close 並等兩個 nextTick（焦點在關閉之後的 nextTick 才交還） */
+      const closeAndSettle = async () => {
+        await wrapper.find(q('ai-close')).trigger('click')
+        await nextTick()
+        await nextTick()
+      }
+
+      // 對按鈕的 focus 方法加 spy；spy 預設會呼叫原本的 focus，所以 activeElement 的斷言照常成立。
+      // 在 afterEach 還原，案例失敗時也不會留下替身
+      let focusSpy: ReturnType<typeof vi.spyOn> | undefined
+
+      afterEach(() => {
+        focusSpy?.mockRestore()
+        focusSpy = undefined
+      })
+
+      it('點 ai-close：isAiPanelOpen 為假，document.activeElement 是頂部列的 topbar-ai 按鈕，且以 preventScroll 取得焦點', async () => {
+        const topbarAi = addTopbarAi()
+        focusSpy = vi.spyOn(topbarAi, 'focus')
+        try {
+          const { ui } = await mountPanel()
+          ui.openAiPanel()
+
+          await closeAndSettle()
+
+          expect(ui.isAiPanelOpen).toBe(false)
+          expect(document.activeElement).toBe(topbarAi)
+          // 看課頁的頂部列不固定，窄螢幕開啟面板時按鈕在畫面外：預設的 focus() 會把頁面瞬間捲回頂端
+          expect(focusSpy).toHaveBeenCalledTimes(1)
+          expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+        } finally {
+          topbarAi.remove()
+        }
+      })
+
+      it('頁面上沒有 topbar-ai 按鈕時點 ai-close 不拋錯，面板照常關閉', async () => {
+        const { ui } = await mountPanel()
+        ui.openAiPanel()
+        expect(document.querySelector('[data-testid="topbar-ai"]')).toBeNull()
+        // 事件處理中拋出的錯誤會交給應用程式的 errorHandler
+        const onError = vi.fn()
+        wrapper.vm.$.appContext.config.errorHandler = onError
+
+        await closeAndSettle()
+
+        expect(onError).not.toHaveBeenCalled()
+        expect(ui.isAiPanelOpen).toBe(false)
+      })
+
+      it('topbar-ai 按鈕是 display: none 時略過（防禦性分支），不把焦點交給看不見的按鈕', async () => {
+        const hiddenTopbarAi = addTopbarAi('display: none')
+        try {
+          const { ui } = await mountPanel()
+          ui.openAiPanel()
+
+          await closeAndSettle()
+
+          expect(ui.isAiPanelOpen).toBe(false)
+          expect(document.activeElement).not.toBe(hiddenTopbarAi)
+        } finally {
+          hiddenTopbarAi.remove()
+        }
+      })
+    })
+  })
+
+  describe('捲動', () => {
+    const SCROLL_HEIGHT = 777
+
+    beforeEach(() => {
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+        configurable: true,
+        get: () => SCROLL_HEIGHT,
+      })
+    })
+
+    afterEach(() => {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight
+    })
+
+    /** 對話區：實際捲動的容器 */
+    const chat = () => wrapper.find('[data-testid="ai-chat"]').element as HTMLElement
+
+    it('新訊息加入後（學生的提問與 AI 的回覆）都捲到 ai-chat 的底部', async () => {
+      const asks = holdRequests(ASK)
+      await mountPanel()
+      chat().scrollTop = 0
+      expect(chat().scrollTop).toBe(0)
+
+      await send('問題一')
+      expect(chat().scrollTop).toBe(SCROLL_HEIGHT)
+
+      chat().scrollTop = 0
+      asks[0]!.resolve(askOk('答案', 'S1'))
+      await flushPromises()
+      expect(messages()).toHaveLength(3)
+      expect(chat().scrollTop).toBe(SCROLL_HEIGHT)
+    })
+
+    it('uiStore.isAiPanelOpen 由假變真時 ai-chat 捲到底部（面板隱藏期間收到的回覆，重新開啟就看得到）', async () => {
+      const { ui } = await mountPanel()
+      expect(ui.isAiPanelOpen).toBe(false)
+      chat().scrollTop = 0
+
+      ui.openAiPanel()
+      await flushPromises()
+
+      expect(chat().scrollTop).toBe(SCROLL_HEIGHT)
+    })
+  })
+
+  describe('歷史檢視', () => {
+    const HISTORY_PAYLOAD = { video_name: 'V1', page: 1, per_page: 100, course_seq: 100 }
+
+    it('點 ai-history-toggle：post 以 /ai-talk/history 與固定 payload 呼叫，載入中有 ai-history-loading', async () => {
+      holdRequests(HISTORY)
+      await mountPanel()
+      await click('ai-history-toggle')
+
+      expect(api.post).toHaveBeenCalledTimes(1)
+      expect(api.post).toHaveBeenCalledWith(HISTORY, HISTORY_PAYLOAD)
+      expect(historyShown()).toBe(true)
+      expect(wrapper.find(q('ai-history-loading')).exists()).toBe(true)
+      expect(wrapper.find(q('ai-history-loading')).isVisible()).toBe(true)
+      expect(wrapper.find(q('ai-history-empty')).exists()).toBe(false)
+      expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+      expect(wrapper.find(q('ai-history-toggle')).attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find(q('ai-history-back')).text()).toBe('返回對話')
+    })
+
+    it.each([
+      ['100', 100],
+      ['123_9', 123],
+      ['0', 0],
+    ])('courseSeq 為 %j 時 payload 的 course_seq 為 %j', async (courseSeq, expected) => {
+      await mountPanel({ courseSeq })
+      await click('ai-history-toggle')
+
+      expect(api.post).toHaveBeenCalledWith(HISTORY, {
+        video_name: 'V1',
+        page: 1,
+        per_page: 100,
+        course_seq: expected,
+      })
+    })
+
+    it.each(['abc', '', '_5', 'x_1'])('courseSeq 為 %j（解析不出數字）時 payload 沒有 course_seq', async (courseSeq) => {
+      await mountPanel({ courseSeq })
+      await click('ai-history-toggle')
+
+      expect(historyCalls()).toHaveLength(1)
+      const payload = historyCalls()[0]![1] as Record<string, unknown>
+      expect(Object.keys(payload).sort()).toEqual(['page', 'per_page', 'video_name'])
+      expect(payload).toEqual({ video_name: 'V1', page: 1, per_page: 100 })
+    })
+
+    describe('解析與呈現', () => {
+      const items: HistoryItem[] = [
+        student('學生問題 A'),
+        { role: 0, context: '學生問題 B' },
+        { role_text: 'ai', role: 1, context: '**AI 答案**' },
+      ]
+
+      it.each([
+        ['陣列', (list: HistoryItem[]) => list],
+        ['{ list }', (list: HistoryItem[]) => ({ list })],
+        [
+          '{ list, pagination }',
+          (list: HistoryItem[]) => ({
+            list,
+            pagination: { current_page: 1, per_page: 100, total: list.length, last_page: 1 },
+          }),
+        ],
+      ])('回應 data 為 %s：顯示 ai-history-item，role_text 為 student 與 role 為 0 都是 is-user', async (_name, wrap) => {
+        api.post.mockImplementation(async () => historyOk(wrap(items)))
+        await mountPanel()
+        await click('ai-history-toggle')
+
+        const list = historyItems()
+        expect(list).toHaveLength(3)
+        expect(list[0]!.classes()).toContain('is-user')
+        expect(list[0]!.text()).toContain('學生問題 A')
+        expect(list[1]!.classes()).toContain('is-user')
+        expect(list[1]!.text()).toContain('學生問題 B')
+        expect(list[2]!.classes()).toContain('is-assistant')
+        expect(list[2]!.classes()).not.toContain('is-user')
+        // AI 內容以 markdown 呈現
+        expect(list[2]!.find('strong').exists()).toBe(true)
+        expect(list[2]!.find('strong').text()).toBe('AI 答案')
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
+        expect(wrapper.find(q('ai-history-empty')).exists()).toBe(false)
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+      })
+
+      it('role_text 與 role 都不是學生的項目為 is-assistant；沒有 context 的項目內容為空', async () => {
+        api.post.mockImplementation(async () =>
+          historyOk([{ context: '沒有角色欄位' }, { role: 1 }, { role_text: 'student' }]),
+        )
+        await mountPanel()
+        await click('ai-history-toggle')
+
+        const list = historyItems()
+        expect(list).toHaveLength(3)
+        expect(list[0]!.classes()).toContain('is-assistant')
+        expect(list[0]!.text()).toContain('沒有角色欄位')
+        expect(list[1]!.classes()).toContain('is-assistant')
+        expect(list[2]!.classes()).toContain('is-user')
+        expect(list[2]!.text()).not.toContain('undefined')
+        expect(list[2]!.text()).not.toContain('null')
+      })
+
+      it('學生項目的內容以純文字顯示：context 為 <b>粗體</b> 時沒有 b 元素，文字含字面的標籤', async () => {
+        api.post.mockImplementation(async () =>
+          historyOk([student('<b>粗體</b>'), { role_text: 'ai', role: 1, context: '**AI 答案**' }]),
+        )
+        await mountPanel()
+        await click('ai-history-toggle')
+
+        const item = historyItems()[0]!
+        expect(item.classes()).toContain('is-user')
+        expect(item.find('b').exists()).toBe(false)
+        expect(item.text()).toContain('<b>粗體</b>')
+      })
+
+      it.each([
+        ['空陣列', []],
+        ['{ list: [] }', { list: [] }],
+        ['沒有 list 的物件', {}],
+      ])('回應 data 為 %s：顯示 ai-history-empty「本課堂還沒有問答紀錄」', async (_name, data) => {
+        api.post.mockImplementation(async () => historyOk(data))
+        await mountPanel()
+        await click('ai-history-toggle')
+
+        expect(wrapper.find(q('ai-history-empty')).exists()).toBe(true)
+        expect(wrapper.find(q('ai-history-empty')).text()).toBe('本課堂還沒有問答紀錄')
+        expect(historyItems()).toHaveLength(0)
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+      })
+
+      it('載入完成後 ai-history-loading 消失', async () => {
+        const hist = holdRequests(HISTORY)
+        await mountPanel()
+        await click('ai-history-toggle')
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(true)
+
+        hist[0]!.resolve(historyOk([student('問題')]))
+        await flushPromises()
+
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
+        expect(historyItems()).toHaveLength(1)
+      })
+    })
+
+    describe('失敗與重試', () => {
+      it.each([
+        ['error_code 為 1', () => Promise.resolve({ data: { error_code: 1, message: '後端內部訊息' } })],
+        ['post 拒絕', () => Promise.reject(new Error('後端內部訊息'))],
+      ])('%s：顯示 ai-history-error「讀取失敗，請稍後再試」與重試按鈕，沒有項目也沒有 loading', async (_name, respond) => {
+        api.post.mockImplementation(respond)
+        await mountPanel()
+        await click('ai-history-toggle')
+
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(true)
+        expect(wrapper.find(q('ai-history-error')).text()).toContain('讀取失敗，請稍後再試')
+        expect(wrapper.find(q('ai-history-error')).text()).not.toContain('後端內部訊息')
+        const retry = wrapper.find(q('ai-history-retry'))
+        expect(retry.exists()).toBe(true)
+        expect(retry.element.tagName).toBe('BUTTON')
+        expect(retry.attributes('type')).toBe('button')
+        expect(retry.text()).toBe('重試')
+        expect(historyItems()).toHaveLength(0)
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
+        expect(wrapper.find(q('ai-history-empty')).exists()).toBe(false)
+      })
+
+      it('點 ai-history-retry：再送一次相同的請求，成功後顯示項目並移除錯誤', async () => {
+        api.post.mockRejectedValueOnce(new Error('network down'))
+        api.post.mockResolvedValueOnce(historyOk([student('重試後的問題')]))
+        await mountPanel()
+        await click('ai-history-toggle')
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(true)
+        expect(historyCalls()).toHaveLength(1)
+
+        await click('ai-history-retry')
+
+        expect(historyCalls()).toHaveLength(2)
+        expect(historyCalls()[1]).toEqual([HISTORY, HISTORY_PAYLOAD])
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+        expect(historyTexts()).toHaveLength(1)
+        expect(historyTexts()[0]).toContain('重試後的問題')
+      })
+
+      it('重試期間顯示 ai-history-loading，不再顯示錯誤；重試仍失敗則回到錯誤狀態', async () => {
+        api.post.mockRejectedValueOnce(new Error('first'))
+        await mountPanel()
+        await click('ai-history-toggle')
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(true)
+
+        const hist = holdRequests(HISTORY)
+        await click('ai-history-retry')
+        expect(hist).toHaveLength(1)
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(true)
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+
+        hist[0]!.reject(new Error('second'))
+        await flushPromises()
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(true)
+      })
+    })
+
+    describe('檢視切換', () => {
+      it('歷史檢視時對話區與輸入列以 v-show 隱藏（不卸載），改顯示 ai-history', async () => {
+        api.post.mockResolvedValueOnce(askOk('答案', 'S1'))
+        await mountPanel()
+        await send('問題一')
+
+        await click('ai-history-toggle')
+
+        expect(historyShown()).toBe(true)
+        expect(messages()).toHaveLength(3)
+        expect(messages()[0]!.isVisible()).toBe(false)
+        expect(wrapper.find(q('ai-input')).exists()).toBe(true)
+        expect(wrapper.find(q('ai-input')).isVisible()).toBe(false)
+        expect(wrapper.find(q('ai-send')).exists()).toBe(true)
+        expect(wrapper.find(q('ai-send')).isVisible()).toBe(false)
+      })
+
+      it('點 ai-history-back：對話內容與進入歷史前完全相同，輸入列回來，session_id 不受影響', async () => {
+        api.post.mockResolvedValue(askOk('答案', 'S1'))
+        await mountPanel()
+        await send('問題一')
+        const before = messages().map((m) => [m.text(), [...m.classes()].sort().join(' ')])
+
+        await click('ai-history-toggle')
+        await type('在歷史檢視中留下的草稿')
+        await click('ai-history-back')
+
+        expect(historyShown()).toBe(false)
+        expect(messages().map((m) => [m.text(), [...m.classes()].sort().join(' ')])).toEqual(before)
+        expect(messages()[0]!.isVisible()).toBe(true)
+        expect(wrapper.find(q('ai-input')).isVisible()).toBe(true)
+        expect(wrapper.find(q('ai-history-toggle')).attributes('aria-pressed')).not.toBe('true')
+
+        await send('問題二')
+        expect(askCalls()[1]![1]).toMatchObject({ session_id: 'S1' })
+      })
+
+      it('再按一次 ai-history-toggle 也回到對話', async () => {
+        await mountPanel()
+        await click('ai-history-toggle')
+        expect(historyShown()).toBe(true)
+        expect(wrapper.find(q('ai-history-toggle')).attributes('aria-pressed')).toBe('true')
+
+        await click('ai-history-toggle')
+
+        expect(historyShown()).toBe(false)
+        expect(messages()[0]!.isVisible()).toBe(true)
+        expect(wrapper.find(q('ai-history-toggle')).attributes('aria-pressed')).not.toBe('true')
+      })
+
+      it('每次進入歷史檢視都重新送出請求', async () => {
+        await mountPanel()
+        await click('ai-history-toggle')
+        await click('ai-history-back')
+        await click('ai-history-toggle')
+        await click('ai-history-toggle')
+        await click('ai-history-toggle')
+
+        expect(historyCalls()).toHaveLength(3)
+        for (const call of historyCalls()) {
+          expect(call).toEqual([HISTORY, HISTORY_PAYLOAD])
+        }
+      })
+
+      it('videoName 改變時離開歷史檢視並重設對話', async () => {
+        api.post.mockImplementation(async (url: string) =>
+          url === HISTORY ? historyOk([student('V1 的紀錄')]) : askOk('答案', 'S1'),
+        )
+        await mountPanel()
+        await send('問題一')
+        await click('ai-history-toggle')
+        expect(historyShown()).toBe(true)
+
+        await wrapper.setProps({ videoName: 'V2' })
+        await flushPromises()
+
+        expect(historyShown()).toBe(false)
+        expect(messages()).toHaveLength(1)
+        expect(messages()[0]!.isVisible()).toBe(true)
+        expect(wrapper.find(q('ai-input')).isVisible()).toBe(true)
+      })
+
+      it('在歷史檢視中點 ai-new-chat：離開歷史檢視，回到只有問候語的對話', async () => {
+        api.post.mockImplementation(async (url: string) =>
+          url === HISTORY ? historyOk([student('舊紀錄')]) : askOk('答案', 'S1'),
+        )
+        await mountPanel()
+        await send('問題一')
+        await click('ai-history-toggle')
+        expect(historyShown()).toBe(true)
+
+        await click('ai-new-chat')
+
+        expect(historyShown()).toBe(false)
+        expect(messages()).toHaveLength(1)
+        expect(messages()[0]!.isVisible()).toBe(true)
+      })
+    })
+
+    describe('過期回應', () => {
+      it('進入歷史（回應暫停）→ 點 ai-history-back → 讓回應完成 → 再進入歷史：顯示的是第二次請求的結果', async () => {
+        const hist = holdRequests(HISTORY)
+        await mountPanel()
+        await click('ai-history-toggle')
+        expect(hist).toHaveLength(1)
+
+        await click('ai-history-back')
+        hist[0]!.resolve(historyOk([student('第一次請求的結果')]))
+        await flushPromises()
+        // 過期的回應不能把畫面拉回歷史檢視
+        expect(historyShown()).toBe(false)
+        expect(messages()[0]!.isVisible()).toBe(true)
+
+        await click('ai-history-toggle')
+        expect(hist).toHaveLength(2)
+        expect(historyCalls()).toHaveLength(2)
+        // 第二次請求還沒回來：不能顯示第一次的結果
+        expect(historyItems()).toHaveLength(0)
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(true)
+
+        hist[1]!.resolve(historyOk([student('第二次請求的結果')]))
+        await flushPromises()
+
+        expect(historyTexts()).toHaveLength(1)
+        expect(historyTexts()[0]).toContain('第二次請求的結果')
+        expect(wrapper.text()).not.toContain('第一次請求的結果')
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
+      })
+
+      it('第一次請求的回應晚於第二次請求：畫面維持第二次的結果', async () => {
+        const hist = holdRequests(HISTORY)
+        await mountPanel()
+        await click('ai-history-toggle')
+        await click('ai-history-back')
+        await click('ai-history-toggle')
+        expect(hist).toHaveLength(2)
+
+        hist[1]!.resolve(historyOk([student('第二次請求的結果')]))
+        await flushPromises()
+        hist[0]!.resolve(historyOk([student('第一次請求的結果')]))
+        await flushPromises()
+
+        expect(historyTexts()).toHaveLength(1)
+        expect(historyTexts()[0]).toContain('第二次請求的結果')
+        expect(wrapper.text()).not.toContain('第一次請求的結果')
+      })
+
+      it('離開歷史檢視後，舊請求才失敗：再次進入時不會直接顯示錯誤', async () => {
+        const hist = holdRequests(HISTORY)
+        await mountPanel()
+        await click('ai-history-toggle')
+        await click('ai-history-back')
+        await click('ai-history-toggle')
+
+        hist[0]!.reject(new Error('舊請求逾時'))
+        await flushPromises()
+
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(true)
+      })
+
+      it('歷史請求進行中 videoName 改變：舊回應不改變畫面，再進入時以新課堂重新讀取並顯示新結果', async () => {
+        const hist = holdRequests(HISTORY)
+        await mountPanel({ videoName: 'V1' })
+        await click('ai-history-toggle')
+        expect(hist).toHaveLength(1)
+
+        await wrapper.setProps({ videoName: 'V2' })
+        await flushPromises()
+        expect(historyShown()).toBe(false)
+
+        hist[0]!.resolve(historyOk([student('V1 的紀錄')]))
+        await flushPromises()
+        expect(historyShown()).toBe(false)
+        expect(messages()).toHaveLength(1)
+
+        await click('ai-history-toggle')
+        expect(hist).toHaveLength(2)
+        expect(historyCalls()[1]).toEqual([
+          HISTORY,
+          { video_name: 'V2', page: 1, per_page: 100, course_seq: 100 },
+        ])
+        hist[1]!.resolve(historyOk([student('V2 的紀錄')]))
+        await flushPromises()
+
+        expect(historyTexts()).toHaveLength(1)
+        expect(historyTexts()[0]).toContain('V2 的紀錄')
+        expect(wrapper.text()).not.toContain('V1 的紀錄')
+      })
+
+      it('歷史請求進行中點 ai-new-chat：離開歷史檢視，晚到的歷史回應不改變畫面', async () => {
+        const hist = holdRequests(HISTORY)
+        await mountPanel()
+        await click('ai-history-toggle')
+
+        await click('ai-new-chat')
+        expect(historyShown()).toBe(false)
+
+        hist[0]!.resolve(historyOk([student('晚到的紀錄')]))
+        await flushPromises()
+
+        expect(historyShown()).toBe(false)
+        expect(messages()).toHaveLength(1)
+        expect(messages()[0]!.isVisible()).toBe(true)
+      })
+
+      it('重試之後，先前的歷史回應不得改變畫面', async () => {
+        const hist = holdRequests(HISTORY)
+        await mountPanel()
+        await click('ai-history-toggle') // 請求 1：之後變成過期
+        await click('ai-history-back')
+        await click('ai-history-toggle') // 請求 2：失敗
+        expect(hist).toHaveLength(2)
+        hist[1]!.reject(new Error('失敗'))
+        await flushPromises()
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(true)
+
+        await click('ai-history-retry') // 請求 3
+        expect(hist).toHaveLength(3)
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(true)
+
+        hist[0]!.resolve(historyOk([student('請求 1 的結果')]))
+        await flushPromises()
+        expect(historyItems()).toHaveLength(0)
+        expect(wrapper.find(q('ai-history-loading')).exists()).toBe(true)
+        expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+
+        hist[2]!.resolve(historyOk([student('請求 3 的結果')]))
+        await flushPromises()
+        expect(historyTexts()).toHaveLength(1)
+        expect(historyTexts()[0]).toContain('請求 3 的結果')
+        expect(wrapper.text()).not.toContain('請求 1 的結果')
+      })
+    })
+  })
+})

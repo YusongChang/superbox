@@ -12,7 +12,7 @@
     <div class="shell-column">
       <AppTopbar :menu-always-visible="isTheaterMode" />
 
-      <main class="layout-main" :class="{ 'fluid-width': isTheaterMode }">
+      <main class="layout-main" :class="{ 'fluid-width': isTheaterMode || isPlayerRoute }">
         <slot />
       </main>
 
@@ -180,11 +180,14 @@ onBeforeUnmount(() => {
 }
 
 /*
- * 看課頁有自己的 sticky 課程大綱，播放器內也有 z-index 高於頂部列的元素；
- * 頂部列在這裡改回一般文件流，隨頁面捲走，不與它們重疊。
+ * 看課頁：頂部列改回一般文件流，隨頁面捲走，不與播放器內的元素重疊。
+ * 頂部列是 .shell-column 的 flex 項目；flex 項目即使是 static，z-index 不是 auto 時仍會建立堆疊層，
+ * 播放器外層 isolation: isolate 後整層位在 z-index 0，手機的設定選單會被頂部列蓋住，
+ * 所以一併重設為 auto。
  */
 .app-shell.is-player-route :deep(.app-topbar) {
   position: static;
+  z-index: auto;
 }
 
 .shell-column {

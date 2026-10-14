@@ -24,6 +24,20 @@
     </div>
 
     <div class="topbar-actions">
+      <button
+        v-if="isPlayerRoute"
+        type="button"
+        data-testid="topbar-ai"
+        class="topbar-ai"
+        aria-label="AI助教"
+        title="AI助教"
+        :aria-pressed="uiStore.isAiPanelOpen ? 'true' : 'false'"
+        @click="uiStore.toggleAiPanel()"
+      >
+        <i class="pi pi-sparkles" aria-hidden="true" />
+        <span class="topbar-ai__text">AI助教</span>
+      </button>
+
       <SpeedTest />
 
       <button
@@ -92,7 +106,7 @@ import { useAuthStore } from '~/stores/auth'
 import { useUiStore } from '~/stores/ui'
 
 /**
- * 頂部列：選單按鈕、品牌、科目選單、測速、通知、公告、學員稱呼與登出
+ * 頂部列：選單按鈕、品牌、科目選單、AI助教（看課頁）、測速、通知、公告、學員稱呼與登出
  */
 withDefaults(
   defineProps<{
@@ -104,6 +118,7 @@ withDefaults(
 
 const authStore = useAuthStore()
 const uiStore = useUiStore()
+const route = useRoute()
 const { hasUnread, backgroundInit: notificationBackgroundInit } = useNotificationCache()
 const { hasAnyUnread, backgroundInit: announcementBackgroundInit } = useAnnouncementCache()
 
@@ -112,6 +127,9 @@ const userGreeting = computed(() => {
   const name = authStore.user?.name ?? ''
   return `${name.slice(-2)} 您好`
 })
+
+/** 看課頁（/courses/…）才顯示 AI助教 按鈕 */
+const isPlayerRoute = computed(() => route.path.startsWith('/courses/'))
 
 const openMenu = () => {
   uiStore.isMobileNavOpen = true
@@ -211,6 +229,35 @@ onMounted(() => {
   margin-left: auto;
 }
 
+/* AI助教：只在看課頁出現的填色按鈕；面板開啟時（aria-pressed）加一圈內框 */
+.topbar-ai {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  flex-shrink: 0;
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border: none;
+  border-radius: var(--r-sm);
+  background-color: var(--c-ai);
+  color: var(--c-text-inverse);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px rgba(var(--c-primary-rgb), 0.35);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--c-primary-mid);
+    outline-offset: -2px;
+  }
+}
+
 /* 未讀圓點：只作為標記，使用 --c-highlight */
 .unread-dot {
   position: absolute;
@@ -305,6 +352,7 @@ onMounted(() => {
 
   /* 手機：隱藏品牌文字與稱呼，把寬度留給科目選單 */
   .topbar-title,
+  .topbar-ai__text,
   .topbar-user,
   .topbar-logout__text {
     display: none;
@@ -314,6 +362,20 @@ onMounted(() => {
     justify-content: center;
     width: 2rem;
     padding: 0;
+  }
+
+  /* AI助教 只留圖示：高度仍是 2.25rem，用偽元素把點擊區上下各補 2px，湊成 40×40 */
+  .topbar-ai {
+    position: relative;
+    min-width: 2.5rem;
+    padding: 0;
+    font-size: 1rem;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -0.125rem 0;
+    }
   }
 }
 

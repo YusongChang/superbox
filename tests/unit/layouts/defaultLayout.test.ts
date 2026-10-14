@@ -193,6 +193,17 @@ describe('layouts/default', () => {
     expect(w.find('[data-testid="app-shell"]').classes()).not.toContain('is-player-route')
   })
 
+  it('路徑為 /courses/1001/SUB-A 且非劇院模式時 layout-main 有 fluid-width，改為 /myCourses 後沒有', async () => {
+    setRoute('/courses/1001/SUB-A')
+    const { w } = await mountLayout()
+    expect(theater().value).toBe(false)
+    expect(w.find('main.layout-main').classes()).toContain('fluid-width')
+
+    setRoute('/myCourses')
+    await nextTick()
+    expect(w.find('main.layout-main').classes()).not.toContain('fluid-width')
+  })
+
   it('抽屜使用 block-scroll', async () => {
     const { w } = await mountLayout()
     expect(w.find('[data-testid="drawer-stub"]').attributes('data-block-scroll')).toBe('true')

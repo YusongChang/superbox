@@ -53,7 +53,7 @@ vi.mock('~/components/player/QuizPlayer.vue', heavyStub)
 vi.mock('~/components/player/SubtitleHelper.vue', heavyStub)
 vi.mock('~/components/player/CourseDescription.vue', heavyStub)
 vi.mock('~/components/player/CourseOutline.vue', heavyStub)
-vi.mock('~/components/player/AiAssistantModal.vue', heavyStub)
+vi.mock('~/components/player/AiAssistantPanel.vue', heavyStub)
 
 const postMock = vi.hoisted(() => vi.fn())
 vi.mock('~/composables/useBackendApi', () => ({
