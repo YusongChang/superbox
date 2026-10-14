@@ -183,7 +183,7 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 | 掛載 | 每個工具第一次開啟時才渲染（`v-if="mounted.<tool>"`），之後以 `v-show="activeTool === '<tool>'"` 切換；外層分別為 `<div data-testid="tool-content-outline">`、`tool-content-quiz`、`tool-content-notes`。關閉、切換、`hideTools` 都不卸載已掛載的工具 |
 | 子元件 | `outline` → `<CourseOutline :video-name="videoName" />`；`quiz` → `<QuizPlayer :video-name="videoName" :subject-string="subjectString" :course-seq="courseSeq" :cour-name="courName" />`；`notes` → `<NoteTaker :subject-string="subjectString" :course-seq="courseSeq" :video-name="videoName" :current-time="currentTime" @jump="(s) => emit('jump', s)" />` |
 | `hideTools` | 為真時按鈕列與工具面板都不顯示，但 `activeTool` 保留；變回假時恢復原本開啟的工具 |
-| 筆記跳轉（任務 1.6） | `NoteTaker` 發出 `jump` 時先 emit `jump(seconds)`；桌面（`window.matchMedia('(max-width: 1023px)').matches` 為假）再關閉工具面板，與 × 相同（`activeTool` 設為 `null`，焦點回到 `tool-btn-notes`），讓學員看到跳轉後的影片；窄螢幕（面板在影片下方）維持開啟 |
+| 筆記跳轉（任務 1.6） | `NoteTaker` 發出 `jump` 時先 emit `jump(seconds)`；桌面（`window.matchMedia('(max-width: 1023px)').matches` 為假）再關閉工具面板，與 × 相同（`activeTool` 設為 `null`，焦點回到 `tool-btn-notes`），讓學員看到跳轉後的影片；窄螢幕（面板在影片下方）維持開啟。（任務 1.7）`NoteTaker` 編輯中的點擊不發出 `jump`，見任務 1.7 |
 | 排版（桌面 ≥ 1024px） | 根元素是單欄 grid，**不設定 `position`**，寬度限制在根元素上，讓影片、工具面板、按鈕列對齊同一個寬度：`width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem) * 16 / 9)); margin-inline: auto`（按鈕列高度固定 3.25rem、影片與按鈕列間距 0.75rem、頁面上下 padding 各 1rem；`[id].vue` 的 padding 若不同，兩處要一起改並加註解互相指向）。`.tool-stage` 是 `aspect-ratio: 16 / 9`。`.tool-stage` 與 `.tool-panel` 都是 `grid-area: 1 / 1`；`.tool-panel` 加 `z-index: 20`，背景 `--c-surface`，內容區 `overflow-y: auto`，大小等於影片格：用 `height: 0; min-height: 100%` 讓面板內容不撐高影片格（測驗等長內容在面板內捲動）。按鈕列在第 2 列，三顆按鈕等寬 |
 | 排版（< 1024px） | 根元素 `width: 100%`（不以視窗高度限制，頁面可捲動）；`.tool-panel` 改為 `grid-area: 3 / 1`、`height: auto; min-height: 0`，位於按鈕列下方，高度依內容，不蓋住影片 |
 | 配色 | 全部使用 token：按鈕底 `--c-surface`、邊框 `--c-border`，選中時邊框與文字 `--c-primary`、底色 `--c-primary-xl`；面板標題列底 `--c-bg`；圓角 `--r-*`；陰影 `--sh-*` |
@@ -246,7 +246,7 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
       :current-time="currentTime"
       :course-seq="courseseq"
       :subject-name="courseTitle"
-      :locked="videoLoading"
+      :locked="videoLoading || isSwitchingVideo"
       @navigate="handleVideoSwitch"
       @toggle-favorite="toggleFavorite"
       @jump="handleJumpTime"
@@ -256,6 +256,8 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 ```
 
 移除：`.now-playing-bar`、`.ai-ask-banner`、`.content-tabs`（含 `Tabs`）、`.sidebar`、行動版 `Drawer`、`AiAssistantModal`。
+
+（任務 1.7 改）`:locked` 原為 `videoLoading`，改為 `videoLoading || isSwitchingVideo`：`handleVideoSwitch` 在 `await savePlayRecord()` 期間 `isSwitchingVideo` 已為真、`videoLoading` 仍為假，清單沒有鎖定，這時的第二次點擊會被丟棄。
 
 - [ ] **Step 5：** `[id].vue` 的 `<script>` 只做下列修改，其餘一行不動：
   - 匯入改為 `PlayerToolArea`、`PlayerSidePanel`、`useUiStore`；移除 `CourseStructure`、`NoteTaker`、`QuizPlayer`、`SubtitleHelper`、`CourseDescription`、`CourseOutline`、`AiAssistantModal` 的匯入。
@@ -321,7 +323,7 @@ watch(isTheaterMode, (on: boolean) => {
 | 發問請求 | `post('/ai-talk/ask', { video_name: videoName, course_seq: courseSeq, question, session_id }, { timeout: API_TIMEOUT.ai })`；第一次 `session_id` 為 `null` |
 | 發問成功 | `data.error_code === 0`：若 `data.data.session_id` 有值則存起來；推入 AI 訊息 `data.data.answer`，沒有內容時用「抱歉，我無法回答這個問題。」 |
 | 發問失敗 | 拋錯或 `error_code !== 0`：推入 AI 訊息「抱歉，請稍後再嘗試發問。」 |
-| 發問中 | 停用 `ai-send`；`ai-input` 設為 `readonly`（任務 1.6 改：`disabled` 會讓焦點掉到 body，等待回覆時按空白鍵或方向鍵會觸發播放器快捷鍵，回覆後也要再點一次輸入框；`readonly` 保留焦點）；顯示 `<div data-testid="ai-thinking">AI 助教思考中...</div>`；發問中按 Enter 不送出 |
+| 發問中 | 停用 `ai-send`；`ai-input` 設為 `readonly`（任務 1.6 改：`disabled` 會讓焦點掉到 body，等待回覆時按空白鍵或方向鍵會觸發播放器快捷鍵，回覆後也要再點一次輸入框；`readonly` 保留焦點）；（任務 1.7）`ai-input` 加 `ref="inputRef"`，`sendQuestion` 在 `isSending.value = true` 之後、第一個 `await` 之前同步呼叫 `inputRef.value?.focus()`，涵蓋點 `ai-send` 與以 Tab 移到 `ai-send` 按 Enter（焦點在按鈕上，按鈕停用後會掉到 body），不以視窗寬度分支；顯示 `<div data-testid="ai-thinking">AI 助教思考中...</div>`；發問中按 Enter 不送出 |
 | 重設 | 點擊 `ai-new-chat`，或 `videoName` 改變：訊息回到只有問候語、`session_id` 設為 `null`、清空輸入、發問中狀態解除、離開歷史檢視；以序號計數器丟棄重設前送出的請求回應 |
 | 保留 | 面板只是被隱藏時（父層 `v-show`），訊息與 `session_id` 不變 |
 | 歷史檢視 | 點擊 `ai-history-toggle` 切換；歷史檢視時對話區與輸入列隱藏（`v-show`，不卸載），改顯示 `<div data-testid="ai-history">`，內有 `<button type="button" data-testid="ai-history-back">返回對話</button>` |
@@ -331,7 +333,7 @@ watch(isTheaterMode, (on: boolean) => {
 | 歷史狀態 | 載入中 `<div data-testid="ai-history-loading">`（ProgressSpinner）；空資料 `<div data-testid="ai-history-empty">本課堂還沒有問答紀錄</div>`；失敗 `<div data-testid="ai-history-error">讀取失敗，請稍後再試</div>` 加 `<button type="button" data-testid="ai-history-retry">重試</button>`（重新送出歷史請求） |
 | 歷史過期 | 以序號計數器丟棄過期回應：離開歷史檢視、`videoName` 改變、重試之後，先前的歷史回應不得改變畫面 |
 | 捲動 | 對話區的捲動容器加 `data-testid="ai-chat"`（任務 1.6）；新訊息加入後捲到對話區底部（沿用現行 `scrollToBottom`）；`uiStore.isAiPanelOpen` 由假變真時也捲到底部（任務 1.6：面板隱藏期間收到的回覆） |
-| 關閉後的焦點（任務 1.6） | 按 `ai-close` 呼叫 `uiStore.closeAiPanel()` 後，`nextTick` 把焦點交給頂部列的 `[data-testid="topbar-ai"]`；按鈕不存在或 `display: none` 時略過（寫法比照 `app/layouts/default.vue` 抽屜關閉後還原焦點） |
+| 關閉後的焦點（任務 1.6、1.7） | 按 `ai-close` 呼叫 `uiStore.closeAiPanel()` 後，`nextTick` 以 `focus({ preventScroll: true })` 把焦點交給頂部列的 `[data-testid="topbar-ai"]`，不改變頁面捲動位置（任務 1.7：看課頁的頂部列不固定，窄螢幕開啟面板時頁面已捲到面板、按鈕在畫面外，預設的 `focus()` 會把頁面瞬間捲回頂端；`app/layouts/default.vue` 的抽屜是覆蓋層，沒有這個問題，所以不比照它）；按鈕不存在或 `display: none` 時略過 |
 | 排版 | 填滿父層高度：標題列、內容區（`flex: 1; min-height: 0; overflow-y: auto`）、輸入列。不使用 `Teleport`、`position: fixed`、`backdrop-filter`、`z-index` |
 | 配色 | 全部使用 token；學生泡泡底 `--c-primary`、文字 `--c-text-inverse`；AI 泡泡底 `--c-bg`；發送按鈕 `--c-accent`；科目標籤 `--c-ai-light` 底、`--c-ai` 字 |
 
@@ -415,8 +417,9 @@ watch(isTheaterMode, (on: boolean) => {
 ```bash
 git add app/components/player/PlayerToolArea.vue app/components/player/PlayerSidePanel.vue \
   app/components/player/AiAssistantPanel.vue app/components/player/AiAssistantModal.vue \
-  app/components/player/BaseVideoPlayer.vue "app/pages/courses/[classId]/[id].vue" \
-  app/layouts/default.vue app/components/shell/AppTopbar.vue tests/unit
+  app/components/player/BaseVideoPlayer.vue app/components/player/NoteTaker.vue \
+  "app/pages/courses/[classId]/[id].vue" app/layouts/default.vue \
+  app/components/shell/AppTopbar.vue tests/unit
 git commit -m "feat: player relayout with tool overlay, side panel and AI assistant panel"
 ```
 
@@ -446,6 +449,38 @@ git commit -m "feat: player relayout with tool overlay, side panel and AI assist
 - [ ] **Step 4：** 通過後依任務 1.5 Step 7 提交，另加 `tests/unit/styles/playerStacking.test.ts`。
 
 不在本輪處理、回報給使用者：大螢幕一般模式的字幕隨播放器等比放大（接受；字幕縮放的設計本來就是播放器越大字越大，舊版劇院模式也是如此；波 2 更新 `BaseVideoPlayer.vue` 的註解）；手機 375px 以下倍速子選單的頂端超出畫面（影片位置上移所致，需要改 `BaseVideoPlayer.vue` 的選單高度）；AI助教按鈕與發送按鈕的文字對比、AI助教按鈕沒有 hover 樣式（契約配色）。
+
+### Task 1.7：波 1 第二輪修正（修正輪驗證後加入）
+
+修正輪的合併驗證：lint 0 個錯誤、200 個警告；51 個測試檔、927 個測試全部通過。code-reviewer 與 deep-reviewer 的 medium 以上意見經對抗驗證（真的 PrimeVue 元件、headless Chrome）後，下列項目要修。筆記編輯是修正輪造成的退步：任務 1.6 讓桌面的 `jump` 關閉工具面板，而 `NoteTaker` 編輯區的點擊會冒泡成 `jump`，桌面因此無法用滑鼠編輯筆記。其餘兩項是任務 1.6 的契約沒有涵蓋的路徑。契約的變更已寫入任務 1.1、1.2 與規格（標示「任務 1.7」）。三個單元並行，寫入範圍互不重疊。
+
+| 單元 | 擁有的檔案 |
+|---|---|
+| 1A-fix2（implementer / sonnet） | `app/components/player/NoteTaker.vue`、`app/pages/courses/[classId]/[id].vue`、`app/components/player/PlayerSidePanel.vue` |
+| 1B-fix2（implementer / sonnet） | `app/components/player/AiAssistantPanel.vue` |
+| 1D-fix2（test-writer / sonnet） | `tests/unit/components/AiAssistantPanel.test.ts`、`tests/unit/components/PlayerToolArea.test.ts`、`tests/unit/pages/playerLayout.test.ts`、`tests/unit/styles/playerStacking.test.ts`，新增 `tests/unit/components/NoteTaker.test.ts` |
+
+| 檔案 | 修改 |
+|---|---|
+| `NoteTaker.vue` | (1) 編輯區 `<div class="edit-mode">` 改為 `<div class="edit-mode" @click.stop>`，編輯區內的點擊（時間欄位、內容、儲存、取消，包括以鍵盤啟動按鈕產生的 click）不冒泡到 `.note-item`。只靠下一項的判斷不夠：「取消」的處理器先同步把 `editingNoteId` 設為 `null`，click 冒泡到 `.note-item` 時判斷已經成立。(2) `.note-item` 的 `@click="emit('jump', note.seconds)"` 改為 `@click="handleNoteClick(note)"`，新增 `const handleNoteClick = (note: Note) => { if (editingNoteId.value === note.id) return; emit('jump', note.seconds) }`（多行寫法，上方註解說明：編輯中的筆記點到外框內距時不跳轉，編輯區內的點擊由 `.edit-mode` 的 `.stop` 擋下）。其他部分不改；色碼是波 2 單元 2B 的範圍 |
+| `[id].vue` | `<PlayerSidePanel>` 的 `:locked="videoLoading"` 改為 `:locked="videoLoading \|\| isSwitchingVideo"`（見任務 1.1 Step 4 的說明）。其他一行不動；16:9 規則維持任務 1.6 的寫法 |
+| `PlayerSidePanel.vue` | 只改群組註解 `// 子元件事件原樣轉發（只轉交第一個參數）`，改為 `// 子元件事件轉發（只轉交第一個參數）；forwardNavigate 另在窄螢幕切換課堂時捲回頂端` |
+| `AiAssistantPanel.vue` | (1) 送出後的焦點：見任務 1.2「發問中」一列（`ref="inputRef"`；`isSending.value = true` 之後、第一個 `await` 之前同步呼叫 `inputRef.value?.focus()`）。(2) `handleClose` 的 `aiButton.focus()` 改為 `aiButton.focus({ preventScroll: true })`，上方註解改寫，拿掉「寫法比照 layouts/default.vue 抽屜」，說明見任務 1.2「關閉後的焦點」一列。(3) 刪除 `.ai-panel__input` 內不會再觸發的 `&:disabled { … }`（輸入框不再停用）。(4) `ai-subject-tag` 的 `<span>` 開頭標籤收成一行 `<span data-testid="ai-subject-tag" class="ai-panel__tag" :title="subjectName">`，內容與結尾標籤不變 |
+
+| 測試檔 | 案例 → 預期 |
+|---|---|
+| `NoteTaker.test.ts`（新增） | 掛載真的 `NoteTaker`（不 stub；`vi.mock('~/composables/useBackendApi', …)` 模擬筆記清單，寫法參考 `MyNotesTab.test.ts`、`CourseOutline.test.ts`），載入兩則筆記。非編輯模式點 `.note-item` → emit `jump` 為 `[[該則秒數]]`；點鉛筆（`.edit-btn`）→ 進入編輯、沒有 emit `jump`；編輯中點內容的 textarea、時間欄位、「儲存」、「取消」→ 都沒有 emit `jump`（「取消」是有鑑別力的案例：只靠 `editingNoteId` 的判斷時會失敗）；編輯中直接對該則 `.note-item` 元素本身觸發 click → 沒有 emit `jump`；另一則非編輯中的筆記仍會 emit `jump` |
+| `AiAssistantPanel.test.ts` | (a) 點「發送」後的焦點：輸入問題，先 `sendEl().focus()` 再 `trigger('click')`（回應以 `deferred()` 暫停）→ `document.activeElement` 是 `inputEl()`；回應完成後仍是 `inputEl()`。不先讓按鈕取得焦點的寫法在 happy-dom 沒有修正也會通過，不可使用。(b) `ai-close`：對 `topbar-ai` 按鈕 `vi.spyOn(button, 'focus')`，關閉後 `toHaveBeenCalledWith({ preventScroll: true })`，保留既有的 `activeElement` 斷言。(c) 「topbar-ai 按鈕是 display: none（例如手機版頂部列把它藏起來）時略過…」改名為「topbar-ai 按鈕是 display: none 時略過（防禦性分支），不把焦點交給看不見的按鈕」（手機版只隱藏按鈕文字，按鈕仍可見）。(d) 發問結束後的 `expect(inputEl().disabled).toBe(false)` 一律改為 `expect(inputEl().readOnly).toBe(false)`；`disabled` 的斷言只留在「發問中狀態」案例 |
+| `PlayerToolArea.test.ts` | 桌面（`matchMedia` 不符合）：先開電子筆記讓 `NoteTaker` 掛載，再切到隨堂測驗，`NoteTaker` stub 發出 `jump(42)` → 元件 emit `jump` 為 `[42]`，`tool-panel` 仍可見、標題「隨堂測驗」 |
+| `playerLayout.test.ts` | 「PlayerSidePanel 的 locked 等於影片載入中狀態…」改名為「…等於切換課堂中或影片載入中」；新增：`POST /play-record/save` 以 `deferred()` 暫停時發出 `navigate('V2')` → `locked` 為真、`side-content-lessons` 有 `is-locked`（此時 `/vod/gen-link` 尚未送出）；讓儲存與切換完成 → `locked` 為假。另加結構斷言：模擬全螢幕時外層 `.player-page` 有 `fake-fullscreen-mode`，內層 `.player-page` 是它的直接子元素（16:9 規則的選擇器依賴這個結構） |
+| `playerStacking.test.ts` | (a) `TARGET_CLASSES` 加入 `player-main`（`[id].vue` 掛在 `PlayerToolArea` 根元素上的類別；目前沒有樣式規則，不加入每個檔案「至少命中」的清單）。(b) `FORBIDDEN_PROPS` 加入 `translate`、`rotate`、`scale`、`offset-path`、`view-transition-name`、`mask-image`、`mask-border`、`content-visibility`。(c) `position` 為 `sticky` 或 `fixed` 視為違規（本身就會建立堆疊層）；`static`、`relative`、`absolute` 允許。(b)、(c) 各加自我測試案例。(d) `[id].vue` 有選擇器為 `.player-page:not(.fake-fullscreen-mode) > .player-page .video-player-wrapper :deep(.video-js.vjs-fluid:not(.vjs-fullscreen))` 的規則，宣告 `height: auto !important`、`padding-top: 0 !important`、`aspect-ratio: 16 / 9` |
+
+- [ ] **Step 1：** 主代理把契約變更寫入計畫與規格並提交（只提交這兩個文件），再為本輪會修改的檔案重新快照。
+- [ ] **Step 2：** 並行派發 1A-fix2、1B-fix2、1D-fix2，各附完整的單元規格。
+- [ ] **Step 3：** 重新做合併驗證：與新快照比對的越界檢查；quick-tasks 執行全專案 lint 與全部測試；code-reviewer 審查本輪的 diff；deep-reviewer 以上一輪留下的真實元件重現工具（scratchpad 的 `f1-adv`、`d1-verify`、`f2-verify`、`f1-focus`）對修正後的檔案重跑。
+- [ ] **Step 4：** 通過後依任務 1.5 Step 7 提交（已加入 `NoteTaker.vue`；新的測試檔在 `tests/unit` 內）。
+
+不在本輪處理、回報給使用者：倍速子選單在 390×844 時標題列（返回）完全在畫面上方之外、0.75x 只露出一部分，360×780 兩者都看不到（不只 375px 以下；需要改 `BaseVideoPlayer.vue` 的選單高度，例如限制在播放器高度內並可捲動，另案）；非 16:9 影片的浮水印可能部分落在黑邊（規格列為接受的取捨）；`NARROW_QUERY` 在兩個元件各自定義（重構，之後再整理）。
 
 ---
 
@@ -554,7 +589,7 @@ git commit -m "refactor: replace hard-coded colours with design tokens in the pl
 
 - [ ] **Step 1：** 依下列內容修改，不得更動與本次變更無關的段落，不加署名：
   - 「Pages」：`/courses/[classId]/[id]` 改為描述新結構：`PlayerToolArea`（影片插槽、重點摘要／隨堂測驗／電子筆記三顆按鈕、蓋在影片上的工具面板）與 `PlayerSidePanel`（☰ 收合、課堂／字幕／教材分頁、AI 面板取代分頁）。
-  - 「App shell」：`AppTopbar.vue` 的清單加上「看課頁的 AI助教 按鈕」；`useUiStore` 加上 `isAiPanelOpen`、`openAiPanel()`、`closeAiPanel()`、`toggleAiPanel()`（不持久化，播放頁卸載時關閉）；「Layout rules」加上：看課頁滿版（`fluid-width`）；工具面板 `z-index: 20`，與影片區同一格 grid、不包住播放器；工具與 AI 面板首次開啟才掛載，之後以 `v-show` 保留。
+  - 「App shell」：`AppTopbar.vue` 的清單加上「看課頁的 AI助教 按鈕」；`useUiStore` 加上 `isAiPanelOpen`、`openAiPanel()`、`closeAiPanel()`、`toggleAiPanel()`（不持久化，播放頁卸載時關閉）；「Layout rules」加上：看課頁滿版（`fluid-width`）；工具面板 `z-index: 20`，與影片區同一格 grid、不包住播放器；工具與 AI 面板首次開啟才掛載，之後以 `v-show` 保留；看課頁的頂部列是 `position: static` 且 `z-index: auto`（頂部列是 `.shell-column` 的 flex 項目，flex 項目即使是 static，`z-index` 不是 `auto` 也會建立堆疊層，會蓋住播放器外層 `isolation: isolate` 內的設定選單），並據此改寫「top bar 100」與看課頁頂部列不固定的理由。
   - 「Styling」：hex 例外改為只剩 `app/components/player/BaseVideoPlayer.vue` 的影片遮罩與浮水印色，以及播放頁影片背景的 `#000`；刪除「The player … has not been migrated to these tokens yet.」。
   - 「Migration status」：規格 2 已實作；寫明規格與計畫的路徑。
 - [ ] **Step 2：** 依標準格式回報。主代理審閱 diff 後才納入提交。
@@ -589,10 +624,10 @@ git commit -m "docs: describe the new player layout and bump version"
 | # | 檢查 | 寬度 | 波 |
 |---|---|---|---|
 | P1 | 影片與三顆按鈕不必捲動即完整顯示；影片欄佔滿剩餘寬度；有 4:3 影片時，影片在 16:9 框內加黑邊、不蓋住按鈕 | 1920×1080、1366×768 | 1 |
-| P2 | 三個工具面板開關、切換；影片在面板下繼續播放；電子筆記草稿在關閉後仍在；點筆記的時間跳轉後工具面板關閉、影片停在該秒 | 1366 | 1 |
+| P2 | 三個工具面板開關、切換；影片在面板下繼續播放；電子筆記草稿在關閉後仍在；點筆記的時間跳轉後工具面板關閉、影片停在該秒；編輯筆記時點編輯區（內容、時間、儲存、取消）不跳轉、不關閉面板 | 1366 | 1 |
 | P3 | 課堂／字幕／教材分頁；字幕點擊跳轉；教材下載；課程說明位於教材上方；沒有教材的課堂顯示「本課堂沒有教材」 | 1366 | 1、2 |
 | P4 | ☰ 收合與展開；收合時影片變寬；劇院模式只剩影片，左側導覽列隱藏 | 1366 | 1 |
-| P5 | AI助教 按鈕只在看課頁出現；發問、新對話、歷史、重試；關閉再開啟對話保留；切換課堂對話清空；注音輸入時按 Enter 選字不會送出；等待回覆時焦點留在輸入框，按空白鍵不會暫停影片 | 1366、390 | 1 |
+| P5 | AI助教 按鈕只在看課頁出現；發問、新對話、歷史、重試；關閉再開啟對話保留；切換課堂對話清空；注音輸入時按 Enter 選字不會送出；以 Enter 與點「發送」各送出一次，等待回覆時焦點都留在輸入框，按空白鍵不會暫停影片；390 寬度點「發送」後，鍵盤與「思考中」的顯示可以接受；按 × 關閉後頁面不跳動 | 1366、390 | 1 |
 | P6 | 收合狀態下按 AI助教，面板先展開；劇院模式中按 AI助教，離開劇院模式並顯示面板；AI 面板開著時進入劇院模式，再按 AI助教，同樣離開劇院模式並顯示面板 | 1366 | 1 |
 | P7 | 手機單欄順序；工具面板在按鈕下方展開；控制列沒有抽屜按鈕；開啟播放器設定選單，第一項「畫質」看得到也點得到；捲到清單下方點選課堂，頁面捲回影片 | 390、768 | 1 |
 | P8 | 模擬全螢幕（以 iOS 使用者代理檢查）：播放器蓋滿視窗，頂部列、側邊欄、工具面板、右側面板都被蓋住；開著工具面板進入再離開，工具面板恢復 | 390、1024 | 1 |
