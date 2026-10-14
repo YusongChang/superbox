@@ -569,7 +569,7 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 | `CourseDescription.test.ts` | 依 `CourseDescription.vue` 現行的請求方式模擬後端：有說明與講義 → 有「課程說明」「下載講義」、沒有 `materials-empty`；只有講義 → 沒有「課程說明」、有講義項目；兩者皆無 → 有 `materials-empty`「本課堂沒有教材」；請求失敗 → 不拋錯、有 `materials-empty`；載入中沒有 `materials-empty`；下載按鈕沒有 `severity` 屬性 |
 
 - [ ] **Step 1：** 依上表撰寫。
-- [ ] **Step 2：** 能跑就跑 `node_modules/.bin/vitest run tests/unit/components/CourseOutline.test.ts tests/unit/components/CourseDescription.test.ts` 並回報；因同一波的實作尚未完成而失敗的，在 Open items 列出。
+- [ ] **Step 2：** 能跑就跑 `node_modules/.bin/vitest run tests/unit/components/CourseOutline.test.ts tests/unit/components/NoteTaker.test.ts tests/unit/components/CourseDescription.test.ts` 並回報；因同一波的實作尚未完成而失敗的，在 Open items 列出。
 - [ ] **Step 3：** 依標準格式回報。
 
 **Out of scope：** `app/` 下的任何檔案、其他測試檔。
@@ -582,6 +582,18 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 - [ ] **Step 4：** 派 quick-tasks（haiku）依序執行整個專案的 lint 與測試。預期：lint 0 個錯誤；測試全部通過。
 - [ ] **Step 5：** 並行派 code-reviewer（sonnet）與 deep-reviewer（opus，本波修改 7 個檔案且包含播放器本體）審查合併後的 diff，重點：三個單元對同類用途是否選了相同的 token；`--c-highlight` 是否被當成文字色；`BaseVideoPlayer.vue` 是否只改了色值。
 - [ ] **Step 6：** 整理三份回報的 Assumptions，逐筆決定對應的 token，併成一個 ui-tweaks 單元修正；需要新 token 的項目回報給使用者。
+
+  合併驗證的結果（加入）：lint 0 個錯誤、200 個警告；53 個測試檔、992 個測試全部通過；`BaseVideoPlayer.vue` 只有 8 處色值與 4 處註解。兩份審查（deep-reviewer 另以 WCAG 對比計算與 headless Chrome 截圖比對修改前後）只有 low 與 nit，經對抗驗證後主代理決定下列修正，由一個單元 2-fix（ui-tweaks / sonnet）完成：
+
+  | 檔案 | 修改 |
+  |---|---|
+  | `CourseDescription.vue`、`CourseOutline.vue`、`NoteTaker.vue`、`SubtitleHelper.vue` | `.empty-state` 的 `color` 由 `var(--c-text-muted)` 改為 `var(--c-text-2)`：空狀態訊息是該分頁唯一的內容，不是輔助文字；規格 1 對同結構的 `DiagnosisTab` 空狀態也是這樣處理，共用的 `EmptyState.vue` 標題與 `QuizPlayer` 的空狀態同樣是 `--c-text-2`（白底對比 2.56:1 → 7.58:1）。圖示若沒有 `opacity` 而繼承文字色，另外把圖示設為 `var(--c-text-muted)`，維持圖示比文字淡 |
+  | `NoteTaker.vue` | 筆記日期 `.note-meta` 的 `color` 改為 `var(--c-text-2)`（比照學員專區卡片日期）；編輯與刪除圖示鈕（`.edit-btn`、`.delete-btn`）的預設 `color` 改為 `var(--c-text-2)`（比照 `MyNotesTab` 的 `.action-btn` 與工具面板的 ×），hover 色不變 |
+  | `CourseOutline.vue` | 行內 code（`:deep(code)`）的底色由 `var(--c-bg-deep)` 改為 `rgba(var(--c-primary-rgb), 0.06)`，與 `AiAssistantPanel.vue` 的 markdown 相同（`--c-bg-deep` 疊在 `--c-bg` 的大綱框上幾乎看不見） |
+  | `CourseStructure.vue` | `.unit-item` 的 `&:hover:not(.disabled)` 改為 `&:hover:not(.disabled):not(.active)`，滑鼠停在目前課堂上時保留 `--c-highlight-light` 底色（既有的特異度問題）；刪除 `&.active` 內不會生效的 `.unit-title { color: … }`（被特異度較高的 `.unit-item .info .unit-title-row .unit-title` 蓋掉，目前課堂的標題實際一直是 `--c-text`；規格對目前課堂只要求底色與左邊框） |
+  | `BaseVideoPlayer.vue` | 只改一行註解：`/* 橘色高亮表示開啟狀態 */` 改為 `/* 高亮表示開啟狀態 */` |
+
+  不修改、回報給使用者：深色控制列與設定選單上的「開啟／選中」改為香檳金 `--c-accent-vivid` 後，WCAG 數值與原本的橘色相當，但彩度低，在白板等亮畫面上不如原本醒目（可選：新增深色底專用的亮香檳金 token，或在後續規格為開啟狀態加上非顏色的提示）；隨堂測驗的結果卡片不論分數都是綠色，學員專區的測驗紀錄依分數分成綠、琥珀、紅（既有，要改需要在 template 加 class）；`CourseDescription` 切換課堂時沒有丟棄過期的回應（既有）。接受：進度條 `--c-highlight` 對軌道 2.61:1（規格指定的顏色，旁邊有百分比文字）；收藏愛心 hover 只剩縮放。
 - [ ] **Step 7：** 檢查無金鑰後提交
 
 ```bash
