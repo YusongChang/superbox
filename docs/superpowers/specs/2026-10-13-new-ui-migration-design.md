@@ -1,7 +1,7 @@
 # 新 UI 遷移設計（規格 1）：設計 token、外殼、學員專區拆頁
 
 日期：2026-10-13
-狀態：設計已確認，待審閱規格
+狀態：已實作完成（分支 `feat/new-ui-migration`，2026-10-14；尚未合併）。實作期間的裁定見 `docs/superpowers/decisions/2026-10-13-new-ui-migration-decisions.md`
 依據：`docs/看課系統前端_新UI比對與遷移規劃_20261013.docx`（比對基準：前端版本 20261013001）
 分支：`feat/new-ui-migration`
 
@@ -12,7 +12,7 @@
 | # | 需求 | 成功條件 |
 |---|---|---|
 | 1 | 色碼改用設計 token | 範圍內的檔案（見「色碼清除範圍」）不再出現寫死的橘色（`#f97316`、`#ea580c`、`#fb923c`、`#fff7ed`、`#ffedd5`、`rgba(249, 115, 22, …)`、`*-orange-*` class），其餘寫死的 hex 也改為 `tokens.scss` 的變數。 |
-| 2 | 側邊欄導覽 | 桌面（≥ 768px）顯示常駐側邊欄，可收合為 60px；手機（< 768px）改為抽屜選單。項目與順序依 `NAV_ITEMS`，目前頁面的項目有選中樣式。 |
+| 2 | 側邊欄導覽 | 桌面（> 768px）顯示常駐側邊欄，可收合為 60px；手機（≤ 768px）改為抽屜選單。項目與順序依 `NAV_ITEMS`，目前頁面的項目有選中樣式。 |
 | 3 | 頂部列 | 顯示當前課程／科目選單、測速、通知、公告、登出。切換科目時導向該科目的看課頁。 |
 | 4 | 學員專區拆頁 | 6 個分頁各有獨立網址；舊網址 `/student-area?tab=xxx` 轉到對應新頁，未帶 tab 或無法辨識時轉到 `/learning-report`。 |
 | 5 | 通知與公告改為彈窗 | 頂部列按鈕開啟彈窗；公告彈窗保留分類篩選、置頂區、分頁。舊網址 `/announcements`、`/notifications`、`/notifications/:id` 轉到 `/myCourses` 並自動開啟對應彈窗。 |
@@ -229,7 +229,7 @@ export function useStudentAreaSync(): {
 ### 版面結構
 
 ```
-桌面（≥ 768px）
+桌面（> 768px）
 ┌────────┬──────────────────────────────────────┐
 │        │ 頂部列（48px，class="layout-header"） │
 │ 側邊欄 ├──────────────────────────────────────┤
@@ -239,7 +239,7 @@ export function useStudentAreaSync(): {
 │        │ 頁尾（版權、版本號）                 │
 └────────┴──────────────────────────────────────┘
 
-手機（< 768px）
+手機（≤ 768px）
 ┌──────────────────────────────────────┐
 │ ☰  頂部列                            │
 ├──────────────────────────────────────┤
@@ -254,7 +254,7 @@ export function useStudentAreaSync(): {
 | 檔案 | 職責 |
 |---|---|
 | `app/components/shell/AppSidebar.vue` | 依 `NAV_ITEMS` 顯示導覽。`to === 'player'` 的項目使用 `currentSubjectStore.playerPath`。以 `activePrefix` 判斷選中。收合時只顯示圖示並以 tooltip 顯示文字。接受 `variant: 'rail' \| 'drawer'`，手機抽屜重用同一份項目清單。 |
-| `app/components/shell/AppTopbar.vue` | 左側：手機的選單按鈕、品牌名稱、當前課程／科目選單。右側：測速、通知（含未讀數）、公告、使用者名稱、登出。 |
+| `app/components/shell/AppTopbar.vue` | 左側：手機的選單按鈕、品牌名稱、當前課程／科目選單。右側：測速、通知（未讀以紅點表示，不顯示數量）、公告、使用者名稱、登出。 |
 | `app/components/shell/SubjectSwitcher.vue` | 當前課程／科目選單的介面。沒有課程時顯示「尚未選擇課程」。 |
 | `app/composables/useSubjectSwitcher.ts` | 選單的選項與導頁邏輯。資料來自 `courseStore.courses`；選擇科目後 `router.push(playerPathOf(classId, subjectId))`，不直接寫入 store；已過期的科目不可選。 |
 | `app/utils/currentSubjectRoute.ts` | 從路由取出班級與科目的純函式，供下方的 plugin 使用。 |
