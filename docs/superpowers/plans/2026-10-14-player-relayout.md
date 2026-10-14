@@ -470,7 +470,7 @@ git commit -m "feat: player relayout with tool overlay, side panel and AI assist
 | 測試檔 | 案例 → 預期 |
 |---|---|
 | `NoteTaker.test.ts`（新增） | 掛載真的 `NoteTaker`（不 stub；`vi.mock('~/composables/useBackendApi', …)` 模擬筆記清單，寫法參考 `MyNotesTab.test.ts`、`CourseOutline.test.ts`），載入兩則筆記。非編輯模式點 `.note-item` → emit `jump` 為 `[[該則秒數]]`；點鉛筆（`.edit-btn`）→ 進入編輯、沒有 emit `jump`；編輯中點內容的 textarea、時間欄位、「儲存」、「取消」→ 都沒有 emit `jump`（「取消」是有鑑別力的案例：只靠 `editingNoteId` 的判斷時會失敗）；編輯中直接對該則 `.note-item` 元素本身觸發 click → 沒有 emit `jump`；另一則非編輯中的筆記仍會 emit `jump` |
-| `AiAssistantPanel.test.ts` | (a) 點「發送」後的焦點：輸入問題，先 `sendEl().focus()` 再 `trigger('click')`（回應以 `deferred()` 暫停）→ `document.activeElement` 是 `inputEl()`；回應完成後仍是 `inputEl()`。不先讓按鈕取得焦點的寫法在 happy-dom 沒有修正也會通過，不可使用。(b) `ai-close`：對 `topbar-ai` 按鈕 `vi.spyOn(button, 'focus')`，關閉後 `toHaveBeenCalledWith({ preventScroll: true })`，保留既有的 `activeElement` 斷言。(c) 「topbar-ai 按鈕是 display: none（例如手機版頂部列把它藏起來）時略過…」改名為「topbar-ai 按鈕是 display: none 時略過（防禦性分支），不把焦點交給看不見的按鈕」（手機版只隱藏按鈕文字，按鈕仍可見）。(d) 發問結束後的 `expect(inputEl().disabled).toBe(false)` 一律改為 `expect(inputEl().readOnly).toBe(false)`；`disabled` 的斷言只留在「發問中狀態」案例 |
+| `AiAssistantPanel.test.ts` | (a) 點「發送」後的焦點：輸入問題，先 `sendEl().focus()` 再 `trigger('click')`（回應以 `deferred()` 暫停）→ `document.activeElement` 是 `inputEl()`；回應完成後仍是 `inputEl()`。先對按鈕呼叫 `focus()`，是為了重現真實瀏覽器點「發送」時焦點在按鈕上的情況（happy-dom 的 click 不會移動焦點）。(b) `ai-close`：對 `topbar-ai` 按鈕 `vi.spyOn(button, 'focus')`，關閉後 `toHaveBeenCalledWith({ preventScroll: true })`，保留既有的 `activeElement` 斷言。(c) 「topbar-ai 按鈕是 display: none（例如手機版頂部列把它藏起來）時略過…」改名為「topbar-ai 按鈕是 display: none 時略過（防禦性分支），不把焦點交給看不見的按鈕」（手機版只隱藏按鈕文字，按鈕仍可見）。(d) 發問結束後的 `expect(inputEl().disabled).toBe(false)` 一律改為 `expect(inputEl().readOnly).toBe(false)`；`disabled` 的斷言只留在「發問中狀態」案例 |
 | `PlayerToolArea.test.ts` | 桌面（`matchMedia` 不符合）：先開電子筆記讓 `NoteTaker` 掛載，再切到隨堂測驗，`NoteTaker` stub 發出 `jump(42)` → 元件 emit `jump` 為 `[42]`，`tool-panel` 仍可見、標題「隨堂測驗」 |
 | `playerLayout.test.ts` | 「PlayerSidePanel 的 locked 等於影片載入中狀態…」改名為「…等於切換課堂中或影片載入中」；新增：`POST /play-record/save` 以 `deferred()` 暫停時發出 `navigate('V2')` → `locked` 為真、`side-content-lessons` 有 `is-locked`（此時 `/vod/gen-link` 尚未送出）；讓儲存與切換完成 → `locked` 為假。另加結構斷言：模擬全螢幕時外層 `.player-page` 有 `fake-fullscreen-mode`，內層 `.player-page` 是它的直接子元素（16:9 規則的選擇器依賴這個結構） |
 | `playerStacking.test.ts` | (a) `TARGET_CLASSES` 加入 `player-main`（`[id].vue` 掛在 `PlayerToolArea` 根元素上的類別；目前沒有樣式規則，不加入每個檔案「至少命中」的清單）。(b) `FORBIDDEN_PROPS` 加入 `translate`、`rotate`、`scale`、`offset-path`、`view-transition-name`、`mask-image`、`mask-border`、`content-visibility`。(c) `position` 為 `sticky` 或 `fixed` 視為違規（本身就會建立堆疊層）；`static`、`relative`、`absolute` 允許。(b)、(c) 各加自我測試案例。(d) `[id].vue` 有選擇器為 `.player-page:not(.fake-fullscreen-mode) > .player-page .video-player-wrapper :deep(.video-js.vjs-fluid:not(.vjs-fullscreen))` 的規則，宣告 `height: auto !important`、`padding-top: 0 !important`、`aspect-ratio: 16 / 9` |
@@ -481,6 +481,15 @@ git commit -m "feat: player relayout with tool overlay, side panel and AI assist
 - [ ] **Step 4：** 通過後依任務 1.5 Step 7 提交（已加入 `NoteTaker.vue`；新的測試檔在 `tests/unit` 內）。
 
 不在本輪處理、回報給使用者：倍速子選單在 390×844 時標題列（返回）完全在畫面上方之外、0.75x 只露出一部分，360×780 兩者都看不到（不只 375px 以下；需要改 `BaseVideoPlayer.vue` 的選單高度，例如限制在播放器高度內並可捲動，另案）；非 16:9 影片的浮水印可能部分落在黑邊（規格列為接受的取捨）；`NARROW_QUERY` 在兩個元件各自定義（重構，之後再整理）。
+
+第二輪的合併驗證：lint 0 個錯誤、200 個警告；52 個測試檔、976 個測試全部通過。code-reviewer 與 deep-reviewer（真的 PrimeVue 元件與 `AiAssistantPanel`，Chrome 155 與 Chromium 153）確認每一項修正生效、沒有退步，只提出 low 與 nit。提交前另修三項，由兩個單元並行：
+
+| 單元 | 擁有的檔案 | 修改 |
+|---|---|---|
+| 1A-fix3（implementer / sonnet） | `app/components/player/PlayerSidePanel.vue` | `locked` prop 的註解「切換課堂期間鎖定課堂分頁（播放頁傳入影片載入中狀態）」改為「切換課堂期間鎖定課堂分頁（播放頁傳入切換課堂中或影片載入中）」；其他一行不動 |
+| 1D-fix3（test-writer / sonnet） | `tests/unit/components/AiAssistantPanel.test.ts`、`tests/unit/styles/playerStacking.test.ts` | `AiAssistantPanel.test.ts`「送出後的焦點」開頭的註解改為：先對按鈕呼叫 `focus()`，是為了重現真實瀏覽器點「發送」（或以 Tab 移到「發送」按 Enter）時焦點在按鈕上的情況（happy-dom 的 click 不會移動焦點）；案例不變。`playerStacking.test.ts` 的 `FORBIDDEN_PROPS` 加入 `container`（簡寫也會設定 `container-type`），並在自我測試的違規清單各加一筆 |
+
+編輯中的筆記仍顯示可點擊的游標與 hover 底色：併入波 2 單元 2B（任務 2.2 Step 2）與 2D。
 
 ---
 
@@ -521,7 +530,8 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 - Modify: `app/components/player/NoteTaker.vue`、`app/components/player/SubtitleHelper.vue`
 
 - [ ] **Step 1：** 依共用規則換色（現有 34 + 25 個 hex）。`SubtitleHelper` 的目前字幕（`.subtitle-item.active`）與「自動尋找」開啟中（`.auto-locate-btn.active`）用 `--c-highlight` 標記、文字 `--c-highlight-dark`。
-- [ ] **Step 2：** 執行共用驗收，依標準格式回報。
+- [ ] **Step 2：**（任務 1.7 驗證後加入）`NoteTaker.vue` 編輯中的筆記不再顯示可點擊的提示（編輯中的點擊已不會跳轉）：`.note-item` 加上 `:class="{ 'is-editing': editingNoteId === note.id }"`（開頭標籤超過寬度 100 時改為一屬性一行）；樣式改為 `.is-editing` 時 `cursor: default` 且沒有 hover 底色，其他筆記不變。這是本單元唯一允許的 class 與 template 變更；`.edit-mode` 的 `@click.stop` 與 `handleNoteClick` 不得更動。
+- [ ] **Step 3：** 執行共用驗收，依標準格式回報。
 
 ### Task 2.3：課堂清單、重點摘要、教材，與播放器控制列（單元 2C）
 
@@ -541,20 +551,21 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 ```
 
 `.empty-state` 的樣式比照 `CourseOutline.vue` 的同名樣式（改用 token）。
-- [ ] **Step 4：** `BaseVideoPlayer.vue` 只改控制列的橘色強調：進度條（`.vjs-play-progress`）、音量條（`.vjs-volume-level`）、按鈕 hover、選中的畫質或倍速項目，改為 `--c-accent`（亮色版用 `--c-accent-vivid`，依原值的明暗判斷）。影片上的黑、白、半透明遮罩與浮水印的顏色保留原值。只改色值，不改任何選擇器與 JS。另外只改註解文字的四處（任務 1.6 加入）：三處仍提到「課程列表」按鈕的樣式註解（「設定、劇院模式、課程列表按鈕共通置中樣式」「全螢幕時隱藏劇院模式按鈕與課程列表按鈕」「7. 自訂按鈕 (設定、選單、全螢幕) 也緊湊化」）拿掉課程列表與選單；字幕縮放基準的註解（`SUBTITLE_SCALE_REFERENCE_HEIGHT` 上方，寫著一般模式播放器高度上限約 498px）改為說明看課頁已取消 1300px 上限，一般模式的播放器也可能高於 500px，字幕隨播放器等比放大。常數值不變。
+- [ ] **Step 4：** `BaseVideoPlayer.vue` 只改橘色強調。檔案中的橘色共 8 處，都在深色底上（控制列、設定選單 `rgba(24, 24, 28, 0.92)`、網路錯誤遮罩）：`.vjs-theater-button.vjs-theater-active svg` 的 `color`、`.settings-item.active` 的 `color`、`.settings-slider-row input[type='range']` 的 `accent-color`、`.settings-toggle-badge.active` 的 `background`／`color`／`border`、`.check-icon` 的 `stroke`、`.network-error-spinner` 的 `border-top-color`。實色 `#f97316` 改為 `var(--c-accent-vivid)`（深色底上用亮的香檳金）；`rgba(249, 115, 22, a)` 改為 `rgba(var(--c-accent-rgb), a)`，透明度沿用原值。進度條（`.vjs-play-progress`）與音量條（`.vjs-volume-level`）在本檔沒有自訂顏色，不必修改。影片上的黑、白、半透明遮罩、浮水印、字幕回報視窗的顏色保留原值。只改色值，不改任何選擇器與 JS。另外只改註解文字的四處（任務 1.6 加入）：三處仍提到「課程列表」按鈕的樣式註解（「設定、劇院模式、課程列表按鈕共通置中樣式」「全螢幕時隱藏劇院模式按鈕與課程列表按鈕」「7. 自訂按鈕 (設定、選單、全螢幕) 也緊湊化」）拿掉課程列表與選單；字幕縮放基準的註解（`SUBTITLE_SCALE_REFERENCE_HEIGHT` 上方，寫著一般模式播放器高度上限約 498px）改為說明看課頁已取消 1300px 上限，一般模式的播放器也可能高於 500px，字幕隨播放器等比放大。常數值不變。
 - [ ] **Step 5：** 執行共用驗收（`BaseVideoPlayer.vue` 只需確認沒有 `#f97316`、`#ea580c`、`#fb923c`、`rgba(249, 115, 22, …)`），依標準格式回報；Assumptions 列出 `BaseVideoPlayer.vue` 保留的每一個 hex 與其用途。
 
 ### Task 2.4：波 2 測試（單元 2D，test-writer / sonnet）
 
 **Files:**
-- Modify: `tests/unit/components/CourseOutline.test.ts`（只新增一個測試）
+- Modify: `tests/unit/components/CourseOutline.test.ts`（只新增一個測試）、`tests/unit/components/NoteTaker.test.ts`（只新增一個測試）
 - Create: `tests/unit/components/CourseDescription.test.ts`
 
-**May read（不得修改）:** 任務 2.3（契約）、`app/components/player/CourseDescription.vue`（請求與回應的處理方式）、`tests/unit/components/CourseOutline.test.ts`（寫法範例）。
+**May read（不得修改）:** 任務 2.2、2.3（契約）、`app/components/player/CourseDescription.vue`（請求與回應的處理方式）、`tests/unit/components/CourseOutline.test.ts`（寫法範例）。
 
 | 檔案 | 案例 → 預期 |
 |---|---|
 | `CourseOutline.test.ts`（新增） | 成功載入大綱後，畫面沒有「課程大綱」字樣的標題（`h3.section-title` 不存在）；既有案例照樣通過 |
+| `NoteTaker.test.ts`（新增一個） | 點鉛筆進入編輯 → 該則 `.note-item` 有 `is-editing`，另一則沒有；按「取消」後兩則都沒有。既有案例照樣通過 |
 | `CourseDescription.test.ts` | 依 `CourseDescription.vue` 現行的請求方式模擬後端：有說明與講義 → 有「課程說明」「下載講義」、沒有 `materials-empty`；只有講義 → 沒有「課程說明」、有講義項目；兩者皆無 → 有 `materials-empty`「本課堂沒有教材」；請求失敗 → 不拋錯、有 `materials-empty`；載入中沒有 `materials-empty`；下載按鈕沒有 `severity` 屬性 |
 
 - [ ] **Step 1：** 依上表撰寫。
@@ -566,7 +577,7 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 ### Task 2.5：波 2 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** `git status --short`。確認變更恰好是任務 2.1、2.2、2.3、2.4 列出的檔案；`[id].vue`、新元件、`AiAssistantPanel.vue`、`AppTopbar.vue` 沒有變更。
-- [ ] **Step 2：** 確認 `BaseVideoPlayer.vue` 的 diff 只有 `<style>` 內的色值；`<script>` 與 `<template>` 沒有變更。
+- [ ] **Step 2：** 確認 `BaseVideoPlayer.vue` 的 diff 只有 `<style>` 內的 8 處色值與任務 2.3 Step 4 列出的註解；`<script>` 只有字幕縮放基準上方的註解，`<template>` 沒有變更；`NoteTaker.vue` 的 template 只多了 `is-editing` 的綁定。
 - [ ] **Step 3：** 執行 `grep -rniE "#(f97316|ea580c|fb923c)\b|rgba\(249, ?115, ?22" app/components/player "app/pages/courses"`，預期沒有輸出。
 - [ ] **Step 4：** 派 quick-tasks（haiku）依序執行整個專案的 lint 與測試。預期：lint 0 個錯誤；測試全部通過。
 - [ ] **Step 5：** 並行派 code-reviewer（sonnet）與 deep-reviewer（opus，本波修改 7 個檔案且包含播放器本體）審查合併後的 diff，重點：三個單元對同類用途是否選了相同的 token；`--c-highlight` 是否被當成文字色；`BaseVideoPlayer.vue` 是否只改了色值。
@@ -574,7 +585,7 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 - [ ] **Step 7：** 檢查無金鑰後提交
 
 ```bash
-git add app/components/player tests/unit/components/CourseOutline.test.ts tests/unit/components/CourseDescription.test.ts
+git add app/components/player tests/unit/components/CourseOutline.test.ts \n  tests/unit/components/CourseDescription.test.ts tests/unit/components/NoteTaker.test.ts
 git commit -m "refactor: replace hard-coded colours with design tokens in the player"
 ```
 
@@ -590,7 +601,7 @@ git commit -m "refactor: replace hard-coded colours with design tokens in the pl
 - [ ] **Step 1：** 依下列內容修改，不得更動與本次變更無關的段落，不加署名：
   - 「Pages」：`/courses/[classId]/[id]` 改為描述新結構：`PlayerToolArea`（影片插槽、重點摘要／隨堂測驗／電子筆記三顆按鈕、蓋在影片上的工具面板）與 `PlayerSidePanel`（☰ 收合、課堂／字幕／教材分頁、AI 面板取代分頁）。
   - 「App shell」：`AppTopbar.vue` 的清單加上「看課頁的 AI助教 按鈕」；`useUiStore` 加上 `isAiPanelOpen`、`openAiPanel()`、`closeAiPanel()`、`toggleAiPanel()`（不持久化，播放頁卸載時關閉）；「Layout rules」加上：看課頁滿版（`fluid-width`）；工具面板 `z-index: 20`，與影片區同一格 grid、不包住播放器；工具與 AI 面板首次開啟才掛載，之後以 `v-show` 保留；看課頁的頂部列是 `position: static` 且 `z-index: auto`（頂部列是 `.shell-column` 的 flex 項目，flex 項目即使是 static，`z-index` 不是 `auto` 也會建立堆疊層，會蓋住播放器外層 `isolation: isolate` 內的設定選單），並據此改寫「top bar 100」與看課頁頂部列不固定的理由。
-  - 「Styling」：hex 例外改為只剩 `app/components/player/BaseVideoPlayer.vue` 的影片遮罩與浮水印色，以及播放頁影片背景的 `#000`；刪除「The player … has not been migrated to these tokens yet.」。
+  - 「Styling」：hex 例外改為 `app/components/player/BaseVideoPlayer.vue` 中橘色強調以外的顏色（影片上的遮罩、浮水印、字幕回報視窗；規格 2 只換它的橘色強調），以及播放頁影片背景的 `#000`；波 2 回報中仍保留 hex 的其他項目一併寫明；刪除「The player … has not been migrated to these tokens yet.」。
   - 「Migration status」：規格 2 已實作；寫明規格與計畫的路徑。
 - [ ] **Step 2：** 依標準格式回報。主代理審閱 diff 後才納入提交。
 
