@@ -585,7 +585,8 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 - [ ] **Step 7：** 檢查無金鑰後提交
 
 ```bash
-git add app/components/player tests/unit/components/CourseOutline.test.ts \n  tests/unit/components/CourseDescription.test.ts tests/unit/components/NoteTaker.test.ts
+git add app/components/player tests/unit/components/CourseOutline.test.ts \
+  tests/unit/components/CourseDescription.test.ts tests/unit/components/NoteTaker.test.ts
 git commit -m "refactor: replace hard-coded colours with design tokens in the player"
 ```
 
