@@ -126,8 +126,11 @@ const emit = defineEmits<{
 
 - 一次最多開一個工具；按另一顆按鈕直接切換；再按目前的按鈕或按 × 則關閉。開啟中的按鈕有選中樣式與 `aria-pressed="true"`。
 - 每個工具第一次開啟時才掛載，之後以 `v-show` 保留，切換或關閉不會遺失尚未儲存的筆記草稿。
-- 桌面（≥ 1024px）：工具面板以 `position: absolute; inset: 0; z-index: 20` 蓋住插槽範圍，標題列加 ×，內容區自行捲動。
-- 手機（< 1024px）：工具面板改為一般排版，位於按鈕下方，不蓋住影片。
+- 排版機制：元件根元素是單欄 CSS grid，不設定 `position`。
+  - 桌面（≥ 1024px）：插槽（影片區）與工具面板共用第 1 列的同一格（兩者都是 `grid-area: 1 / 1`），工具面板加 `z-index: 20` 蓋在影片上；按鈕列在第 2 列。工具面板有標題列與 ×，內容區自行捲動，高度等於影片區。
+  - 手機（< 1024px）：工具面板移到第 3 列，位於按鈕下方，不蓋住影片，高度依內容。
+  - 不使用 `position: absolute` 與包住影片的定位容器，所以播放器的祖先不會因本元件產生定位或堆疊層（硬性限制第 1 項）。
+- 影片區（`.video-player-wrapper`）仍寫在 `[id].vue` 的 template 裡、以插槽傳入，所以播放頁 scoped 樣式中模擬全螢幕的規則（`.video-player-wrapper` 改為 `position: fixed; z-index: 9999`）照樣生效。
 - 切換課堂時工具面板維持開啟，內容由各元件依 `videoName` 重新讀取（與現行相同）。
 - `hideTools` 為 true 時不顯示按鈕與工具面板，但已掛載的工具不卸載。
 
@@ -153,6 +156,8 @@ const props = defineProps<{
   subjectName: string // AI 面板標題旁的科目標籤，用 courseTitle
   // 收合狀態
   collapsed: boolean
+  // 切換課堂期間鎖定課堂分頁（播放頁傳入 videoLoading）
+  locked: boolean
 }>()
 
 const emit = defineEmits<{
@@ -176,7 +181,7 @@ const emit = defineEmits<{
 - 桌面：寬約 380px，sticky、高度為視窗高度減去上下間距，內容區自行捲動。標題列最左邊是 ☰，按下 emit `update:collapsed`。`collapsed` 為 true 時面板縮成只有 ☰ 的窄條，影片欄變寬。
 - `uiStore.isAiPanelOpen` 由 false 變 true 且 `collapsed` 為 true 時，emit `update:collapsed(false)`，先展開再顯示 AI 面板。
 - 手機：一般排版的全寬卡片，不顯示 ☰，`collapsed` 視為 false。AI 面板開啟時捲動到卡片位置。
-- 課堂分頁在播放頁的 `videoLoading` 期間鎖定（沿用現行 `.sidebar-locked` 的不可點擊與半透明）。
+- `locked` 為 true 時，課堂分頁的內容不可點擊並呈半透明（沿用現行 `.sidebar-locked` 的樣式，移入本元件）；分頁列與其他分頁不受影響。`favoriteLoading` 是另一回事，轉交給 `CourseStructure` 的 `loading`（收藏讀取中的遮罩）。
 
 ### 凍結的介面：`app/components/player/AiAssistantPanel.vue`（新增）
 
@@ -284,7 +289,7 @@ const props = defineProps<{
 ### 自動測試
 
 - `PlayerToolArea`：按鈕開啟對應工具；再按一次與 × 關閉；切換工具；第一次開啟才掛載，關閉後仍保留；`hideTools` 隱藏按鈕與面板；`jump` 轉發。
-- `PlayerSidePanel`：分頁切換；☰ emit `update:collapsed`；AI 面板開啟時取代分頁、關閉後回到原分頁；收合時開啟 AI 面板會 emit `update:collapsed(false)`。
+- `PlayerSidePanel`：分頁切換；☰ emit `update:collapsed`；`locked` 時課堂分頁不可點擊；AI 面板開啟時取代分頁、關閉後回到原分頁；收合時開啟 AI 面板會 emit `update:collapsed(false)`。
 - `AiAssistantPanel`（以 `vi.mock('~/composables/useBackendApi', ...)`）：發問帶入 `session_id`；新對話與 `videoName` 改變時清空訊息並重設 `session_id`；過期的發問回應被丟棄；歷史的載入中、空資料、錯誤與重試；歷史的過期回應被丟棄。
 - `AppTopbar`：按鈕只在 `/courses/` 路由出現；按下切換 `isAiPanelOpen`。
 - `ui` store：三個新函式；`isAiPanelOpen` 不寫入持久化儲存。
@@ -310,8 +315,9 @@ const props = defineProps<{
 
 | 風險 | 對策 |
 |---|---|
-| 工具面板蓋在影片上，可能遮到播放器的控制列或模擬全螢幕。 | 工具面板是影片的兄弟元素，不包住播放器；模擬全螢幕時播放器的 9999 高於 20。手動檢查 P8。 |
+| 工具面板蓋在影片上，可能遮到播放器的控制列或模擬全螢幕。 | 工具面板與影片區是同一格 grid 中的兄弟元素，不包住播放器；模擬全螢幕的 `z-index: 9999` 設在 `.video-player-wrapper` 本身（`[id].vue` 第 1229～1236 行），高於工具面板的 20。手動檢查 P8。 |
 | 影片高度以視窗高度限制，16:9 計算錯誤會讓影片變形或出現上下黑邊以外的空白。 | 影片框以 `aspect-ratio: 16 / 9` 加 `max-height` 計算寬度；手動檢查 P1。 |
+| 播放頁重用而不是重新掛載時（只改路由參數），`isAiPanelOpen` 會在切換科目後保留。 | 可接受：使用者仍在看課頁；對話會因 `videoName` 改變而清空。 |
 | 工具元件改為首次開啟才掛載，會改變它們發出 API 請求的時機（進頁面時不再讀取）。 | 這是預期的變更；各元件的請求參數不變；手動檢查 P2、P3 確認開啟後資料正確。 |
 | AI 面板的狀態在 store，頁面卸載沒有重設會讓下次進入時面板自動開啟。 | 播放頁卸載時呼叫 `closeAiPanel()`；store 測試確認不持久化。 |
 | 拿掉抽屜按鈕需修改 `BaseVideoPlayer.vue`，可能牽動控制列其他按鈕的插入位置。 | 只移除該按鈕的建立、插入與 emit；既有 `BaseVideoPlayer*` 測試必須通過；deep-reviewer 審查該段 diff。 |
