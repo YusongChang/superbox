@@ -183,8 +183,8 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 | 掛載 | 每個工具第一次開啟時才渲染（`v-if="mounted.<tool>"`），之後以 `v-show="activeTool === '<tool>'"` 切換；外層分別為 `<div data-testid="tool-content-outline">`、`tool-content-quiz`、`tool-content-notes`。關閉、切換、`hideTools` 都不卸載已掛載的工具 |
 | 子元件 | `outline` → `<CourseOutline :video-name="videoName" />`；`quiz` → `<QuizPlayer :video-name="videoName" :subject-string="subjectString" :course-seq="courseSeq" :cour-name="courName" />`；`notes` → `<NoteTaker :subject-string="subjectString" :course-seq="courseSeq" :video-name="videoName" :current-time="currentTime" @jump="(s) => emit('jump', s)" />` |
 | `hideTools` | 為真時按鈕列與工具面板都不顯示，但 `activeTool` 保留；變回假時恢復原本開啟的工具 |
-| 排版（桌面 ≥ 1024px） | 根元素是單欄 grid，**不設定 `position`**。`.tool-stage` 與 `.tool-panel` 都是 `grid-area: 1 / 1`；`.tool-panel` 加 `z-index: 20`，背景 `--c-surface`，內容區 `overflow-y: auto`，高度等於影片格。按鈕列在第 2 列，三顆按鈕等寬 |
-| 排版（< 1024px） | `.tool-panel` 改為 `grid-area: 3 / 1`，位於按鈕列下方，高度依內容，不蓋住影片 |
+| 排版（桌面 ≥ 1024px） | 根元素是單欄 grid，**不設定 `position`**，寬度限制在根元素上，讓影片、工具面板、按鈕列對齊同一個寬度：`width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem) * 16 / 9)); margin-inline: auto`（按鈕列高度固定 3.25rem、影片與按鈕列間距 0.75rem、頁面上下 padding 各 1rem；`[id].vue` 的 padding 若不同，兩處要一起改並加註解互相指向）。`.tool-stage` 是 `aspect-ratio: 16 / 9`。`.tool-stage` 與 `.tool-panel` 都是 `grid-area: 1 / 1`；`.tool-panel` 加 `z-index: 20`，背景 `--c-surface`，內容區 `overflow-y: auto`，大小等於影片格。按鈕列在第 2 列，三顆按鈕等寬 |
+| 排版（< 1024px） | 根元素 `width: 100%`（不以視窗高度限制，頁面可捲動）；`.tool-panel` 改為 `grid-area: 3 / 1`，位於按鈕列下方，高度依內容，不蓋住影片 |
 | 配色 | 全部使用 token：按鈕底 `--c-surface`、邊框 `--c-border`，選中時邊框與文字 `--c-primary`、底色 `--c-primary-xl`；面板標題列底 `--c-bg`；圓角 `--r-*`；陰影 `--sh-*` |
 
 **`PlayerSidePanel.vue`**
@@ -208,7 +208,7 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 | 排版（< 1024px） | 全寬卡片，一般排版，高度依內容；`collapsed` 視為假（`is-collapsed` 的樣式只在 ≥ 1024px 生效） |
 | 配色 | 全部使用 token；選中的分頁底色 `--c-surface`、文字 `--c-primary`，分頁列底 `--c-bg` |
 
-- [ ] **Step 1：** 以瀏覽器開啟原型 `https://www01.public.com.tw/AIPilot/Web8/index.html`，點第一堂課，截取：預設畫面、重點摘要開啟、字幕分頁、教材分頁、AI助教 開啟、☰ 收合，作為外觀參考。原型只有桌面版；手機版依本任務的契約設計。
+- [ ] **Step 1：** 外觀參考以使用者提供的原型截圖為準（派發時由主代理附上截圖的檔案路徑；本次對話中為 `C:/Users/javab/AppData/Local/Temp/claude/D--superbox-main/4dc6ce46-7b11-460d-a3fb-09a8e78426ea/images/2.png`，現行畫面為同目錄的 `1.png`）。可以使用瀏覽器時，再開啟原型 `https://www01.public.com.tw/AIPilot/Web8/index.html`，點第一堂課，查看重點摘要開啟、字幕分頁、教材分頁、AI助教 開啟、☰ 收合的樣子。原型只有桌面版；手機版依本任務的契約設計。
 - [ ] **Step 2：** 建立 `PlayerToolArea.vue`，符合上方契約表的每一列。
 - [ ] **Step 3：** 建立 `PlayerSidePanel.vue`，符合上方契約表的每一列。`AiAssistantPanel.vue` 由單元 1B 同時撰寫，只依介面匯入。
 - [ ] **Step 4：** 改寫 `[id].vue` 的 template。保留：三個載入／錯誤／空狀態區塊、`.video-player-wrapper` 整塊（含兩個遮罩與 `BaseVideoPlayer` 的全部屬性與事件，**移除 `@open-drawer`**）。結構：
@@ -272,11 +272,11 @@ watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
 - [ ] **Step 6：** 改寫 `[id].vue` 的 `<style>`：
   - `.player-page` 取消 `max-width: 1300px`，padding 改為 `1rem`（劇院模式 0）；影片上方不留額外空白。
   - `.player-layout`：桌面 `grid-template-columns: minmax(0, 1fr) 380px; gap: 1.25rem`；`.side-collapsed` 時第二欄 48px；劇院模式單欄；`max-width: 1023px` 單欄。
-  - 影片格：`aspect-ratio: 16 / 9`，`max-height: calc(100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem)`（按鈕列高度固定 3.25rem、影片與按鈕列間距 0.75rem、頁面上下 padding 各 1rem），超過時以高度為準縮小並水平置中；背景 `#000`、圓角 `var(--r-lg)`。按鈕列高度與間距必須與 `PlayerToolArea` 的樣式一致，兩處都加註解互相指向。
+  - 影片的大小由 `PlayerToolArea` 根元素的寬度限制決定（見任務 1.1 的契約表），`[id].vue` 不另外設定影片的 `max-height`。`.video-player-wrapper` 背景 `#000`、圓角 `var(--r-lg)`，填滿 `.tool-stage`。頁面上下 padding 維持 1rem，與 `PlayerToolArea` 的計算式一致。
   - 模擬全螢幕區塊（`.fake-fullscreen-mode`）：保留 `.video-player-wrapper` 的 fixed／9999 規則與 `.video-js` 的覆寫；把隱藏舊元素的規則（`.now-playing-bar`、`.sidebar`、`.ai-ask-banner`、`.content-tabs`、`:deep(.vjs-drawer-button)`）改為隱藏 `.player-side`；`.player-layout` 的單欄與 `gap: 0` 規則保留。
   - 刪除只屬於已移除元素的樣式。新寫的樣式只用 token，例外是影片背景的 `#000`。
 - [ ] **Step 7：** `app/layouts/default.vue`：`<main class="layout-main" :class="{ 'fluid-width': isTheaterMode }">` 改為 `:class="{ 'fluid-width': isTheaterMode || isPlayerRoute }"`。其他部分不得修改。
-- [ ] **Step 8：** `BaseVideoPlayer.vue`：刪除 `drawerBtn` 的建立與點擊處理（約第 1385–1399 行）、兩處插入（`insertBefore(drawerBtn, …)` 與 `appendChild(drawerBtn)`）、`defineEmits` 中的 `'open-drawer'`、以及只屬於 `.vjs-drawer-button` 的樣式（約第 2056–2103 行）。`.vjs-mobile-only`、`.vjs-desktop-only` 的規則保留（其他按鈕仍在使用）。執行 `grep -n "drawer" app/components/player/BaseVideoPlayer.vue`，預期沒有輸出。
+- [ ] **Step 8：** `BaseVideoPlayer.vue`：刪除 `drawerBtn` 的建立與點擊處理（約第 1385–1399 行）、兩處插入（`insertBefore(drawerBtn, …)` 與 `appendChild(drawerBtn)`）、`defineEmits` 中的 `'open-drawer'`、以及只屬於 `.vjs-drawer-button` 的樣式（約第 2056–2103 行）。`.vjs-desktop-only` 的規則保留（劇院模式按鈕在使用）；`.vjs-mobile-only` 移除抽屜按鈕後暫時沒有元素使用，規則仍保留，不在本任務刪除。執行 `grep -n "drawer" app/components/player/BaseVideoPlayer.vue`，預期沒有輸出。
 - [ ] **Step 9：** 執行 `node_modules/.bin/eslint app/components/player app/pages/courses app/layouts/default.vue`，預期 0 個錯誤。
 - [ ] **Step 10：** 依標準格式回報。Verified 必須包含步驟 8、9 的指令與結果，以及堆疊層的自我檢查：列出 `.layout-main` 到 `.video-player-wrapper` 之間每一層元素的 `position`、`z-index`、`overflow`、`transform`。
 
@@ -357,7 +357,7 @@ watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
 
 **Files:**
 - Create: `tests/unit/components/PlayerToolArea.test.ts`、`tests/unit/components/PlayerSidePanel.test.ts`、`tests/unit/components/AiAssistantPanel.test.ts`、`tests/unit/pages/playerLayout.test.ts`
-- Modify: `tests/unit/stores/ui.test.ts`（只新增測試）、`tests/unit/components/AppTopbar.test.ts`（只新增測試與必要的 `useRoute` mock）、`tests/unit/pages/courseQualitySwitch.test.ts`（只改 mock 清單）
+- Modify: `tests/unit/stores/ui.test.ts`（只新增測試）、`tests/unit/components/AppTopbar.test.ts`（只新增測試與必要的 `useRoute` mock）、`tests/unit/pages/courseQualitySwitch.test.ts`（只改 mock 清單）、`tests/unit/layouts/defaultLayout.test.ts`（只新增一個測試）
 
 **May read（不得修改）:** 本計畫的任務 0.1、1.1、1.2、1.3（契約）、`app/stores/ui.ts`、`tests/unit/components/AnnouncementsDialog.test.ts`（`mockNuxtImport('useRoute', …)` 與序號計數器的測法）、`tests/unit/components/CourseOutline.test.ts`（`deferred()` 的寫法）、`tests/unit/pages/courseQualitySwitch.test.ts`（播放頁的 mock 組合）。實作檔由其他單元同時撰寫，可能尚未存在；測試只依契約撰寫，不得為了讓測試通過而調整契約。
 
@@ -367,7 +367,8 @@ watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
 
 | 檔案 | 案例 → 預期 |
 |---|---|
-| `ui.test.ts`（新增） | 初始 `isAiPanelOpen` 為假；`openAiPanel()` 後為真；`closeAiPanel()` 後為假；`toggleAiPanel()` 兩次後回到假；以 `createPinia().use(createPersistedState())`（`pinia-plugin-persistedstate`）建立 store，`openAiPanel()` 與 `isSidebarCollapsed = true` 後 `localStorage.getItem('ui')` 解析出的物件有 `isSidebarCollapsed` 但沒有 `isAiPanelOpen` |
+| `ui.test.ts`（新增） | 初始 `isAiPanelOpen` 為假；`openAiPanel()` 後為真；`closeAiPanel()` 後為假；`toggleAiPanel()` 兩次後回到假；以 `createPinia().use(createPersistedState())`（`pinia-plugin-persistedstate`）建立 store，`openAiPanel()` 與 `isSidebarCollapsed = true` 後 `localStorage.getItem('ui')` 解析出的物件有 `isSidebarCollapsed` 但沒有 `isAiPanelOpen`（若此寫法在 nuxt 測試環境無法運作，改以 `node:fs` 讀取 `app/stores/ui.ts` 原始碼，斷言 `persist` 的 `pick` 恰為 `['isSidebarCollapsed']`，並在回報的 Assumptions 說明） |
+| `defaultLayout.test.ts`（新增一個） | 路徑為 `/courses/1001/SUB-A` 且非劇院模式時，`main.layout-main` 有 `fluid-width`；路徑改為 `/myCourses` 後沒有。既有案例照樣通過 |
 | `PlayerToolArea.test.ts` | 預設 `tool-panel` 不可見、三顆按鈕 `aria-pressed="false"`、沒有任何 `tool-content-*`；點 `tool-btn-notes` → `tool-panel` 可見、標題「電子筆記」、`tool-btn-notes` 有 `is-active` 與 `aria-pressed="true"`、根元素有 `has-open-tool`；再點一次 → 面板不可見；點 `tool-btn-quiz` 再點 `tool-btn-outline` → 標題「重點摘要」，`tool-content-quiz` 仍存在但不可見；點 `tool-panel-close` → 面板不可見，`tool-content-*` 仍存在；**筆記草稿保留**：開啟電子筆記、關閉、再開啟 → `NoteTaker` stub 是同一個元件實例（掛載次數為 1）；`hideTools` 為真 → 沒有 `tool-buttons`、面板不可見；`hideTools` 從真變回假 → 原本開啟的工具重新可見；`NoteTaker` stub emit `jump(42, 'x')` → 元件 emit `jump` 的參數為 `[42]`；props 正確轉交給三個子元件；插槽內容有渲染 |
 | `PlayerSidePanel.test.ts` | 預設 `side-tab-lessons` 為 `aria-selected="true"`、`side-content-lessons` 可見，沒有 `side-content-subtitles`、`side-content-materials`；點 `side-tab-materials` → `side-content-materials` 可見、`CourseDescription` stub 收到 `videoName` 等於 `activeVideoFile`；再點 `side-tab-lessons` → `side-content-materials` 仍存在但不可見；`CourseStructure` stub emit `navigate('V2')` 與 `toggle-favorite('V3')` → 元件以相同參數轉發；`favoriteLoading` 轉成 `CourseStructure` 的 `loading`；`SubtitleHelper` stub emit `jump(7)` → 元件 emit `jump(7)`；`locked` 為真 → `side-content-lessons` 有 `is-locked`；點 `side-panel-toggle` → emit `update:collapsed` 為 `[true]`，`collapsed` 為真時 `aria-label` 為「展開面板」、根元素有 `is-collapsed`；`uiStore.openAiPanel()` → `side-ai` 可見、`side-tabs-area` 不可見、`AiAssistantPanel` stub 收到 `videoName`、`courseSeq`、`subjectName`；先選「字幕」再開啟後關閉 AI 面板 → 回到 `side-tab-subtitles` 選中；**AI 對話保留**：開啟、關閉、再開啟 → `AiAssistantPanel` stub 掛載次數為 1；`collapsed` 為真時 `openAiPanel()` → emit `update:collapsed` 為 `[false]`；`collapsed` 為假時 `openAiPanel()` → 沒有 emit `update:collapsed`；`window.matchMedia` 模擬為 `(max-width: 1023px)` 符合時，`openAiPanel()` 後根元素的 `scrollIntoView` 被呼叫一次，不符合時不呼叫 |
 | `AiAssistantPanel.test.ts` | 初始只有一則 `ai-message`（`is-assistant`，問候語）；輸入「問題一」點 `ai-send` → `post` 被呼叫一次，參數為 `'/ai-talk/ask'`、`{ video_name: 'V1', course_seq: '100', question: '問題一', session_id: null }`、`{ timeout: API_TIMEOUT.ai }`；回應 `{ data: { error_code: 0, data: { answer: '答案', session_id: 'S1' } } }` → 出現 `is-user`「問題一」與 `is-assistant`「答案」；第二次發問的 `session_id` 為 `'S1'`；只輸入空白不送出；**輸入法**：在 `ai-input` 觸發 `keydown`（`key: 'Enter'`、`isComposing: true`）不送出，`isComposing: false` 送出；發問中 `ai-thinking` 存在、`ai-send` 停用、再按 Enter 不會送第二次；回應 `error_code: 1` 或 `post` 拒絕 → 出現「抱歉，請稍後再嘗試發問。」；點 `ai-new-chat` → 回到只有問候語、下一次發問的 `session_id` 為 `null`；**過期回應**：發問後（以 `deferred()` 暫停）改 `videoName` 為 'V2'，再讓回應完成 → 畫面只有問候語、沒有 `ai-thinking`；點 `ai-close` → `uiStore.isAiPanelOpen` 為假；點 `ai-history-toggle` → `post` 以 `'/ai-talk/history'` 與 `{ video_name: 'V1', page: 1, per_page: 100, course_seq: 100 }` 呼叫，載入中有 `ai-history-loading`；`courseSeq` 為 `'abc'` 時 payload 沒有 `course_seq`；`courseSeq` 為 `'123_9'` 時 `course_seq` 為 123；回應 `data` 為陣列與 `{ list }` 兩種形式都能顯示 `ai-history-item`，`role_text: 'student'` 與 `role: 0` 為 `is-user`；空陣列 → `ai-history-empty`；`error_code: 1` 或拒絕 → `ai-history-error`，點 `ai-history-retry` → 再送一次請求，成功後顯示項目；**歷史過期**：進入歷史（回應暫停）→ 點 `ai-history-back` → 讓回應完成 → 再進入歷史時顯示的是第二次請求的結果；點 `ai-history-back` → 對話內容與進入歷史前相同 |
