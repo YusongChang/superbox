@@ -641,6 +641,91 @@ git commit -m "docs: describe the new player layout and bump version"
 
 ---
 
+## 波 4：設定選單的高度上限（使用者追加，2026-10-15）
+
+使用者在 P1–P10 重跑通過後追加：播放器設定選單在 390×844 與 360×780 時，倍速子選單的標題列（返回）跑出畫面上方，要加上 max-height 與內部捲動。規格的硬性限制第 4 項因此多一項允許的修改（見規格）。
+
+先前的量測（頁面捲動位置 0）：390×844 時播放器 y 64–265.4、選單底邊 185.4，倍速子選單高 236px，頂端在 −50.6，標題列 −43.6 到 −10.6；主選單頂端 0.4。360×780 時播放器 y 64–248.5、選單底邊 168.5，倍速子選單頂端 −67.5，主選單頂端 −16.5（主選單的「畫質」也被切掉一部分）。
+
+做法：高度上限取「選單底邊到視窗頂端的距離 − 8px」，開啟時計算，選單開著時隨捲動、視窗大小與播放器大小更新；內容超出時在選單內捲動。不以播放器高度為上限：390 寬的播放器只有 201px，選單只剩 113px，主選單也得捲動。這個做法只在選單會超出畫面時才生效，桌面與目前完整顯示的選單不受影響。以上述量測換算：390×844 上限 177px（倍速子選單頂端 8.4，標題列與約 4 個選項可見，其餘捲動；主選單 185px，需捲動 8px），360×780 上限 160px。
+
+### Task 4.1：設定選單高度上限（單元 4A，ui-tweaks / sonnet）
+
+**Files:**
+- Create: `app/utils/settingsMenu.ts`
+- Modify: `app/components/player/BaseVideoPlayer.vue`
+
+**凍結的介面：`app/utils/settingsMenu.ts`**
+
+```ts
+/** 設定選單頂端與視窗頂端至少保留的距離（px） */
+export const SETTINGS_MENU_TOP_GAP = 8
+
+/** 高度上限的最小值（px）：控制列已接近視窗頂端時，至少保留標題列與一個選項 */
+export const SETTINGS_MENU_MIN_HEIGHT = 80
+
+/**
+ * 設定選單的高度上限：選單底邊到視窗頂端的距離扣掉 SETTINGS_MENU_TOP_GAP，
+ * 無條件捨去為整數，且不小於 SETTINGS_MENU_MIN_HEIGHT
+ *
+ * @param playerBottom 播放器根元素（.video-js）底邊的視窗座標（getBoundingClientRect().bottom）
+ * @param menuBottomOffset 選單的 CSS bottom（px），即選單底邊與播放器底邊的距離
+ * @returns 高度上限（px）；任一參數不是有限數值時回傳 null（不限制）
+ */
+export function getSettingsMenuMaxHeight(playerBottom: number, menuBottomOffset: number): number | null
+```
+
+實作：任一參數 `!Number.isFinite` 時回傳 `null`；否則回傳 `Math.max(SETTINGS_MENU_MIN_HEIGHT, Math.floor(playerBottom - menuBottomOffset - SETTINGS_MENU_TOP_GAP))`。
+
+**`BaseVideoPlayer.vue` 的修改（只有下列三處，其餘一行都不動）：**
+
+- [ ] **Step 1（template）：** `.settings-menu-container` 那個元素加上 `ref="settingsMenuRef"` 與 `:style="settingsMenuStyle"`，其他屬性與內容不變。
+- [ ] **Step 2（script）：** 以 `import { getSettingsMenuMaxHeight } from '~/utils/settingsMenu'` 匯入；在既有的 `watch(isSettingsOpen, …)` 區塊之後新增一個連續的區塊，既有的 watch 與 `onUnmounted` 內容不改：
+  - `settingsMenuRef`（`ref<HTMLElement | null>(null)`）、`settingsMenuMaxHeight`（`ref<number | null>(null)`）、`settingsMenuStyle`（computed：`null` 時為 `undefined`，否則 `{ maxHeight: `${n}px` }`）。
+  - `updateSettingsMenuMaxHeight()`：取 `settingsMenuRef.value` 與它的 `closest('.video-js')`，任一不存在就 return；`offset = parseFloat(getComputedStyle(menu).bottom) || 0`；`settingsMenuMaxHeight.value = getSettingsMenuMaxHeight(player.getBoundingClientRect().bottom, offset)`。只量播放器的矩形與選單的 CSS bottom，不量選單本身的矩形（開啟動畫有 transform）。
+  - `stopTrackingSettingsMenu()`：移除 window 的 `scroll` 與 `resize` 監聽、`disconnect()` 並清空 ResizeObserver、`settingsMenuMaxHeight.value = null`。
+  - 新的 `watch(isSettingsOpen, async (open) => …)`：關閉時呼叫 `stopTrackingSettingsMenu()`；開啟時 `await nextTick()`，之後若 `!isSettingsOpen.value || isUnmounted`（`isUnmounted` 是元件既有的旗標，在既有的 `onUnmounted` 設為 true）就 return，避免開啟後同一個 tick 內卸載時，在 `stopTrackingSettingsMenu` 執行過後才加上監聽；否則先 `updateSettingsMenuMaxHeight()`，再 `window.addEventListener('scroll', updateSettingsMenuMaxHeight, { passive: true })`、`window.addEventListener('resize', updateSettingsMenuMaxHeight)`，並在 `typeof ResizeObserver !== 'undefined'` 時先 `disconnect()` 舊的觀察者，再新建一個觀察 `.video-js`（回呼為 `updateSettingsMenuMaxHeight`）。
+  - 新增一個 `onUnmounted(stopTrackingSettingsMenu)`。
+  - 區塊上方一行繁體中文註解說明用途（小螢幕上選單比影片高，標題列不得跑出畫面上方）。
+- [ ] **Step 3（style）：**
+  - `.settings-menu-container`：加 `display: flex;`、`flex-direction: column;`（保留 `overflow: hidden`），規則上方加一行註解：高度上限由 script 依選單底邊到視窗頂端的距離設定，超出時在 `.settings-menu` 內捲動。
+  - `.settings-menu`：加 `min-height: 0;`、`overflow-y: auto;`、`overscroll-behavior: contain;`、`scrollbar-width: thin;`、`scrollbar-color: rgba(255, 255, 255, 0.3) transparent;`。
+  - `@media (max-width: 640px)` 的「9. 設定選單定位」：刪除 `max-height: 50vh !important;` 與 `overflow-y: auto !important;` 兩行（`!important` 會蓋過行內的高度上限；容器不再自己捲動，捲動移到 `.settings-menu`，每次切換子選單都從頂端開始）。其餘宣告與註解不變。
+  - 全檔的 `max-height` 只有三處：第 2410 行附近（≤640px 的 `.settings-menu-container`，本步驟刪除）、第 2466 與 2892 行附近（字幕回報視窗，不動）。修改後確認 `.settings-menu-container` 在任何規則中都不再設定 `max-height`。CSS bottom 一律從 `.settings-menu-container` 讀取，不是 `.settings-menu`。
+- [ ] **Step 4：** 驗證：修改前後各跑一次 `node_modules/.bin/eslint app/components/player/BaseVideoPlayer.vue app/utils/settingsMenu.ts`（錯誤 0，警告不增加）；`diff` 確認 `BaseVideoPlayer.vue` 只有上述三處；以 headless Chrome（編譯後的實際 CSS，參考 scratchpad 的 `dr1/harness.js` 與 `dr1/runB.cjs`）在 390×844、360×780、1024×768、1366×768 量測主選單與倍速子選單：選單頂端 ≥ 8（390、360），內容在選單內捲動、標題列可見，回報 390×844 主選單的實際捲動量（預期約 8px，只遮住底部 padding 與最後一列的 2px），1366×768 的選單高度與修改前相同；依標準格式回報。不得執行 vitest 或 `nuxt build`。
+
+8px 的保留距離是刻意的選擇：390×844 的主選單高 185px、上限 177px，超出的 8px 幾乎都是 `.settings-menu` 的底部 padding（6px）。保留 0 會剛好塞滿，但差距只有不到 1px，容易因四捨五入出現捲動。
+
+已知的限制（接受）：頁面捲到控制列貼近視窗頂端時，上限會降到最小值 80px，選單頂端仍可能超出畫面；這時播放器大半已在畫面外，屬罕見情況。
+
+### Task 4.2：波 4 測試（單元 4B，test-writer / sonnet）
+
+**Files:**
+- Create: `tests/unit/utils/settingsMenu.test.ts`
+- Create: `tests/unit/components/BaseVideoPlayerSettingsMenu.test.ts`
+
+- [ ] **Step 1：** `settingsMenu.test.ts`：常數值（8、80）；`(265.4, 80)` → 177；`(248.5, 80)` → 160；`(295.8, 50)` → 237；`(1000, 50)` → 942；`(100, 80)` 與 `(88, 80)` → 80；`(NaN, 80)`、`(300, NaN)`、`(Infinity, 0)` → `null`。
+- [ ] **Step 2：** `BaseVideoPlayerSettingsMenu.test.ts`，沿用 `BaseVideoPlayerSubtitleScale.test.ts` 的假 Video.js（根元素是掛在 `document.body` 的真實 `.video-js`，Teleport 不 stub；照它的做法等 ready 回呼讓 `isPlayerReady` 變成 true，Teleport 才會渲染選單）：以點擊 `.vjs-settings-button` 開關選單；以覆寫根元素的 `getBoundingClientRect` 控制播放器底邊（元件測試不會載入 SFC 樣式，選單的 CSS bottom 通常讀到空字串，offset 為 0；以實際讀到的值為準，必要時只對選單元素 stub `getComputedStyle`）。案例：開啟後 `.settings-menu-container` 的行內 `max-height` 為 `getSettingsMenuMaxHeight(底邊, 0)` 的 px 值；改變底邊後觸發 window 的 `scroll`、`resize` 會更新；底邊很小時為 80px；以假的 `ResizeObserver`（掛載前安裝、`afterEach` 還原）確認開啟時觀察 `.video-js`、回呼會更新、關閉時 `disconnect`；開啟後同一個 tick 內卸載，不會留下 `scroll`、`resize` 監聽；關閉與在開啟狀態下卸載時，加入的 `scroll`、`resize` 監聽都以同一個函式移除；靜態檢查原始碼的 `<style>`：`.settings-menu-container` 有 `display: flex` 與 `flex-direction: column`，`.settings-menu` 有 `min-height: 0` 與 `overflow-y: auto`，`@media (max-width: 640px)` 內的 `.settings-menu-container` 不再設定 `max-height`。所有全域替身在 `afterEach` 還原。
+- [ ] **Step 3：** 能跑就跑 `node_modules/.bin/vitest run tests/unit/utils/settingsMenu.test.ts tests/unit/components/BaseVideoPlayerSettingsMenu.test.ts`（4A 尚未合併時預期失敗；以 HEAD 版確認測試確實會失敗），依標準格式回報。
+
+### Task 4.3：波 4 合併驗證、提交與部署（主代理）
+
+- [ ] **Step 1：** `git status --short`：變更恰好是 Task 4.1、4.2 的四個檔案。
+- [ ] **Step 2：** quick-tasks 依序執行 lint、全部測試，通過後單獨執行 `nuxt build`。預期：lint 0 個錯誤；測試全部通過（多於 992 個）；建置成功，輸出含 `20261015001`。
+- [ ] **Step 3：** code-reviewer（sonnet）與 deep-reviewer（opus，播放器本體）審查合併後的 diff：監聽與觀察者是否一定會移除、開關競態、`BaseVideoPlayer.vue` 是否只有三處修改；deep-reviewer 以 headless Chrome 在 390×844、360×780、1024×768、1366×768、844×390（橫向單欄，捲到控制列後選單不超出畫面）與模擬全螢幕 390 直向（上限不應生效）量測修改前後的選單位置與捲動；CSS 必須從目前的工作目錄重新編譯（scratchpad 裡舊的編譯結果早於修正輪與換色）。
+- [ ] **Step 4：** 檢查無金鑰後提交
+
+```bash
+git add app/utils/settingsMenu.ts app/components/player/BaseVideoPlayer.vue \
+  tests/unit/utils/settingsMenu.test.ts tests/unit/components/BaseVideoPlayerSettingsMenu.test.ts
+git commit -m "fix: cap the player settings menu height so its header stays on screen"
+```
+
+- [ ] **Step 5：** 推送分支；依部署流程把 `20261015001`（含波 3、波 4）部署到 `.96`（使用者 2026-10-15 指示；這個版本尚未發布過，所以不再調版本號）。
+- [ ] **Step 6：** 向使用者回報，並請使用者執行手動檢查 P11。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -657,6 +742,7 @@ git commit -m "docs: describe the new player layout and bump version"
 | P8 | 模擬全螢幕（以 iOS 使用者代理檢查）：播放器蓋滿視窗，頂部列、側邊欄、工具面板、右側面板都被蓋住；開著工具面板進入再離開，工具面板恢復 | 390、1024 | 1 |
 | P9 | 快捷鍵在工具面板與 AI 面板的輸入框內不觸發 | 1366 | 1 |
 | P10 | 切換課堂：課堂清單鎖定、續播位置、進度儲存、收藏與現在相同；目前課堂以標記色顯示 | 1366 | 1、2 |
+| P11 | 開啟播放器設定選單與「播放速度」子選單：標題列（返回）在畫面內，選項在選單內捲動，捲到底時頁面不跟著捲；選 2x 生效；字體大小子選單的滑桿可用；1366×768 的選單外觀與修改前相同 | 390×844、360×780、1366×768 | 4 |
 
 ## 標準格式
 
