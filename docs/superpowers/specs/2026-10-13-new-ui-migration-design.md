@@ -231,7 +231,7 @@ export function useStudentAreaSync(): {
 ```
 桌面（> 768px）
 ┌────────┬──────────────────────────────────────┐
-│        │ 頂部列（48px，class="layout-header"） │
+│        │ 頂部列（48px，class="app-topbar"）   │
 │ 側邊欄 ├──────────────────────────────────────┤
 │ 180px  │                                      │
 │ 或 60px│ 主要內容（<slot />）                 │

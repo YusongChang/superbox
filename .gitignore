@@ -25,4 +25,4 @@ logs
 .spectra/
 
 # Template
-ui
+/ui/

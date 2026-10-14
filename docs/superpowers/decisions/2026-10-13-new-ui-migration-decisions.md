@@ -7,7 +7,7 @@
 - 規格：[`2026-10-13-new-ui-migration-design.md`](../specs/2026-10-13-new-ui-migration-design.md)
 - 實作計畫：[`2026-10-13-new-ui-migration.md`](../plans/2026-10-13-new-ui-migration.md)
 - 分支：`feat/new-ui-migration`（尚未推送、尚未合併）
-- 提交範圍：自 `9926fee` 之後依序為 `e74553c`（規格與計畫）、`8531acc`（契約）、`9626f9c`（色碼清除）、`1176a83`（外殼）、`7deaea8`（學員專區拆頁與彈窗）、`c65f0b0`（CLAUDE.md 交接說明）
+- 提交範圍：自 `9926fee` 之後依序為 `e74553c`（規格與計畫）、`8531acc`（契約）、`9626f9c`（色碼清除）、`1176a83`（外殼）、`7deaea8`（學員專區拆頁與彈窗）、`c65f0b0`（CLAUDE.md 交接說明）、`16a2ad2`（決策紀錄與規格更正）
 
 ## 裁定
 
@@ -27,7 +27,7 @@
 | R12 | 看課頁（路由 `/courses/`）的頂部列不固定。外殼會加上 `is-player-route` 類別，`app/layouts/default.vue` 的樣式規則將頂部列設為非固定。這與規格「全站固定」不同。 | 播放頁為凍結檔案，其自身的固定大綱與播放器內 z-index 999–1100 的覆蓋層，會與 z-index 100 的固定頂部列重疊（`app/components/shell/AppTopbar.vue`）。 | 刪除一條 CSS 規則與該類別即可還原；於規格 2 重新檢討。 |
 | R13 | `app/components/ui/StudentAreaPage.vue` 以 `:deep` 隱藏各分頁元件自帶的 `.tab-title` 與 `.tab-description`，並以 `:has()` 規則收合只剩空殼的 `.tab-header`；不修改分頁元件本身。 | 波 3 中分頁元件已凍結；標題改由 `PageHero` 提供。 | 刪除上述規則即可還原。已知殘留：學習報告頁頂端約 1.5rem 的空白。 |
 | R14 | 版面在 `app/layouts/default.vue` 以 document 層級的 keydown 監聽器（`blockShortcutKeys`）於彈窗開啟時攔下非 Escape 的按鍵。彈窗內容根元素原有的 keydown 處理器保留，但目前已屬冗餘。 | 播放器在 `window` 上監聽快捷鍵（`app/components/player/BaseVideoPlayer.vue`）；彈窗開啟時焦點可能不在內容根元素之內（例如標題列的關閉鈕或 body），內容根的處理器攔不到。 | 彈窗開啟期間，任何 window 層級的監聽器都收不到非 Escape 的按鍵（目前只有播放器有此監聽）。播放器的快捷鍵改為限定範圍後，應移除此守衛。 |
-| R15 | `.gitignore` 未修改，保留裸的 `ui` 規則（第 28 行）；`app/components/ui/` 下的三個檔案（`PageHero.vue`、`EmptyState.vue`、`StudentAreaPage.vue`）以 `git add -f` 加入。 | 負責人的指示。 | 該資料夾內的新檔案在規則改為 `/ui/` 之前會維持未追蹤、且不被 eslint 檢查；CLAUDE.md 已記載此情況。最終審查建議撤回此決定。 |
+| R15 | 初始未修改 `.gitignore`，`app/components/ui/` 下的三個檔案（`PageHero.vue`、`EmptyState.vue`、`StudentAreaPage.vue`）以 `git add -f` 加入；2026-10-14 負責人反轉此決定，規則由 `ui` 收斂為 `/ui/`，該資料夾現在正常被追蹤，並由 eslint 檢查。 | 裸的規則在任何深度都會匹配，因此該資料夾內的檔案從未被追蹤，eslint 也因遵循 .gitignore 而略過它們；最終審查建議收斂此規則。 | 預期無。儲存庫沒有根層級的 `ui/` 資料夾；若日後在根層級新增模板用的 `ui/` 資料夾，仍會被忽略，與先前相同。 |
 
 ## 未編號的裁定
 
@@ -57,6 +57,7 @@
 - 登入頁不使用品牌色。
 - 雷達圖維持綠色與橘色。
 - 分支完成後保留、不合併，也不推送。
+- `.gitignore` 的 `ui` 規則收斂為 `/ui/`（2026-10-14）。
 
 ## 已知限制與後續項目
 
@@ -77,7 +78,6 @@
 - 手機版的頂部列不顯示品牌名稱與問候語，是否可接受？
 - 側邊欄的標籤與舊的分頁名稱不同（學習診斷→學習報告、收藏課程→收藏影片、AI 問答紀錄→問答紀錄、隨堂測驗紀錄→測驗紀錄），且「返回上一頁」按鈕已移除。支援文件是否要更新？
 - 舊網址的轉址頁要永久保留，還是訂定移除日期？
-- 是否將 `.gitignore` 的 `ui` 規則收斂為 `/ui/`？
 - Toast 的 `severity: 'warn'`（`app/pages/login.vue`、`app/components/login/LoginContent.vue`、`app/components/shared/SpeedTest.vue`）未列入 R11 的九處，是否也視為橘色殘留？
 
 ## 規格 2 的承接事項

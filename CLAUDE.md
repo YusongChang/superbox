@@ -116,4 +116,4 @@ The new UI migration is specified in `docs/superpowers/specs/2026-10-13-new-ui-m
 
 ## Repository notes
 
-`.gitignore` line 28 is a bare `ui` rule, so git ignores any path segment named `ui`, including `app/components/ui/`. Files there that are already tracked stay tracked. A new file there needs `git add -f` until the rule is narrowed to `/ui/`. ESLint also skips that folder (it reports the files as ignored), so lint it explicitly with `eslint --no-ignore app/components/ui` until the rule is narrowed.
+`.gitignore` ignores only a root-level `ui/` folder (rule `/ui/`, under the `# Template` comment), so `app/components/ui/` is tracked and linted normally. A bare directory name in `.gitignore` matches at any depth, and ESLint honours `.gitignore`, so anchor such rules with a leading slash.
