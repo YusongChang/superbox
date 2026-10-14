@@ -183,8 +183,8 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 | 掛載 | 每個工具第一次開啟時才渲染（`v-if="mounted.<tool>"`），之後以 `v-show="activeTool === '<tool>'"` 切換；外層分別為 `<div data-testid="tool-content-outline">`、`tool-content-quiz`、`tool-content-notes`。關閉、切換、`hideTools` 都不卸載已掛載的工具 |
 | 子元件 | `outline` → `<CourseOutline :video-name="videoName" />`；`quiz` → `<QuizPlayer :video-name="videoName" :subject-string="subjectString" :course-seq="courseSeq" :cour-name="courName" />`；`notes` → `<NoteTaker :subject-string="subjectString" :course-seq="courseSeq" :video-name="videoName" :current-time="currentTime" @jump="(s) => emit('jump', s)" />` |
 | `hideTools` | 為真時按鈕列與工具面板都不顯示，但 `activeTool` 保留；變回假時恢復原本開啟的工具 |
-| 排版（桌面 ≥ 1024px） | 根元素是單欄 grid，**不設定 `position`**，寬度限制在根元素上，讓影片、工具面板、按鈕列對齊同一個寬度：`width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem) * 16 / 9)); margin-inline: auto`（按鈕列高度固定 3.25rem、影片與按鈕列間距 0.75rem、頁面上下 padding 各 1rem；`[id].vue` 的 padding 若不同，兩處要一起改並加註解互相指向）。`.tool-stage` 是 `aspect-ratio: 16 / 9`。`.tool-stage` 與 `.tool-panel` 都是 `grid-area: 1 / 1`；`.tool-panel` 加 `z-index: 20`，背景 `--c-surface`，內容區 `overflow-y: auto`，大小等於影片格。按鈕列在第 2 列，三顆按鈕等寬 |
-| 排版（< 1024px） | 根元素 `width: 100%`（不以視窗高度限制，頁面可捲動）；`.tool-panel` 改為 `grid-area: 3 / 1`，位於按鈕列下方，高度依內容，不蓋住影片 |
+| 排版（桌面 ≥ 1024px） | 根元素是單欄 grid，**不設定 `position`**，寬度限制在根元素上，讓影片、工具面板、按鈕列對齊同一個寬度：`width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem) * 16 / 9)); margin-inline: auto`（按鈕列高度固定 3.25rem、影片與按鈕列間距 0.75rem、頁面上下 padding 各 1rem；`[id].vue` 的 padding 若不同，兩處要一起改並加註解互相指向）。`.tool-stage` 是 `aspect-ratio: 16 / 9`。`.tool-stage` 與 `.tool-panel` 都是 `grid-area: 1 / 1`；`.tool-panel` 加 `z-index: 20`，背景 `--c-surface`，內容區 `overflow-y: auto`，大小等於影片格：用 `height: 0; min-height: 100%` 讓面板內容不撐高影片格（測驗等長內容在面板內捲動）。按鈕列在第 2 列，三顆按鈕等寬 |
+| 排版（< 1024px） | 根元素 `width: 100%`（不以視窗高度限制，頁面可捲動）；`.tool-panel` 改為 `grid-area: 3 / 1`、`height: auto; min-height: 0`，位於按鈕列下方，高度依內容，不蓋住影片 |
 | 配色 | 全部使用 token：按鈕底 `--c-surface`、邊框 `--c-border`，選中時邊框與文字 `--c-primary`、底色 `--c-primary-xl`；面板標題列底 `--c-bg`；圓角 `--r-*`；陰影 `--sh-*` |
 
 **`PlayerSidePanel.vue`**
@@ -204,7 +204,7 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 | 收合 | `collapsed` 為真時只顯示 ☰；`side-tabs-area` 與 `side-ai` 以 `v-show` 隱藏 |
 | 自動展開 | `watch(() => uiStore.isAiPanelOpen)`：由假變真且 `collapsed` 為真時 emit `update:collapsed(false)` |
 | 手機捲動 | 由假變真且 `window.matchMedia('(max-width: 1023px)').matches` 時，`nextTick` 後對根元素呼叫 `scrollIntoView({ block: 'start', behavior: 'smooth' })` |
-| 排版（桌面） | 寬 380px（收合時 48px）；`position: sticky; top: 1rem; height: calc(100vh - 2rem)`，**不設 `z-index`**；內容區 `overflow-y: auto` |
+| 排版（桌面） | 寬 380px（收合時 48px）；`position: sticky; top: 1rem; height: calc(100vh - var(--header-h) - 2rem)`（看課頁的頂部列不固定，捲動前佔用 `--header-h`；與 `PlayerToolArea` 的高度計算一致），**不設 `z-index`**；內容區 `overflow-y: auto` |
 | 排版（< 1024px） | 全寬卡片，一般排版，高度依內容；`collapsed` 視為假（`is-collapsed` 的樣式只在 ≥ 1024px 生效） |
 | 配色 | 全部使用 token；選中的分頁底色 `--c-surface`、文字 `--c-primary`，分頁列底 `--c-bg` |
 
@@ -303,7 +303,7 @@ watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
 | 問候語 | 第一則訊息，`role: 'assistant'`，內容「你好！我是你的 AI 助教。有任何關於課程內容的問題都可以問我喔！」 |
 | 訊息 | 每則 `<div data-testid="ai-message">`，學生加 class `is-user`、AI 加 class `is-assistant`；AI 內容以 `marked.parse` 轉成 HTML 後 `v-html`（`breaks: true, gfm: true`，與現行相同） |
 | 輸入 | 原生 `<input data-testid="ai-input" type="text" placeholder="請輸入您的問題...">`（`v-model`）；`<button type="button" data-testid="ai-send">發送</button>` |
-| 送出條件 | 點擊 `ai-send`，或在 `ai-input` 上 `keydown.enter` 且 `event.isComposing` 為假；內容 `trim()` 後為空或發問中時不送出 |
+| 送出條件 | 點擊 `ai-send`，或在 `ai-input` 上 `keydown.enter` 且 `event.isComposing` 為假、`event.keyCode !== 229`（macOS Safari 確認選字時 `isComposing` 可能為假但 `keyCode` 為 229）；內容 `trim()` 後為空或發問中時不送出 |
 | 發問請求 | `post('/ai-talk/ask', { video_name: videoName, course_seq: courseSeq, question, session_id }, { timeout: API_TIMEOUT.ai })`；第一次 `session_id` 為 `null` |
 | 發問成功 | `data.error_code === 0`：若 `data.data.session_id` 有值則存起來；推入 AI 訊息 `data.data.answer`，沒有內容時用「抱歉，我無法回答這個問題。」 |
 | 發問失敗 | 拋錯或 `error_code !== 0`：推入 AI 訊息「抱歉，請稍後再嘗試發問。」 |
