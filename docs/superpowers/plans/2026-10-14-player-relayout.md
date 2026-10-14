@@ -34,7 +34,7 @@
 
 1. **中文輸入法按 Enter 選字。** 學員用注音或倉頡輸入時，按 Enter 是確認選字，不是送出；現行彈窗用 `@keypress.enter`，選字的 Enter 可能直接送出半句話。預期：`isComposing` 為真的 Enter 不送出。→ 任務 1.2，測試在任務 1.4（`AiAssistantPanel.test.ts`）。
 2. **AI 回覆或歷史讀取還沒回來就切換課堂。** AI 回覆可能要等十幾秒，學員常在等待時點下一堂。預期：上一堂的回覆與歷史不會出現在新課堂的對話裡，「思考中」狀態解除。→ 任務 1.2，測試在任務 1.4。
-3. **劇院模式中按頂部列的 AI助教。** 劇院模式會隱藏右側面板，按下後若什麼都沒發生，學員會以為按鈕壞了。預期：離開劇院模式並顯示 AI 面板。→ 任務 1.1 的播放頁，測試在任務 1.4（`playerLayout.test.ts`）。
+3. **劇院模式中按頂部列的 AI助教。** 劇院模式會隱藏右側面板，按下後若什麼都沒發生，學員會以為按鈕壞了。預期：離開劇院模式並顯示 AI 面板。AI 面板已開著才進入劇院模式的路徑也一樣：進入劇院模式時收起 AI 面板，之後按 AI助教 一定是開啟（任務 1.6 加入）。→ 任務 1.1 的播放頁，測試在任務 1.4（`playerLayout.test.ts`）。
 4. **工具面板或 AI 面板開著時進入模擬全螢幕。** iPhone 上點全螢幕時，工具面板不得蓋在播放器上或殘留在畫面外。預期：模擬全螢幕期間工具按鈕與工具面板不顯示，離開後回到原本開啟的工具。→ 任務 1.1（`hideTools` 也涵蓋模擬全螢幕），測試在任務 1.4（`PlayerToolArea.test.ts`），並列入手動檢查 P8。
 5. **沒有教材也沒有課程說明的課堂。** 現行 `CourseDescription` 在兩者皆無時渲染空白，放進「教材」分頁後就是一個空白分頁。預期：顯示「本課堂沒有教材」。→ 任務 2.3，測試在任務 2.4（`CourseDescription.test.ts`）。
 
@@ -183,6 +183,7 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 | 掛載 | 每個工具第一次開啟時才渲染（`v-if="mounted.<tool>"`），之後以 `v-show="activeTool === '<tool>'"` 切換；外層分別為 `<div data-testid="tool-content-outline">`、`tool-content-quiz`、`tool-content-notes`。關閉、切換、`hideTools` 都不卸載已掛載的工具 |
 | 子元件 | `outline` → `<CourseOutline :video-name="videoName" />`；`quiz` → `<QuizPlayer :video-name="videoName" :subject-string="subjectString" :course-seq="courseSeq" :cour-name="courName" />`；`notes` → `<NoteTaker :subject-string="subjectString" :course-seq="courseSeq" :video-name="videoName" :current-time="currentTime" @jump="(s) => emit('jump', s)" />` |
 | `hideTools` | 為真時按鈕列與工具面板都不顯示，但 `activeTool` 保留；變回假時恢復原本開啟的工具 |
+| 筆記跳轉（任務 1.6） | `NoteTaker` 發出 `jump` 時先 emit `jump(seconds)`；桌面（`window.matchMedia('(max-width: 1023px)').matches` 為假）再關閉工具面板，與 × 相同（`activeTool` 設為 `null`，焦點回到 `tool-btn-notes`），讓學員看到跳轉後的影片；窄螢幕（面板在影片下方）維持開啟 |
 | 排版（桌面 ≥ 1024px） | 根元素是單欄 grid，**不設定 `position`**，寬度限制在根元素上，讓影片、工具面板、按鈕列對齊同一個寬度：`width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem) * 16 / 9)); margin-inline: auto`（按鈕列高度固定 3.25rem、影片與按鈕列間距 0.75rem、頁面上下 padding 各 1rem；`[id].vue` 的 padding 若不同，兩處要一起改並加註解互相指向）。`.tool-stage` 是 `aspect-ratio: 16 / 9`。`.tool-stage` 與 `.tool-panel` 都是 `grid-area: 1 / 1`；`.tool-panel` 加 `z-index: 20`，背景 `--c-surface`，內容區 `overflow-y: auto`，大小等於影片格：用 `height: 0; min-height: 100%` 讓面板內容不撐高影片格（測驗等長內容在面板內捲動）。按鈕列在第 2 列，三顆按鈕等寬 |
 | 排版（< 1024px） | 根元素 `width: 100%`（不以視窗高度限制，頁面可捲動）；`.tool-panel` 改為 `grid-area: 3 / 1`、`height: auto; min-height: 0`，位於按鈕列下方，高度依內容，不蓋住影片 |
 | 配色 | 全部使用 token：按鈕底 `--c-surface`、邊框 `--c-border`，選中時邊框與文字 `--c-primary`、底色 `--c-primary-xl`；面板標題列底 `--c-bg`；圓角 `--r-*`；陰影 `--sh-*` |
@@ -204,6 +205,7 @@ git commit -m "feat: freeze player relayout contracts (AI panel state)"
 | 收合 | `collapsed` 為真時只顯示 ☰；`side-tabs-area` 與 `side-ai` 以 `v-show` 隱藏 |
 | 自動展開 | `watch(() => uiStore.isAiPanelOpen)`：由假變真且 `collapsed` 為真時 emit `update:collapsed(false)` |
 | 手機捲動 | 由假變真且 `window.matchMedia('(max-width: 1023px)').matches` 時，`nextTick` 後對根元素呼叫 `scrollIntoView({ block: 'start', behavior: 'smooth' })` |
+| 手機切換課堂（任務 1.6） | 窄螢幕（`(max-width: 1023px)` 符合）時，`CourseStructure` 發出 `navigate(videoFile)` 且 `videoFile` 不等於 `activeVideoFile`：emit 之後呼叫 `window.scrollTo({ top: 0, behavior: 'smooth' })`，捲回頁面頂端的影片（舊版 Drawer 選完會自動關閉）；桌面或點目前的課堂不捲動 |
 | 排版（桌面） | 寬 380px（收合時 48px）；`position: sticky; top: 1rem; height: calc(100vh - var(--header-h) - 2rem)`（看課頁的頂部列不固定，捲動前佔用 `--header-h`；與 `PlayerToolArea` 的高度計算一致），**不設 `z-index`**；內容區 `overflow-y: auto` |
 | 排版（< 1024px） | 全寬卡片，一般排版，高度依內容；`collapsed` 視為假（`is-collapsed` 的樣式只在 ≥ 1024px 生效） |
 | 配色 | 全部使用 token；選中的分頁底色 `--c-surface`、文字 `--c-primary`，分頁列底 `--c-bg` |
@@ -269,13 +271,25 @@ watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
 ```
 
   - `onUnmounted` 內在 `isFakeFullscreen.value = false` 之後加入 `uiStore.closeAiPanel()`。
+  - （任務 1.6 加入）在上一個 watch 之後新增
+
+```ts
+// 進入劇院模式時收起 AI 助教面板（劇院模式看不到右側面板；對話以 v-show 保留），
+// 之後按頂部列的 AI助教 一定是「關→開」，會離開劇院模式並顯示面板
+watch(isTheaterMode, (on: boolean) => {
+  if (on && uiStore.isAiPanelOpen) uiStore.closeAiPanel()
+})
+```
+
+  - （任務 1.6 加入）過時的註解「// 劇院模式與行動版 Drawer 狀態」改為「// 劇院模式、右側面板收合與模擬全螢幕狀態」。
 - [ ] **Step 6：** 改寫 `[id].vue` 的 `<style>`：
   - `.player-page` 取消 `max-width: 1300px`，padding 改為 `1rem`（劇院模式 0）；影片上方不留額外空白。
   - `.player-layout`：桌面 `grid-template-columns: minmax(0, 1fr) 380px; gap: 1.25rem`；`.side-collapsed` 時第二欄 48px；劇院模式單欄；`max-width: 1023px` 單欄。
   - 影片的大小由 `PlayerToolArea` 根元素的寬度限制決定（見任務 1.1 的契約表），`[id].vue` 不另外設定影片的 `max-height`。`.video-player-wrapper` 背景 `#000`、圓角 `var(--r-lg)`，填滿 `.tool-stage`。頁面上下 padding 維持 1rem，與 `PlayerToolArea` 的計算式一致。
   - 模擬全螢幕區塊（`.fake-fullscreen-mode`）：保留 `.video-player-wrapper` 的 fixed／9999 規則與 `.video-js` 的覆寫；把隱藏舊元素的規則（`.now-playing-bar`、`.sidebar`、`.ai-ask-banner`、`.content-tabs`、`:deep(.vjs-drawer-button)`）改為隱藏 `.player-side`；`.player-layout` 的單欄與 `gap: 0` 規則保留。
   - 刪除只屬於已移除元素的樣式。新寫的樣式只用 token，例外是影片背景的 `#000`。
-- [ ] **Step 7：** `app/layouts/default.vue`：`<main class="layout-main" :class="{ 'fluid-width': isTheaterMode }">` 改為 `:class="{ 'fluid-width': isTheaterMode || isPlayerRoute }"`。其他部分不得修改。
+  - （任務 1.6 加入）播放器固定 16:9：Video.js 的 fluid 模式依影片原始比例設定 `padding-top`，非 16:9 影片會超出影片格、蓋住工具按鈕。加入 `.player-page:not(.fake-fullscreen-mode) > .player-page .video-player-wrapper :deep(.video-js.vjs-fluid:not(.vjs-fullscreen)) { height: auto !important; padding-top: 0 !important; aspect-ratio: 16 / 9; }`，非 16:9 影片在框內加黑邊。開頭的 `.player-page:not(.fake-fullscreen-mode) >` 讓模擬全螢幕（類別在外層 `.player-page`）不套用、沿用原本的規則；`:not(.vjs-fullscreen)` 排除原生全螢幕。
+- [ ] **Step 7：** `app/layouts/default.vue`：`<main class="layout-main" :class="{ 'fluid-width': isTheaterMode }">` 改為 `:class="{ 'fluid-width': isTheaterMode || isPlayerRoute }"`。其他部分不得修改。（任務 1.6 加入）看課頁頂部列的規則 `.app-shell.is-player-route :deep(.app-topbar)` 加上 `z-index: auto;`，並更新上方註解：頂部列是 `.shell-column` 的 flex 項目，`position: static` 時 `z-index: 100` 仍會建立堆疊層，會蓋住播放器的設定選單（播放器外層有 `isolation: isolate`）。
 - [ ] **Step 8：** `BaseVideoPlayer.vue`：刪除 `drawerBtn` 的建立與點擊處理（約第 1385–1399 行）、兩處插入（`insertBefore(drawerBtn, …)` 與 `appendChild(drawerBtn)`）、`defineEmits` 中的 `'open-drawer'`、以及只屬於 `.vjs-drawer-button` 的樣式（約第 2056–2103 行）。`.vjs-desktop-only` 的規則保留（劇院模式按鈕在使用）；`.vjs-mobile-only` 移除抽屜按鈕後暫時沒有元素使用，規則仍保留，不在本任務刪除。執行 `grep -n "drawer" app/components/player/BaseVideoPlayer.vue`，預期沒有輸出。
 - [ ] **Step 9：** 執行 `node_modules/.bin/eslint app/components/player app/pages/courses app/layouts/default.vue`，預期 0 個錯誤。
 - [ ] **Step 10：** 依標準格式回報。Verified 必須包含步驟 8、9 的指令與結果，以及堆疊層的自我檢查：列出 `.layout-main` 到 `.video-player-wrapper` 之間每一層元素的 `position`、`z-index`、`overflow`、`transform`。
@@ -307,7 +321,7 @@ watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
 | 發問請求 | `post('/ai-talk/ask', { video_name: videoName, course_seq: courseSeq, question, session_id }, { timeout: API_TIMEOUT.ai })`；第一次 `session_id` 為 `null` |
 | 發問成功 | `data.error_code === 0`：若 `data.data.session_id` 有值則存起來；推入 AI 訊息 `data.data.answer`，沒有內容時用「抱歉，我無法回答這個問題。」 |
 | 發問失敗 | 拋錯或 `error_code !== 0`：推入 AI 訊息「抱歉，請稍後再嘗試發問。」 |
-| 發問中 | 停用 `ai-input` 與 `ai-send`，顯示 `<div data-testid="ai-thinking">AI 助教思考中...</div>` |
+| 發問中 | 停用 `ai-send`；`ai-input` 設為 `readonly`（任務 1.6 改：`disabled` 會讓焦點掉到 body，等待回覆時按空白鍵或方向鍵會觸發播放器快捷鍵，回覆後也要再點一次輸入框；`readonly` 保留焦點）；顯示 `<div data-testid="ai-thinking">AI 助教思考中...</div>`；發問中按 Enter 不送出 |
 | 重設 | 點擊 `ai-new-chat`，或 `videoName` 改變：訊息回到只有問候語、`session_id` 設為 `null`、清空輸入、發問中狀態解除、離開歷史檢視；以序號計數器丟棄重設前送出的請求回應 |
 | 保留 | 面板只是被隱藏時（父層 `v-show`），訊息與 `session_id` 不變 |
 | 歷史檢視 | 點擊 `ai-history-toggle` 切換；歷史檢視時對話區與輸入列隱藏（`v-show`，不卸載），改顯示 `<div data-testid="ai-history">`，內有 `<button type="button" data-testid="ai-history-back">返回對話</button>` |
@@ -316,7 +330,8 @@ watch(() => uiStore.isAiPanelOpen, (open: boolean) => {
 | 歷史呈現 | 每則 `<div data-testid="ai-history-item">`，學生加 `is-user`、AI 加 `is-assistant`，AI 內容同樣以 markdown 呈現 |
 | 歷史狀態 | 載入中 `<div data-testid="ai-history-loading">`（ProgressSpinner）；空資料 `<div data-testid="ai-history-empty">本課堂還沒有問答紀錄</div>`；失敗 `<div data-testid="ai-history-error">讀取失敗，請稍後再試</div>` 加 `<button type="button" data-testid="ai-history-retry">重試</button>`（重新送出歷史請求） |
 | 歷史過期 | 以序號計數器丟棄過期回應：離開歷史檢視、`videoName` 改變、重試之後，先前的歷史回應不得改變畫面 |
-| 捲動 | 新訊息加入後捲到對話區底部（沿用現行 `scrollToBottom`） |
+| 捲動 | 對話區的捲動容器加 `data-testid="ai-chat"`（任務 1.6）；新訊息加入後捲到對話區底部（沿用現行 `scrollToBottom`）；`uiStore.isAiPanelOpen` 由假變真時也捲到底部（任務 1.6：面板隱藏期間收到的回覆） |
+| 關閉後的焦點（任務 1.6） | 按 `ai-close` 呼叫 `uiStore.closeAiPanel()` 後，`nextTick` 把焦點交給頂部列的 `[data-testid="topbar-ai"]`；按鈕不存在或 `display: none` 時略過（寫法比照 `app/layouts/default.vue` 抽屜關閉後還原焦點） |
 | 排版 | 填滿父層高度：標題列、內容區（`flex: 1; min-height: 0; overflow-y: auto`）、輸入列。不使用 `Teleport`、`position: fixed`、`backdrop-filter`、`z-index` |
 | 配色 | 全部使用 token；學生泡泡底 `--c-primary`、文字 `--c-text-inverse`；AI 泡泡底 `--c-bg`；發送按鈕 `--c-accent`；科目標籤 `--c-ai-light` 底、`--c-ai` 字 |
 
@@ -407,6 +422,31 @@ git commit -m "feat: player relayout with tool overlay, side panel and AI assist
 
 - [ ] **Step 8：** 請使用者在自己的瀏覽器執行手動檢查 P1–P10（見文末「手動檢查」；P3 的配色與 P10 的課堂標記色要等波 2 才會到位，本次只看版面與行為），等結果回來再開始波 2；失敗的項目以後續提交修正。
 
+### Task 1.6：波 1 修正輪（合併驗證後加入）
+
+合併驗證的 lint 與測試全部通過（lint 0 個錯誤、200 個警告；50 個測試檔、865 個測試）。三份審查（code-reviewer 兩份、deep-reviewer 一份）的 medium 以上意見經對抗驗證後，下列項目要修；契約的變更已寫入任務 1.1、1.2 與規格（標示「任務 1.6」）。三個單元並行，寫入範圍互不重疊。
+
+| 單元 | 擁有的檔案 | 修正 |
+|---|---|---|
+| 1A-fix（implementer / sonnet） | `app/pages/courses/[classId]/[id].vue`、`app/components/player/PlayerToolArea.vue`、`app/components/player/PlayerSidePanel.vue`、`app/layouts/default.vue` | 播放器固定 16:9（非 16:9 影片超出影片格、蓋住工具按鈕）；看課頁頂部列 `z-index: auto`（頂部列蓋住手機的設定選單）；進入劇院模式時收起 AI 面板（AI 面板開著進劇院後，第一次按 AI助教 沒反應）；手機切換課堂捲回頂端；桌面筆記跳轉後關閉工具面板；過時註解 |
+| 1B-fix（implementer / sonnet） | `app/components/player/AiAssistantPanel.vue` | 發問中輸入框改為 `readonly`；對話區加 `data-testid="ai-chat"`；面板重新開啟時捲到底部；× 後焦點回到頂部列按鈕；template 中四行超過寬度 100 |
+| 1D-fix（test-writer / sonnet） | 本波的 8 個測試檔，與新增的 `tests/unit/styles/playerStacking.test.ts` | 下表 |
+
+| 檔案 | 案例 → 預期 |
+|---|---|
+| `playerLayout.test.ts` | 改寫「劇院模式中關閉 AI 面板：維持劇院模式」：AI 面板開著時進入劇院模式 → `isAiPanelOpen` 變為假、劇院維持；再 `toggleAiPanel()` → `isAiPanelOpen` 為真、`theater-mode` 為假、`side-ai` 與 `player-side-panel` 可見。「AI 面板已開再進劇院」的案例加上 `isAiPanelOpen` 為假的斷言。AI 面板關著時進入劇院模式 → `isAiPanelOpen` 維持假 |
+| `PlayerToolArea.test.ts` | `matchMedia('(max-width: 1023px)')` 不符合時，`NoteTaker` stub 發出 `jump(42)` → 元件 emit `jump` 為 `[42]`，之後 `tool-panel` 不可見、`tool-content-notes` 仍存在、`tool-btn-notes` 的 `aria-pressed="false"` 且為 `document.activeElement`；符合時面板維持可見 |
+| `PlayerSidePanel.test.ts` | 窄螢幕時 `CourseStructure` stub 發出 `navigate('V2')`（`activeVideoFile` 為 `'V1'`）→ 仍 emit `navigate` 且 `window.scrollTo` 以 `{ top: 0, behavior: 'smooth' }` 呼叫一次；桌面不呼叫；窄螢幕發出 `navigate('V1')`（目前課堂）不呼叫。`matchMedia` 的 `change` 監聽：把替身的 `addEventListener` 收到的 listener 存起來；`collapsed` 為真、`matches` 為假掛載 → `side-tabs-area` 不可見 → 呼叫 listener `{ matches: true }` → 可見 → `{ matches: false }` → 再不可見；卸載後 `removeEventListener` 以同一個函式被呼叫。「AI 面板開啟時 ☰ 仍然可見」改名為「AI 面板開啟時 ☰ 仍在 DOM 中（桌面版由 CSS 隱藏）」 |
+| `AiAssistantPanel.test.ts` | 發問中 `ai-input` 有 `readonly`、沒有 `disabled`，`ai-send` 為 `disabled`；回覆後兩者都解除；發問中按 Enter 不送第二次（沿用）。捲動：斷言 `[data-testid="ai-chat"]` 元素的 `scrollTop` 等於 `scrollHeight`，取代「任一祖先」的寫法。`isAiPanelOpen` 由假變真時 `ai-chat` 捲到底部。按 `ai-close` 後焦點在 `document.body` 上預先放好的 `<button data-testid="topbar-ai">`；沒有該按鈕時不拋錯。刪除「面板只是被父層隱藏再顯示」那個直接改 `style.display` 的案例（保留 `PlayerSidePanel.test.ts` 的掛載次數守門）。歷史檢視中學生項目的內容 `<b>粗體</b>` 以純文字顯示（該項目內沒有 `b` 元素、文字含字面標籤） |
+| `tests/unit/styles/playerStacking.test.ts`（新增） | 用 `node:fs` 讀 `app/layouts/default.vue`、`app/pages/courses/[classId]/[id].vue`、`app/components/player/PlayerToolArea.vue` 的 `<style>`，解析巢狀規則（含 `&`、媒體查詢、`:deep()`）：選擇器最後一段含 `.app-shell`、`.shell-column`、`.layout-main`、`.player-page`、`.player-layout`、`.player-tool-area`、`.tool-stage` 的規則，不得宣告 `z-index`（`auto` 除外）、`transform`、`filter`、`backdrop-filter`、`perspective`、`contain`、`container-type`、`will-change`、`overflow`、`overflow-x`、`overflow-y`、`isolation`（`auto` 除外）、`opacity`、`mix-blend-mode`、`clip-path`、`mask`；`.app-shell.is-player-route :deep(.app-topbar)` 的規則宣告 `position: static` 與 `z-index: auto` |
+
+- [ ] **Step 1：** 主代理把契約變更寫入計畫與規格並提交（只提交這兩個文件）。
+- [ ] **Step 2：** 並行派發 1A-fix、1B-fix、1D-fix，各附完整的單元規格。
+- [ ] **Step 3：** 重新做合併驗證：越界檢查；quick-tasks 執行全專案 lint 與全部測試；code-reviewer 與 deep-reviewer 審查修正的 diff（deep-reviewer 在 headless 瀏覽器確認 4:3 影片與模擬全螢幕的幾何）。
+- [ ] **Step 4：** 通過後依任務 1.5 Step 7 提交，另加 `tests/unit/styles/playerStacking.test.ts`。
+
+不在本輪處理、回報給使用者：大螢幕一般模式的字幕隨播放器等比放大（接受；字幕縮放的設計本來就是播放器越大字越大，舊版劇院模式也是如此；波 2 更新 `BaseVideoPlayer.vue` 的註解）；手機 375px 以下倍速子選單的頂端超出畫面（影片位置上移所致，需要改 `BaseVideoPlayer.vue` 的選單高度）；AI助教按鈕與發送按鈕的文字對比、AI助教按鈕沒有 hover 樣式（契約配色）。
+
 ---
 
 ## 波 2：換色（四個單元並行）
@@ -466,7 +506,7 @@ grep -niE "#(f97316|ea580c|fb923c|fff7ed|ffedd5|f59e0b|d97706)\b|rgba\(249, ?115
 ```
 
 `.empty-state` 的樣式比照 `CourseOutline.vue` 的同名樣式（改用 token）。
-- [ ] **Step 4：** `BaseVideoPlayer.vue` 只改控制列的橘色強調：進度條（`.vjs-play-progress`）、音量條（`.vjs-volume-level`）、按鈕 hover、選中的畫質或倍速項目，改為 `--c-accent`（亮色版用 `--c-accent-vivid`，依原值的明暗判斷）。影片上的黑、白、半透明遮罩與浮水印的顏色保留原值。只改色值，不改任何選擇器與 JS。
+- [ ] **Step 4：** `BaseVideoPlayer.vue` 只改控制列的橘色強調：進度條（`.vjs-play-progress`）、音量條（`.vjs-volume-level`）、按鈕 hover、選中的畫質或倍速項目，改為 `--c-accent`（亮色版用 `--c-accent-vivid`，依原值的明暗判斷）。影片上的黑、白、半透明遮罩與浮水印的顏色保留原值。只改色值，不改任何選擇器與 JS。另外只改註解文字的四處（任務 1.6 加入）：三處仍提到「課程列表」按鈕的樣式註解（「設定、劇院模式、課程列表按鈕共通置中樣式」「全螢幕時隱藏劇院模式按鈕與課程列表按鈕」「7. 自訂按鈕 (設定、選單、全螢幕) 也緊湊化」）拿掉課程列表與選單；字幕縮放基準的註解（`SUBTITLE_SCALE_REFERENCE_HEIGHT` 上方，寫著一般模式播放器高度上限約 498px）改為說明看課頁已取消 1300px 上限，一般模式的播放器也可能高於 500px，字幕隨播放器等比放大。常數值不變。
 - [ ] **Step 5：** 執行共用驗收（`BaseVideoPlayer.vue` 只需確認沒有 `#f97316`、`#ea580c`、`#fb923c`、`rgba(249, 115, 22, …)`），依標準格式回報；Assumptions 列出 `BaseVideoPlayer.vue` 保留的每一個 hex 與其用途。
 
 ### Task 2.4：波 2 測試（單元 2D，test-writer / sonnet）
@@ -548,13 +588,13 @@ git commit -m "docs: describe the new player layout and bump version"
 
 | # | 檢查 | 寬度 | 波 |
 |---|---|---|---|
-| P1 | 影片與三顆按鈕不必捲動即完整顯示；影片欄佔滿剩餘寬度 | 1920×1080、1366×768 | 1 |
-| P2 | 三個工具面板開關、切換；影片在面板下繼續播放；電子筆記草稿在關閉後仍在 | 1366 | 1 |
+| P1 | 影片與三顆按鈕不必捲動即完整顯示；影片欄佔滿剩餘寬度；有 4:3 影片時，影片在 16:9 框內加黑邊、不蓋住按鈕 | 1920×1080、1366×768 | 1 |
+| P2 | 三個工具面板開關、切換；影片在面板下繼續播放；電子筆記草稿在關閉後仍在；點筆記的時間跳轉後工具面板關閉、影片停在該秒 | 1366 | 1 |
 | P3 | 課堂／字幕／教材分頁；字幕點擊跳轉；教材下載；課程說明位於教材上方；沒有教材的課堂顯示「本課堂沒有教材」 | 1366 | 1、2 |
 | P4 | ☰ 收合與展開；收合時影片變寬；劇院模式只剩影片，左側導覽列隱藏 | 1366 | 1 |
-| P5 | AI助教 按鈕只在看課頁出現；發問、新對話、歷史、重試；關閉再開啟對話保留；切換課堂對話清空；注音輸入時按 Enter 選字不會送出 | 1366、390 | 1 |
-| P6 | 收合狀態下按 AI助教，面板先展開；劇院模式中按 AI助教，離開劇院模式並顯示面板 | 1366 | 1 |
-| P7 | 手機單欄順序；工具面板在按鈕下方展開；控制列沒有抽屜按鈕 | 390、768 | 1 |
+| P5 | AI助教 按鈕只在看課頁出現；發問、新對話、歷史、重試；關閉再開啟對話保留；切換課堂對話清空；注音輸入時按 Enter 選字不會送出；等待回覆時焦點留在輸入框，按空白鍵不會暫停影片 | 1366、390 | 1 |
+| P6 | 收合狀態下按 AI助教，面板先展開；劇院模式中按 AI助教，離開劇院模式並顯示面板；AI 面板開著時進入劇院模式，再按 AI助教，同樣離開劇院模式並顯示面板 | 1366 | 1 |
+| P7 | 手機單欄順序；工具面板在按鈕下方展開；控制列沒有抽屜按鈕；開啟播放器設定選單，第一項「畫質」看得到也點得到；捲到清單下方點選課堂，頁面捲回影片 | 390、768 | 1 |
 | P8 | 模擬全螢幕（以 iOS 使用者代理檢查）：播放器蓋滿視窗，頂部列、側邊欄、工具面板、右側面板都被蓋住；開著工具面板進入再離開，工具面板恢復 | 390、1024 | 1 |
 | P9 | 快捷鍵在工具面板與 AI 面板的輸入框內不觸發 | 1366 | 1 |
 | P10 | 切換課堂：課堂清單鎖定、續播位置、進度儲存、收藏與現在相同；目前課堂以標記色顯示 | 1366 | 1、2 |

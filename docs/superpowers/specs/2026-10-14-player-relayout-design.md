@@ -133,6 +133,7 @@ const emit = defineEmits<{
 - 影片區（`.video-player-wrapper`）仍寫在 `[id].vue` 的 template 裡、以插槽傳入，所以播放頁 scoped 樣式中模擬全螢幕的規則（`.video-player-wrapper` 改為 `position: fixed; z-index: 9999`）照樣生效。
 - 切換課堂時工具面板維持開啟，內容由各元件依 `videoName` 重新讀取（與現行相同）。
 - `hideTools` 為 true 時（劇院模式或模擬全螢幕）不顯示按鈕與工具面板，但已掛載的工具不卸載，原本開啟的工具保留；變回 false 時恢復顯示。
+- 電子筆記的時間跳轉：桌面的工具面板蓋住影片，發出 `jump` 後關閉工具面板（與 × 相同，焦點回到「電子筆記」按鈕），學員才看得到跳轉後的影片；手機的面板在影片下方，維持開啟。
 
 ### 凍結的介面：`app/components/player/PlayerSidePanel.vue`（新增）
 
@@ -180,10 +181,10 @@ const emit = defineEmits<{
 - `uiStore.isAiPanelOpen` 為 true 時，以 `AiAssistantPanel` 取代分頁列與分頁內容；關閉後回到原本選的分頁。
 - 桌面：寬約 380px，sticky、高度為視窗高度減去上下間距，內容區自行捲動。標題列最左邊是 ☰，按下 emit `update:collapsed`。`collapsed` 為 true 時面板縮成只有 ☰ 的窄條，影片欄變寬。
 - `uiStore.isAiPanelOpen` 由 false 變 true 且 `collapsed` 為 true 時，emit `update:collapsed(false)`，先展開再顯示 AI 面板。
-- 手機：一般排版的全寬卡片，不顯示 ☰，`collapsed` 視為 false。AI 面板開啟時捲動到卡片位置。
+- 手機：一般排版的全寬卡片，不顯示 ☰，`collapsed` 視為 false。AI 面板開啟時捲動到卡片位置。從課堂清單切換到另一堂課時捲回頁面頂端（影片），取代舊版 Drawer 選完自動關閉的效果。
 - `locked` 為 true 時，課堂分頁的內容不可點擊並呈半透明（沿用現行 `.sidebar-locked` 的樣式，移入本元件）；分頁列與其他分頁不受影響。`favoriteLoading` 是另一回事，轉交給 `CourseStructure` 的 `loading`（收藏讀取中的遮罩）。
 
-播放頁的對應行為：`uiStore.isAiPanelOpen` 由 false 變 true 且劇院模式開啟時，播放頁把 `theater-mode` 設為 false，讓 AI 面板看得到。
+播放頁的對應行為：`uiStore.isAiPanelOpen` 由 false 變 true 且劇院模式開啟時，播放頁把 `theater-mode` 設為 false，讓 AI 面板看得到。反過來，進入劇院模式時若 AI 面板開著，播放頁呼叫 `closeAiPanel()`（對話以 `v-show` 保留），之後按 AI助教 一定是由 false 變 true，不會出現「AI 面板開著進劇院，第一次按 AI助教 沒反應」的情況。
 
 ### 凍結的介面：`app/components/player/AiAssistantPanel.vue`（新增）
 
@@ -204,8 +205,9 @@ const props = defineProps<{
 - 發問沿用 `AiAssistantModal.vue` 現行的請求：`POST /ai-talk/ask`，body 為 `video_name`、`course_seq`、`question`、`session_id`，timeout 用 `API_TIMEOUT.ai`；回應的 `data.session_id` 存起來供下次發問使用；失敗時在對話中顯示「抱歉，請稍後再嘗試發問。」。
 - 第一則訊息是 AI 的問候語。
 - 關閉再開啟面板時對話保留。按「新對話」或 `videoName` 改變時，清空訊息、回到問候語、`session_id` 設為 null；若有發問中的請求，其回應丟棄（序號計數器）。
-- 發問中停用輸入與發送按鈕，顯示「AI 助教思考中...」。
-- 按 Enter 送出（`keydown.enter`）；`event.isComposing` 為 true 時（輸入法選字中）不送出。
+- 發問中輸入框設為唯讀（`readonly`，保留焦點，等待回覆時按鍵不會觸發播放器快捷鍵）、發送按鈕停用，顯示「AI 助教思考中...」。
+- 按 Enter 送出（`keydown.enter`）；`event.isComposing` 為 true 或 `keyCode` 為 229 時（輸入法選字中）不送出。
+- 面板由關閉變為開啟時捲到對話底部；按 × 關閉後焦點回到頂部列的 AI助教 按鈕。
 - AI 回覆以 markdown 呈現，沿用現行的 `renderMarkdown`。
 
 歷史：
@@ -241,7 +243,7 @@ const props = defineProps<{
 ```
 
 - 兩欄用 grid：`minmax(0, 1fr) 380px`；右側面板收合時第二欄縮成 ☰ 窄條的寬度。
-- 影片維持 16:9。寬度為影片欄寬度，但高度不超過「視窗高度 − 頂部列高度 − 按鈕列高度 − 上下間距」；超過時以高度為準縮小並水平置中。成功條件第 1 項以此為準。
+- 影片維持 16:9。寬度為影片欄寬度，但高度不超過「視窗高度 − 頂部列高度 − 按鈕列高度 − 上下間距」；超過時以高度為準縮小並水平置中。成功條件第 1 項以此為準。播放器本身也固定為 16:9（播放頁 scoped 樣式覆寫 Video.js fluid 模式依影片原始比例算出的高度），非 16:9 影片在框內加黑邊，不會超出影片框蓋住按鈕；模擬全螢幕與原生全螢幕不套用。
 - 頁面上方的空白縮小到與按鈕列間距一致（現行截圖中影片上方約 100px 的空白要拿掉）。
 - 影片框圓角用 `--r-*` token，背景黑色。
 - 劇院模式：沿用現行行為（版面隱藏側邊欄並滿版），右側面板、按鈕列、工具面板都不顯示，只剩影片。
@@ -252,7 +254,7 @@ const props = defineProps<{
 
 ### 版面檔：`app/layouts/default.vue`
 
-`.layout-main` 的 `fluid-width` 條件由 `isTheaterMode` 改為 `isTheaterMode || isPlayerRoute`。其他部分不修改；硬性限制第 1 項對版面同樣適用。
+`.layout-main` 的 `fluid-width` 條件由 `isTheaterMode` 改為 `isTheaterMode || isPlayerRoute`。看課頁頂部列的 `position: static` 規則加上 `z-index: auto`：頂部列是 flex 項目，static 時 `z-index: 100` 仍會建立堆疊層，播放器外層加上 `isolation: isolate` 後，手機的設定選單會被它蓋住。其他部分不修改；硬性限制第 1 項對版面同樣適用。
 
 ## 配色
 
@@ -292,7 +294,8 @@ const props = defineProps<{
 ### 自動測試
 
 - `PlayerToolArea`：按鈕開啟對應工具；再按一次與 × 關閉；切換工具；第一次開啟才掛載，關閉後仍保留；`hideTools` 隱藏按鈕與面板，變回 false 時恢復原本的工具；`jump` 轉發。
-- 播放頁：劇院模式中開啟 AI 面板會離開劇院模式；模擬全螢幕時 `hideTools` 為 true。
+- 播放頁：劇院模式中開啟 AI 面板會離開劇院模式；AI 面板開著時進入劇院模式會收起 AI 面板；模擬全螢幕時 `hideTools` 為 true。
+- 堆疊層：以靜態檢查讀取 `default.vue`、`[id].vue`、`PlayerToolArea.vue` 的樣式，播放器的祖先不得宣告建立堆疊層或包含區塊的屬性，看課頁頂部列為 `position: static; z-index: auto`（happy-dom 不套用樣式，無法以元件測試驗證）。
 - `PlayerSidePanel`：分頁切換；☰ emit `update:collapsed`；`locked` 時課堂分頁不可點擊；AI 面板開啟時取代分頁、關閉後回到原分頁；收合時開啟 AI 面板會 emit `update:collapsed(false)`。
 - `AiAssistantPanel`（以 `vi.mock('~/composables/useBackendApi', ...)`）：發問帶入 `session_id`；新對話與 `videoName` 改變時清空訊息並重設 `session_id`；過期的發問回應被丟棄；歷史的載入中、空資料、錯誤與重試；歷史的過期回應被丟棄；`isComposing` 為 true 的 Enter 不送出。
 - `CourseDescription`：沒有課程說明也沒有講義時顯示「本課堂沒有教材」。
@@ -305,13 +308,13 @@ const props = defineProps<{
 
 | # | 檢查 | 寬度 |
 |---|---|---|
-| P1 | 影片與三顆按鈕不必捲動即完整顯示；影片欄佔滿剩餘寬度 | 1920×1080、1366×768 |
-| P2 | 三個工具面板開關、切換；影片在面板下繼續播放；電子筆記草稿在關閉後仍在 | 1366 |
+| P1 | 影片與三顆按鈕不必捲動即完整顯示；影片欄佔滿剩餘寬度；有 4:3 影片時，影片在 16:9 框內加黑邊、不蓋住按鈕 | 1920×1080、1366×768 |
+| P2 | 三個工具面板開關、切換；影片在面板下繼續播放；電子筆記草稿在關閉後仍在；點筆記的時間跳轉後工具面板關閉 | 1366 |
 | P3 | 課堂／字幕／教材分頁；字幕點擊跳轉；教材下載；課程說明位於教材上方 | 1366 |
 | P4 | ☰ 收合與展開；收合時影片變寬；劇院模式只剩影片，左側導覽列隱藏 | 1366 |
-| P5 | AI助教 按鈕只在看課頁出現；發問、新對話、歷史、重試；關閉再開啟對話保留；切換課堂對話清空 | 1366、390 |
-| P6 | 收合狀態下按 AI助教，面板先展開 | 1366 |
-| P7 | 手機單欄順序；工具面板在按鈕下方展開；控制列沒有抽屜按鈕 | 390、768 |
+| P5 | AI助教 按鈕只在看課頁出現；發問、新對話、歷史、重試；關閉再開啟對話保留；切換課堂對話清空；等待回覆時焦點留在輸入框 | 1366、390 |
+| P6 | 收合狀態下按 AI助教，面板先展開；AI 面板開著時進入劇院模式，再按 AI助教，離開劇院模式並顯示面板 | 1366 |
+| P7 | 手機單欄順序；工具面板在按鈕下方展開；控制列沒有抽屜按鈕；設定選單第一項點得到；從清單下方點選課堂後捲回影片 | 390、768 |
 | P8 | 模擬全螢幕（以 iOS 使用者代理檢查）：播放器蓋滿視窗，頂部列、側邊欄、工具面板、右側面板都被蓋住 | 390、1024 |
 | P9 | 快捷鍵在工具面板與 AI 面板的輸入框內不觸發 | 1366 |
 | P10 | 切換課堂：課堂清單鎖定、續播位置、進度儲存、收藏與現在相同 | 1366 |
