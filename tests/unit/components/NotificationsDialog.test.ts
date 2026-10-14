@@ -60,7 +60,13 @@ mockNuxtImport('useRoute', async () => {
 // === PrimeVue 元件替身 ===
 const DialogStub = defineComponent({
   name: 'Dialog',
-  props: { visible: Boolean, header: String, modal: Boolean },
+  props: {
+    visible: Boolean,
+    header: String,
+    modal: Boolean,
+    dismissableMask: Boolean,
+    blockScroll: Boolean,
+  },
   emits: ['update:visible'],
   setup(props, { slots }) {
     return () =>
@@ -304,6 +310,30 @@ describe('NotificationsDialog', () => {
     expect(panelExpanded(w, 1)).toBe('false')
     expect(store.markAsRead).toHaveBeenCalledWith(2)
     expect(store.markAsRead).not.toHaveBeenCalledWith(1)
+  })
+
+  it('有未讀通知時沒有「本頁未讀」文字，notif-mark-all 仍存在且可按', async () => {
+    setList([notif(1), notif(2)])
+    const w = await mountDialog()
+    await openDialog()
+    expect(w.find('[data-panel-value="1"]').text()).toContain('未讀')
+
+    const root = w.find('[data-testid="notifications-dialog"]')
+    expect(root.text()).not.toContain('本頁未讀')
+    const button = root.find('[data-testid="notif-mark-all"]')
+    expect(button.exists()).toBe(true)
+    expect(button.text()).toContain('全部標為已讀')
+    expect(button.attributes('disabled')).toBeUndefined()
+  })
+
+  it('Dialog 沒有收到 dismissableMask 與 blockScroll', async () => {
+    setList([notif(1)])
+    const w = await mountDialog()
+    await openDialog()
+    const dialog = w.findComponent(DialogStub)
+    expect(dialog.props('visible')).toBe(true)
+    expect([false, undefined]).toContain(dialog.props('dismissableMask'))
+    expect([false, undefined]).toContain(dialog.props('blockScroll'))
   })
 
   describe('全部標為已讀', () => {

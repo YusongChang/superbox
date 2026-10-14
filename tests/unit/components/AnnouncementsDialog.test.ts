@@ -24,7 +24,13 @@ mockNuxtImport('useRoute', async () => {
 // === PrimeVue 元件替身：保留「是否顯示、哪個面板展開」等可觀察的結構 ===
 const DialogStub = defineComponent({
   name: 'Dialog',
-  props: { visible: Boolean, header: String, modal: Boolean },
+  props: {
+    visible: Boolean,
+    header: String,
+    modal: Boolean,
+    dismissableMask: Boolean,
+    blockScroll: Boolean,
+  },
   emits: ['update:visible'],
   setup(props, { slots }) {
     return () =>
@@ -500,47 +506,81 @@ describe('AnnouncementsDialog', () => {
       expect(w.find('[data-testid="announcements-dialog"]').exists()).toBe(false)
     })
 
-    it('一般公告請求失敗：顯示失敗說明與「重新載入」，點擊後重新請求並顯示資料', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-      setupApi({ general: [item(10, { title: '重試後的公告' })] })
+    /** 一般公告 (isTop: 0) 請求一律失敗，其餘照 fixture */
+    const failGeneralRequests = () => {
       const base = api.post.getMockImplementation()!
-      let failNext = true
       api.post.mockImplementation(async (url: string, payload: Record<string, unknown>) => {
-        if (payload.isTop === 0 && failNext) {
-          failNext = false
-          throw new Error('network down')
-        }
+        if (payload.isTop === 0) throw new Error('network down')
         return base(url, payload)
       })
+    }
+
+    it('一般公告請求失敗、置頂也為空：顯示「暫無資料」，沒有失敗說明與重試按鈕，不拋出未處理的錯誤', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const unhandled = vi.fn()
+      process.on('unhandledRejection', unhandled)
       try {
+        setupApi({ pinned: [], general: [] })
+        failGeneralRequests()
+        const w = await mountDialog()
+        await openDialog()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        await flushPromises()
+
+        // 失敗路徑確實跑過
+        expect(errorSpy).toHaveBeenCalled()
+        const root = w.find('[data-testid="announcements-dialog"]')
+        expect(root.text()).toContain('暫無資料')
+        expect(root.text()).not.toContain('公告載入失敗')
+        expect(root.text()).not.toContain('重新載入')
+        expect(root.findAll('button').some((b) => b.text().includes('重新載入'))).toBe(false)
+        expect(errorHandler).not.toHaveBeenCalled()
+        expect(unhandled).not.toHaveBeenCalled()
+      } finally {
+        process.off('unhandledRejection', unhandled)
+        errorSpy.mockRestore()
+      }
+    })
+
+    it('一般公告請求失敗、有置頂公告：ann-pinned 正常顯示，有「目前沒有其他公告。」，沒有重試按鈕', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        setupApi({ pinned: [item(1, { is_top: 1, title: '置頂公告' })], general: [] })
+        failGeneralRequests()
         const w = await mountDialog()
         await openDialog()
 
+        expect(errorSpy).toHaveBeenCalled()
         const root = w.find('[data-testid="announcements-dialog"]')
-        expect(root.text()).toContain('公告載入失敗，請稍後再試。')
-        const retry = root.findAll('button').find((b) => b.text().includes('重新載入'))
-        expect(retry).toBeDefined()
-        const generalCallsBefore = api.post.mock.calls.filter((c) => (c[1] as { isTop: number }).isTop === 0).length
-
-        await retry!.trigger('click')
-        await flushPromises()
-
-        const generalCallsAfter = api.post.mock.calls.filter((c) => (c[1] as { isTop: number }).isTop === 0).length
-        expect(generalCallsAfter).toBe(generalCallsBefore + 1)
-        expect(root.text()).not.toContain('公告載入失敗，請稍後再試。')
-        expect(w.find('[data-testid="ann-general"]').text()).toContain('重試後的公告')
+        expect(w.find('[data-testid="ann-pinned"]').exists()).toBe(true)
+        expect(w.find('[data-testid="ann-pinned"]').text()).toContain('置頂公告')
+        expect(root.text()).toContain('目前沒有其他公告。')
+        expect(root.text()).not.toContain('公告載入失敗')
+        expect(root.text()).not.toContain('重新載入')
+        expect(root.findAll('button').some((b) => b.text().includes('重新載入'))).toBe(false)
       } finally {
         errorSpy.mockRestore()
       }
     })
 
-    it('請求成功時不顯示失敗說明（對照組）', async () => {
-      setupApi({ general: [item(10)] })
+    it('請求成功時沒有失敗說明、重試按鈕，也沒有「目前沒有其他公告。」（對照組）', async () => {
+      setupApi({ pinned: [item(1, { is_top: 1 })], general: [item(10)] })
       const w = await mountDialog()
       await openDialog()
-      expect(w.find('[data-testid="announcements-dialog"]').text()).not.toContain('公告載入失敗')
-      expect(w.find('[data-testid="announcements-dialog"]').text()).not.toContain('重新載入')
+      const text = w.find('[data-testid="announcements-dialog"]').text()
+      expect(text).not.toContain('公告載入失敗')
+      expect(text).not.toContain('重新載入')
+      expect(text).not.toContain('目前沒有其他公告。')
     })
+  })
+
+  it('Dialog 沒有收到 dismissableMask 與 blockScroll', async () => {
+    const w = await mountDialog()
+    await openDialog()
+    const dialog = w.findComponent(DialogStub)
+    expect(dialog.props('visible')).toBe(true)
+    expect([false, undefined]).toContain(dialog.props('dismissableMask'))
+    expect([false, undefined]).toContain(dialog.props('blockScroll'))
   })
 
   describe('鍵盤事件', () => {

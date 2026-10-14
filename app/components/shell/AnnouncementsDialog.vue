@@ -7,8 +7,6 @@
     :style="{ width: 'min(960px, 92vw)' }"
     :breakpoints="{ '768px': '100vw' }"
     :draggable="false"
-    dismissable-mask
-    block-scroll
     @update:visible="handleVisibleChange"
   >
     <!-- 看課頁的播放器在 window 監聽快捷鍵，這裡攔下按鍵；Escape 放行給 Dialog 關閉 -->
@@ -108,32 +106,16 @@
         />
       </section>
 
-      <!-- 空狀態（置頂與一般都沒有公告）；載入失敗時附上說明與重試 -->
+      <!-- 空狀態（置頂與一般都沒有公告） -->
       <EmptyState
         v-else-if="pinnedAnnouncements.length === 0"
         title="暫無資料"
-        :description="loadFailed ? '公告載入失敗，請稍後再試。' : undefined"
         icon="pi pi-megaphone"
-      >
-        <Button
-          v-if="loadFailed"
-          label="重新載入"
-          icon="pi pi-refresh"
-          size="small"
-          @click="fetchGeneralAnnouncements(currentPage)"
-        />
-      </EmptyState>
+      />
 
       <!-- 只有置頂公告、這個分類或頁面沒有一般公告 -->
       <div v-else class="general-empty-note" role="status">
-        <span>{{ loadFailed ? '公告載入失敗，請稍後再試。' : '目前沒有其他公告。' }}</span>
-        <Button
-          v-if="loadFailed"
-          label="重新載入"
-          icon="pi pi-refresh"
-          size="small"
-          @click="fetchGeneralAnnouncements(currentPage)"
-        />
+        <span>目前沒有其他公告。</span>
       </div>
     </div>
   </Dialog>
@@ -187,8 +169,6 @@ const pinnedAnnouncements = ref<AnnouncementItem[]>([])
 // === 一般公告狀態 ===
 const generalAnnouncements = ref<AnnouncementItem[]>([])
 const loadingGeneral = ref(false)
-/** 一般公告的請求失敗（與「真的沒有資料」區分） */
-const loadFailed = ref(false)
 
 // === 分頁狀態 ===
 const currentPage = ref(1)
@@ -266,7 +246,6 @@ const fetchPinnedAnnouncements = async (seq: number) => {
 const fetchGeneralAnnouncements = async (page: number = 1) => {
   const seq = ++generalSeq
   loadingGeneral.value = true
-  loadFailed.value = false
   try {
     const payload: Record<string, unknown> = {
       isTop: 0,
@@ -299,7 +278,6 @@ const fetchGeneralAnnouncements = async (page: number = 1) => {
     generalAnnouncements.value = []
     totalRecords.value = 0
     firstRecordOffset.value = 0
-    loadFailed.value = true
   } finally {
     if (seq === generalSeq) {
       loadingGeneral.value = false
@@ -372,7 +350,6 @@ const loadOnOpen = async () => {
   expandedGeneralPanels.value = []
   pinnedAnnouncements.value = []
   generalAnnouncements.value = []
-  loadFailed.value = false
   // 分類還在載入時就先顯示載入中，避免空狀態閃一下
   loadingGeneral.value = true
 

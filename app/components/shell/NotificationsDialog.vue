@@ -7,13 +7,10 @@
     :style="{ width: 'min(960px, 92vw)' }"
     :breakpoints="{ '768px': '100vw' }"
     :draggable="false"
-    dismissable-mask
-    block-scroll
     @update:visible="handleVisibleChange"
   >
     <!-- 看課頁的播放器在 window 監聽快捷鍵，這裡攔下按鍵；Escape 放行給 Dialog 關閉 -->
     <div
-      ref="contentRoot"
       data-testid="notifications-dialog"
       class="notifications-dialog"
       @keydown="
@@ -22,15 +19,8 @@
         }
       "
     >
-      <!-- 工具列：本頁未讀數與全部已讀 -->
+      <!-- 工具列：全部標為已讀 -->
       <div class="notif-toolbar">
-        <span class="notif-count" aria-live="polite">
-          <template v-if="isLoaded && notifications.length > 0">
-            本頁未讀
-            <strong :class="{ 'has-unread': unreadCount > 0 }">{{ unreadCount }}</strong>
-            則
-          </template>
-        </span>
         <button
           type="button"
           data-testid="notif-mark-all"
@@ -55,7 +45,6 @@
             v-for="notification in notifications"
             :key="notification.id"
             :value="String(notification.id)"
-            :data-notification-id="String(notification.id)"
             :class="{ 'is-unread': !isRead(notification.id) }"
           >
             <AccordionHeader>
@@ -126,8 +115,6 @@ const handleVisibleChange = (visible: boolean) => {
   if (!visible) uiStore.closeDialog()
 }
 
-const contentRoot = ref<HTMLElement | null>(null)
-
 // === 載入狀態 ===
 const isLoaded = ref(false)
 
@@ -186,22 +173,13 @@ const onPageChange = (event: { first: number; rows: number; page: number }) => {
  * 展開指定的通知（來自舊網址 /notifications/:id）
  * 編號不是純數字、或目前這一頁沒有這筆通知時，不展開也不報錯。
  */
-const expandTarget = async () => {
+const expandTarget = () => {
   const targetId = uiStore.dialogTargetId
   if (!targetId || !/^\d+$/.test(targetId)) return
   if (!notifications.value.some((notification) => String(notification.id) === targetId)) return
 
   if (!expandedPanels.value.includes(targetId)) {
     expandedPanels.value = [...expandedPanels.value, targetId]
-  }
-
-  // 列表較長時把指定的通知捲到看得到的位置
-  await nextTick()
-  const panel = contentRoot.value?.querySelector<HTMLElement>(
-    `[data-notification-id="${targetId}"]`,
-  )
-  if (panel && typeof panel.scrollIntoView === 'function') {
-    panel.scrollIntoView({ block: 'nearest' })
   }
 }
 
@@ -221,7 +199,7 @@ const loadOnOpen = async () => {
   // 載入途中彈窗已被關閉（或又重新開啟）：交給較新的那一次處理
   if (seq !== openSeq) return
   isLoaded.value = true
-  await expandTarget()
+  expandTarget()
 }
 
 /**
@@ -266,20 +244,6 @@ watch(
   gap: 0.5rem 1rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--c-border);
-}
-
-.notif-count {
-  font-size: 0.875rem;
-  color: var(--c-text-2);
-
-  strong {
-    font-weight: 700;
-    color: var(--c-text);
-
-    &.has-unread {
-      color: var(--c-highlight-dark);
-    }
-  }
 }
 
 .mark-all-btn {
