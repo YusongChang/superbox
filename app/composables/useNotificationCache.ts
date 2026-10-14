@@ -13,7 +13,7 @@ const readStatusMap = ref<Record<number, boolean>>({})
 
 const NOTIFICATION_READ_KEY_PREFIX = 'notification_read_status'
 
-/** 背景初始化單例 Promise，防止 Navbar 與 index.vue 同時觸發多次 */
+/** 背景初始化單例 Promise，防止頂部列與通知彈窗同時觸發多次 */
 let initPromise: Promise<void> | null = null
 
 // 獨立的清除函式，不依賴 Vue/Nuxt context
@@ -127,7 +127,7 @@ export const useNotificationCache = () => {
 
   /**
    * 背景初始化：載入已讀狀態 + 取得推播列表（單例 Promise 防止重複請求）
-   * 供 Navbar 掛載時呼叫
+   * 供頂部列掛載時呼叫
    */
   const backgroundInit = async (): Promise<void> => {
     if (initPromise) return initPromise

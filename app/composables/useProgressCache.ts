@@ -14,7 +14,7 @@ let lastFetchedAt = 0
 /**
  * 播放紀錄記憶體同步 Composable
  * - 透過 syncPromise 單例確保全站共用同一個 Fetch 過程
- * - 進入 student-area.vue 時由父層統一觸發同步
+ * - 進入學員專區各頁（useStudentAreaSync）時統一觸發同步
  */
 export const useProgressCache = () => {
   const api = useBackendApi()

@@ -37,12 +37,21 @@
     >
       <AppSidebar variant="drawer" @navigate="uiStore.isMobileNavOpen = false" />
     </Drawer>
+
+    <!-- 頂部列開啟的公告、通知彈窗 -->
+    <ClientOnly>
+      <AnnouncementsDialog />
+      <NotificationsDialog />
+    </ClientOnly>
   </div>
 </template>
 
 <script setup lang="ts">
+import AnnouncementsDialog from '~/components/shell/AnnouncementsDialog.vue'
 import AppSidebar from '~/components/shell/AppSidebar.vue'
 import AppTopbar from '~/components/shell/AppTopbar.vue'
+import NotificationsDialog from '~/components/shell/NotificationsDialog.vue'
+import { useDialogQuery } from '~/composables/useDialogQuery'
 import { useUiStore } from '~/stores/ui'
 
 /**
@@ -55,7 +64,6 @@ import { useUiStore } from '~/stores/ui'
  */
 const config = useAppConfig()
 const route = useRoute()
-const router = useRouter()
 const uiStore = useUiStore()
 
 /** 劇院模式狀態（跨頁面共享）：主要內容滿版、隱藏側邊欄與頁尾 */
@@ -90,15 +98,40 @@ watch(
   },
 )
 
-// 波 3 以彈窗取代：目前頂部列的通知、公告按鈕先導向既有頁面
+// 依網址參數開啟公告、通知彈窗（舊網址轉址過來時使用）
+useDialogQuery()
+
+/**
+ * 彈窗開啟期間的鍵盤防護
+ *
+ * 播放器在 window 上監聽快捷鍵（方向鍵、空白鍵）。彈窗開啟時焦點可能在標題列的關閉鈕，
+ * 或在點擊純文字後落到 body，這些位置都在彈窗內容根元素之外，所以在 document 的冒泡階段
+ * 攔下按鍵，不讓它傳到 window。Escape 放行；彈窗內與 document 上的其他監聽器不受影響。
+ */
+const blockShortcutKeys = (event: KeyboardEvent) => {
+  if (event.key !== 'Escape') event.stopPropagation()
+}
+
+/** 目前是否已註冊鍵盤防護（同一時間最多一個監聽器） */
+let isKeyGuardActive = false
+
+const setKeyGuard = (active: boolean) => {
+  if (!import.meta.client || active === isKeyGuardActive) return
+  if (active) {
+    document.addEventListener('keydown', blockShortcutKeys)
+  } else {
+    document.removeEventListener('keydown', blockShortcutKeys)
+  }
+  isKeyGuardActive = active
+}
+
 watch(
   () => uiStore.activeDialog,
   (name) => {
-    if (name) {
-      uiStore.closeDialog()
-      router.push(`/${name}`)
-    }
+    setKeyGuard(name !== null)
   },
+  // sync：彈窗狀態一變就立刻註冊或移除，不等到下一次畫面更新
+  { immediate: true, flush: 'sync' },
 )
 
 /** 視窗從手機寬度變寬時，桌面側邊欄會出現，抽屜不需再開著 */
@@ -119,6 +152,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   mobileQuery?.removeEventListener('change', handleViewportChange)
   mobileQuery = null
+
+  // 版面卸載（例如前往沒有版面的頁面）：關閉彈窗並移除鍵盤防護
+  uiStore.closeDialog()
+  setKeyGuard(false)
 })
 </script>
 

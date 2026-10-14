@@ -4,7 +4,7 @@ import { useBackendApi } from '~/composables/useBackendApi'
 import type { AnnouncementItem, AnnouncementListResponse } from '~/types'
 
 // === 模組層級狀態（單例共享） ===
-/** 公告列表快取（僅用於 Navbar 紅點判斷，取第一頁即可） */
+/** 公告列表快取（僅用於頂部列 AppTopbar 的紅點判斷，取第一頁即可） */
 const announcements = ref<AnnouncementItem[]>([])
 const isSyncing = ref(false)
 /** 已讀狀態對照表 (id → true) */
@@ -95,7 +95,7 @@ export const useAnnouncementCache = () => {
   }
 
   /**
-   * 取得公告列表（僅供 Navbar 紅點判斷，取所有公告的第一頁）
+   * 取得公告列表（僅供頂部列的紅點判斷，取所有公告的第一頁）
    * 包含置頂與非置頂，只需判斷是否有未讀即可
    */
   const fetchAnnouncementsForBadge = async (): Promise<void> => {
@@ -127,7 +127,7 @@ export const useAnnouncementCache = () => {
 
   /**
    * 背景初始化：載入已讀狀態 + 取得公告列表（單例 Promise 防止重複請求）
-   * 供 Navbar 掛載時呼叫
+   * 供頂部列掛載時呼叫
    */
   const backgroundInit = async (): Promise<void> => {
     if (initPromise) return initPromise

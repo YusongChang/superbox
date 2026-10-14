@@ -31,6 +31,30 @@ vi.mock('~/components/shell/AppSidebar.vue', async () => {
   }
 })
 
+// useDialogQuery 由 3A 實作，這裡只確認版面有呼叫它
+const { useDialogQuery } = vi.hoisted(() => ({ useDialogQuery: vi.fn() }))
+vi.mock('~/composables/useDialogQuery', () => ({ useDialogQuery }))
+
+// 兩個彈窗元件換成最小替身（各自的行為另有測試）
+vi.mock('~/components/shell/AnnouncementsDialog.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'AnnouncementsDialog',
+      setup: () => () => h('div', { 'data-testid': 'announcements-dialog-stub' }),
+    }),
+  }
+})
+vi.mock('~/components/shell/NotificationsDialog.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'NotificationsDialog',
+      setup: () => () => h('div', { 'data-testid': 'notifications-dialog-stub' }),
+    }),
+  }
+})
+
 // PrimeVue Drawer：永遠渲染內容，才能檢查抽屜裡的側邊欄
 const DrawerStub = defineComponent({
   name: 'Drawer',
@@ -77,6 +101,7 @@ describe('layouts/default', () => {
   beforeEach(async () => {
     theater().value = false
     listeners = []
+    useDialogQuery.mockClear()
     vi.stubGlobal(
       'matchMedia',
       vi.fn(() => ({
@@ -242,15 +267,114 @@ describe('layouts/default', () => {
     expect(listeners).toHaveLength(0)
   })
 
-  // 波 2 暫時行為，波 3 移除：彈窗改由頂部列的真正彈窗取代後，這個轉接與測試一併刪除
-  it('波 2 暫時行為，波 3 移除：openDialog 後導向 /notifications 並清掉 activeDialog', async () => {
+  it('版面掛載時 useDialogQuery 被呼叫一次', async () => {
+    expect(useDialogQuery).not.toHaveBeenCalled()
+    await mountLayout()
+    expect(useDialogQuery).toHaveBeenCalledTimes(1)
+  })
+
+  it('版面掛載兩個彈窗元件，與抽屜同在 app-shell 內，且不在內容插槽的祖先鏈上', async () => {
+    const { w } = await mountLayout()
+    const shell = w.find('[data-testid="app-shell"]')
+    expect(shell.find('[data-testid="announcements-dialog-stub"]').exists()).toBe(true)
+    expect(shell.find('[data-testid="notifications-dialog-stub"]').exists()).toBe(true)
+    expect(w.find('main.layout-main [data-testid="announcements-dialog-stub"]').exists()).toBe(false)
+    expect(w.find('main.layout-main [data-testid="notifications-dialog-stub"]').exists()).toBe(false)
+    expect(w.find('main.layout-main [data-testid="slot-content"]').exists()).toBe(true)
+  })
+
+  it('openDialog("notifications") 後 router 沒有被導向任何路徑，activeDialog 維持 notifications', async () => {
     const { ui } = await mountLayout()
     const push = vi.spyOn(useRouter(), 'push').mockResolvedValue(undefined)
+    const replace = vi.spyOn(useRouter(), 'replace').mockResolvedValue(undefined)
 
     ui.openDialog('notifications')
     await flushPromises()
 
-    expect(push).toHaveBeenCalledWith('/notifications')
-    expect(ui.activeDialog).toBeNull()
+    expect(push).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    expect(ui.activeDialog).toBe('notifications')
+  })
+
+  it('openDialog("announcements") 後同樣不導頁（不會 push /announcements）', async () => {
+    const { ui } = await mountLayout()
+    const push = vi.spyOn(useRouter(), 'push').mockResolvedValue(undefined)
+
+    ui.openDialog('announcements')
+    await flushPromises()
+
+    expect(push).not.toHaveBeenCalledWith('/announcements')
+    expect(push).not.toHaveBeenCalled()
+    expect(ui.activeDialog).toBe('announcements')
+  })
+
+  describe('彈窗開啟期間的鍵盤防護', () => {
+    /** 在 target 上觸發 keydown，回傳 window 監聽器是否收到 */
+    const reachesWindow = (target: EventTarget, key: string): boolean => {
+      const spy = vi.fn()
+      window.addEventListener('keydown', spy)
+      try {
+        target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      } finally {
+        window.removeEventListener('keydown', spy)
+      }
+      return spy.mock.calls.length > 0
+    }
+
+    it('activeDialog 為 null 時 body 上的 ArrowUp 會到達 window（對照組）', async () => {
+      const { ui } = await mountLayout()
+      expect(ui.activeDialog).toBeNull()
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(true)
+      expect(reachesWindow(document.body, ' ')).toBe(true)
+    })
+
+    it('openDialog 之後 ArrowUp 與空白鍵不會到達 window，Escape 仍會', async () => {
+      const { ui } = await mountLayout()
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(true)
+
+      ui.openDialog('notifications')
+      // 不等待任何更新：監聽器應立即生效
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(false)
+      expect(reachesWindow(document.body, ' ')).toBe(false)
+      expect(reachesWindow(document.body, 'Escape')).toBe(true)
+    })
+
+    it('公告彈窗開啟時同樣攔截', async () => {
+      const { ui } = await mountLayout()
+      ui.openDialog('announcements')
+      expect(reachesWindow(document.body, 'ArrowDown')).toBe(false)
+      expect(reachesWindow(document.body, 'Escape')).toBe(true)
+    })
+
+    it('closeDialog 之後按鍵又會到達 window', async () => {
+      const { ui } = await mountLayout()
+      ui.openDialog('notifications')
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(false)
+
+      ui.closeDialog()
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(true)
+    })
+
+    it('彈窗開啟時換成另一個彈窗，仍被攔截且關閉後完全移除（沒有殘留的重複監聽器）', async () => {
+      const { ui } = await mountLayout()
+      ui.openDialog('notifications')
+      ui.openDialog('announcements')
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(false)
+
+      ui.closeDialog()
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(true)
+    })
+
+    it('版面卸載後 activeDialog 為 null，且 body 上的 keydown 會到達 window（監聽器已移除）', async () => {
+      const { w, ui } = await mountLayout()
+      ui.openDialog('notifications')
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(false)
+
+      w.unmount()
+      wrapper = undefined
+
+      expect(ui.activeDialog).toBeNull()
+      expect(reachesWindow(document.body, 'ArrowUp')).toBe(true)
+    })
   })
 })
