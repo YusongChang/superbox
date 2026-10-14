@@ -40,7 +40,7 @@
 - 隨堂測驗的「快速練習／歷程紀錄」子分頁：維持現行 `QuizPlayer.vue` 的內容與流程，只換色與調整外層容器。
 - 側邊欄的新導覽項（命題熱點、選擇題庫、申論題庫、學習指南）：階段 5。
 - 頂部列與側邊欄的其他差異（見「已確認的決定」的範圍一列）。
-- 重新設計各工具元件的內部版面：`CourseOutline`、`QuizPlayer`、`NoteTaker`、`SubtitleHelper`、`CourseDescription`、`CourseStructure` 只換色與調整外層容器，不改資料流程與互動；唯一的內容變更是拿掉 `CourseOutline` 的「課程大綱」標題（工具面板的標題列已顯示「重點摘要」）。
+- 重新設計各工具元件的內部版面：`CourseOutline`、`QuizPlayer`、`NoteTaker`、`SubtitleHelper`、`CourseDescription`、`CourseStructure` 只換色與調整外層容器，不改資料流程與互動；內容變更只有兩項：拿掉 `CourseOutline` 的「課程大綱」標題（工具面板的標題列已顯示「重點摘要」）；`CourseDescription` 在沒有課程說明也沒有講義時顯示「本課堂沒有教材」。
 
 ## 硬性限制
 
@@ -105,7 +105,7 @@ const props = defineProps<{
   courseSeq: string     // 班級選課序（route.params.classId）
   courName: string      // 目前課堂名稱
   currentTime: number   // 目前播放秒數
-  hideTools?: boolean   // 劇院模式時為 true：不顯示按鈕與工具面板
+  hideTools?: boolean   // 劇院模式或模擬全螢幕時為 true：不顯示按鈕與工具面板
 }>()
 
 const emit = defineEmits<{
@@ -132,7 +132,7 @@ const emit = defineEmits<{
   - 不使用 `position: absolute` 與包住影片的定位容器，所以播放器的祖先不會因本元件產生定位或堆疊層（硬性限制第 1 項）。
 - 影片區（`.video-player-wrapper`）仍寫在 `[id].vue` 的 template 裡、以插槽傳入，所以播放頁 scoped 樣式中模擬全螢幕的規則（`.video-player-wrapper` 改為 `position: fixed; z-index: 9999`）照樣生效。
 - 切換課堂時工具面板維持開啟，內容由各元件依 `videoName` 重新讀取（與現行相同）。
-- `hideTools` 為 true 時不顯示按鈕與工具面板，但已掛載的工具不卸載。
+- `hideTools` 為 true 時（劇院模式或模擬全螢幕）不顯示按鈕與工具面板，但已掛載的工具不卸載，原本開啟的工具保留；變回 false 時恢復顯示。
 
 ### 凍結的介面：`app/components/player/PlayerSidePanel.vue`（新增）
 
@@ -183,6 +183,8 @@ const emit = defineEmits<{
 - 手機：一般排版的全寬卡片，不顯示 ☰，`collapsed` 視為 false。AI 面板開啟時捲動到卡片位置。
 - `locked` 為 true 時，課堂分頁的內容不可點擊並呈半透明（沿用現行 `.sidebar-locked` 的樣式，移入本元件）；分頁列與其他分頁不受影響。`favoriteLoading` 是另一回事，轉交給 `CourseStructure` 的 `loading`（收藏讀取中的遮罩）。
 
+播放頁的對應行為：`uiStore.isAiPanelOpen` 由 false 變 true 且劇院模式開啟時，播放頁把 `theater-mode` 設為 false，讓 AI 面板看得到。
+
 ### 凍結的介面：`app/components/player/AiAssistantPanel.vue`（新增）
 
 ```ts
@@ -203,6 +205,7 @@ const props = defineProps<{
 - 第一則訊息是 AI 的問候語。
 - 關閉再開啟面板時對話保留。按「新對話」或 `videoName` 改變時，清空訊息、回到問候語、`session_id` 設為 null；若有發問中的請求，其回應丟棄（序號計數器）。
 - 發問中停用輸入與發送按鈕，顯示「AI 助教思考中...」。
+- 按 Enter 送出（`keydown.enter`）；`event.isComposing` 為 true 時（輸入法選字中）不送出。
 - AI 回覆以 markdown 呈現，沿用現行的 `renderMarkdown`。
 
 歷史：
@@ -288,9 +291,11 @@ const props = defineProps<{
 
 ### 自動測試
 
-- `PlayerToolArea`：按鈕開啟對應工具；再按一次與 × 關閉；切換工具；第一次開啟才掛載，關閉後仍保留；`hideTools` 隱藏按鈕與面板；`jump` 轉發。
+- `PlayerToolArea`：按鈕開啟對應工具；再按一次與 × 關閉；切換工具；第一次開啟才掛載，關閉後仍保留；`hideTools` 隱藏按鈕與面板，變回 false 時恢復原本的工具；`jump` 轉發。
+- 播放頁：劇院模式中開啟 AI 面板會離開劇院模式；模擬全螢幕時 `hideTools` 為 true。
 - `PlayerSidePanel`：分頁切換；☰ emit `update:collapsed`；`locked` 時課堂分頁不可點擊；AI 面板開啟時取代分頁、關閉後回到原分頁；收合時開啟 AI 面板會 emit `update:collapsed(false)`。
-- `AiAssistantPanel`（以 `vi.mock('~/composables/useBackendApi', ...)`）：發問帶入 `session_id`；新對話與 `videoName` 改變時清空訊息並重設 `session_id`；過期的發問回應被丟棄；歷史的載入中、空資料、錯誤與重試；歷史的過期回應被丟棄。
+- `AiAssistantPanel`（以 `vi.mock('~/composables/useBackendApi', ...)`）：發問帶入 `session_id`；新對話與 `videoName` 改變時清空訊息並重設 `session_id`；過期的發問回應被丟棄；歷史的載入中、空資料、錯誤與重試；歷史的過期回應被丟棄；`isComposing` 為 true 的 Enter 不送出。
+- `CourseDescription`：沒有課程說明也沒有講義時顯示「本課堂沒有教材」。
 - `AppTopbar`：按鈕只在 `/courses/` 路由出現；按下切換 `isAiPanelOpen`。
 - `ui` store：三個新函式；`isAiPanelOpen` 不寫入持久化儲存。
 - 既有的 `coursePlayUrl`、`courseQualitySwitch`、`VideoPlayer`、`BaseVideoPlayer*`、`CourseOutline`、`defaultLayout` 測試照樣通過（`CourseOutline` 若有斷言「課程大綱」標題，依本規格更新）。

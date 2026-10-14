@@ -27,6 +27,9 @@ export const useUiStore = defineStore('ui', () => {
   /** 抽屜選單是否開啟（手機與劇院模式共用） */
   const isMobileNavOpen = ref(false)
 
+  /** 看課頁右側的 AI 助教面板是否開啟；不持久化 */
+  const isAiPanelOpen = ref(false)
+
   function openDialog(name: AppDialog, targetId?: string) {
     activeDialog.value = name
     dialogTargetId.value = targetId ?? null
@@ -37,14 +40,30 @@ export const useUiStore = defineStore('ui', () => {
     dialogTargetId.value = null
   }
 
+  function openAiPanel() {
+    isAiPanelOpen.value = true
+  }
+
+  function closeAiPanel() {
+    isAiPanelOpen.value = false
+  }
+
+  function toggleAiPanel() {
+    isAiPanelOpen.value = !isAiPanelOpen.value
+  }
+
   return {
     isLoggingOut,
     activeDialog,
     dialogTargetId,
     isSidebarCollapsed,
     isMobileNavOpen,
+    isAiPanelOpen,
     openDialog,
-    closeDialog
+    closeDialog,
+    openAiPanel,
+    closeAiPanel,
+    toggleAiPanel
   }
 }, {
   persist: {
