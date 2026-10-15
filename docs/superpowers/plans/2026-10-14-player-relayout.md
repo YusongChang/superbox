@@ -995,6 +995,115 @@ export function getPictureBottomInset(
 
 ---
 
+## 波 6：學習報告新版面（使用者追加，2026-10-15）
+
+使用者提供原型截圖（學習報告：標頭卡、診斷分析／學習診斷／差距分析三個分頁），要求評估能否照做。評估後使用者決定先做只用現有資料的第一階段：
+
+- 標頭卡的統計卡先顯示總課程／進行中／已完成（原型的「累計練習題數」「申論批閱次數」沒有 API）。
+- 「單科要點掌握度」顯示「即將推出」（沒有章節層級的資料）。
+- 診斷分析先用既有的學習洞察（原型的「AI 錯題大數據分析報告」沒有 API）；學習診斷的雷達圖沿用投入度 vs 掌握度；差距分析為各科 PR 值表與全科目合計 PR（`avg_pr_value`）。
+- 匯出用瀏覽器列印（另存 PDF 由瀏覽器提供）；真正的 PDF、練習題數、申論批閱次數、AI 錯題分析、章節掌握度等後端 API，屬規格 3。
+
+資料來源只有 `/radar/data`，請求與班級選擇的程式（波 5 Task 5.3 的 `selectedCourseSeq`、序號、`loadCourseList`、`isSyncing` watch）不變。原有的「同儕競爭位置圖」（平均水準 50%、頂標 90% 為寫死的標記）原型沒有，本波移除。版本號不調（部署時才調為 `20261015003`）。
+
+### Task 6.1：學習報告版面（單元 6A，ui-designer / opus）
+
+**Files:**
+- Modify: `app/components/student-area/DiagnosisTab.vue`
+- Modify: `app/layouts/default.vue`（只在 `<style>` 加 `@media print` 規則）
+
+**凍結的契約（測試依此撰寫）：**
+
+script 新增（既有的資料流程、`learningStats`、`displayInsights`、`getInsightIcon`、圖表色彩與 `radarChartData`、`radarChartOptions` 保留）：
+
+```ts
+type ReportTab = 'diagnosis' | 'learning' | 'gap'
+
+/** 報告分頁，順序即畫面順序 */
+const REPORT_TABS: readonly { key: ReportTab; label: string }[] = [
+    { key: 'diagnosis', label: '診斷分析' },
+    { key: 'learning', label: '學習診斷' },
+    { key: 'gap', label: '差距分析' },
+]
+
+const activeTab = ref<ReportTab>('diagnosis')
+
+/** 學員姓名；沒有登入資料時顯示「學員」 */
+const studentName = computed(() => authStore.user?.name || '學員')
+
+/** 頭像文字：姓名第一個字 */
+const avatarInitial = computed(() => studentName.value.charAt(0))
+
+/** 差距分析表：各科 PR 值（四捨五入為整數） */
+const prRows = computed(() =>
+    radarItems.value.map((item: RadarItem) => ({
+        subject: item.subject_name,
+        pr: Math.round(Number(item.pr_value) || 0),
+    })),
+)
+
+/** 列印目前畫面（瀏覽器可另存 PDF） */
+const printReport = () => window.print()
+```
+
+另外刪除未使用的 `isOpen`（以及 template 中的「尚未開放。」）。
+
+template（由上到下；`data-testid` 與文字是凍結的）：
+
+1. 載入中與空狀態維持現行的 `.loading-state`（`isLoading`）與 `.empty-state`（`radarItems.length === 0`）。
+2. 刪除檔頭的 `.tab-header`（`學習診斷` 標題與說明；頁面標題由 `PageHero` 提供）。
+3. 標頭卡 `data-testid="report-hero"`，一律顯示（載入中與空狀態也顯示，放在兩者之上）：
+   - 頭像圓形 `data-testid="report-avatar"`，內容為 `avatarInitial`。
+   - 標題 `data-testid="report-title"`：`{{ studentName }} 學員學習報告`。
+   - 班級標籤 `data-testid="report-course-tag"`：`selectedCourseName`。
+   - 說明文字：`依學習投入、學科掌握度與同儕 PR 值，分析您的學習狀況與強弱項`。
+   - 三張統計卡：`data-testid="report-stat-total"`（標籤「總課程」）、`report-stat-in-progress`（「進行中」）、`report-stat-completed`（「已完成」），數字分別為 `totalCoursesSum`、`inProgressCoursesSum`、`completedCoursesSum`，數字後加單位「堂」。
+   - 列印卡（按鈕）`data-testid="report-print"`：小字「匯出與列印」、大字「列印學習報告」，`@click="printReport"`；`type="button"`。
+4. 有資料時（`!isLoading && radarItems.length > 0`）才顯示：
+   - 分頁列 `data-testid="report-tabs"`，`role="tablist"`，三個等寬按鈕 `data-testid="report-tab-<key>"`、`role="tab"`、`type="button"`、`:aria-selected`、`aria-controls` 指向對應面板的 `id`、`:tabindex`（選中的 0、其他 -1）；點擊切換 `activeTab`；鍵盤 ←／→ 循環切換並移動焦點，Home／End 到第一個／最後一個。選中的分頁底部有深藍（`--c-primary`）粗底線。
+   - 三個面板 `data-testid="report-panel-<key>"`、`role="tabpanel"`、`:id`、`aria-labelledby` 指向分頁按鈕的 `id`，以 `v-show="activeTab === key"` 切換（雷達圖不因切換重建）。
+   - 診斷分析面板：卡片標題「學習洞察與改善建議」，右側小標籤「依學習數據分析」；內容沿用既有的學習洞察卡片（`displayInsights`、`.insight-card` 的三種類型與圖示），沒有洞察時沿用「目前尚無特定的學習建議，請繼續保持！」。
+   - 學習診斷面板：兩欄（≥ 1024px 為 `1fr 1fr`，以下單欄）。左卡標題「全科目能力掌握度」，內容 `data-testid="report-radar"` 包住既有的 `<Chart type="radar">`；右卡 `data-testid="report-topic-mastery"`，標題「單科要點掌握度」，內容為時鐘圖示加「即將推出」與一行說明「各科目章節要點的申論題與選擇題掌握度分析，將於後續版本提供。」。
+   - 差距分析面板：卡片標題「同儕競爭與 PR 值分析」，右側「全科目合計 PR 值：」加徽章 `data-testid="report-pr-total"`，內容 `PR {{ avgPrValue }}`；表格 `data-testid="report-pr-table"`，表頭「科目」「PR 值」（深藍底、白字），每列 `data-testid="report-pr-row"`，內容為 `subject` 與 `PR {{ pr }}`。
+5. 刪除舊的「個人學習戰力分析」「同儕競爭力分析」兩張卡（含位置圖與 `.cohort-badges`）及其樣式。
+
+樣式：只用 `tokens.scss` 的變數（`var(--c-*)`、`var(--r-*)`、`var(--sh-*)`）與 Tailwind 的 `brand`／`accent`／`surface`／`line`／`ink` 等名稱，不得新增寫死的 hex（圖表色彩維持 `getComputedStyle` 讀 token 加備援值的既有做法）；不得使用 PrimeVue `severity="warn"`。版面依原型：白底圓角卡片、細邊框、淡陰影；統計卡為淡色底的小卡，圖示在左側的圓角方塊內（總課程用 primary、進行中用 info、已完成用 success 的淡色底與主色圖示）。響應式：≥ 1024px 標頭卡左側（頭像、標題）與右側（四張小卡）同列；640–1023px 小卡換到標題下方、每列兩張；< 640px 小卡每列一張，分頁文字縮小但三個分頁仍同列。頁內 `z-index` 小於 90。
+
+列印（`@media print`）：
+- `DiagnosisTab.vue`（scoped）：列印卡與分頁列不列印；只列印選中的面板（`v-show` 本身已隱藏其他面板）。
+- `default.vue`（scoped `<style>` 加一個 `@media print` 區塊）：`.shell-rail`、`.app-topbar`、`.layout-footer` 為 `display: none`；`.layout-main` 取消 max-width 限制。不得加入 `tests/unit/styles/playerStacking.test.ts` 的 `FORBIDDEN_PROPS` 屬性（`display` 與 `max-width` 不在其中），不得修改其他規則。
+
+- [ ] **Step 1：** 依上述契約修改兩個檔案；`DiagnosisTab.vue` 維持 4 空格縮排與 LF，`default.vue` 維持其行尾（用 node 計算 CR/LF）。
+- [ ] **Step 2：** `node_modules/.bin/eslint` 兩個檔案 0 錯誤、警告不增加；grep 確認 `DiagnosisTab.vue` 沒有新的 hex 色碼（`getComputedStyle` 備援值以外）。以 headless Chrome 渲染（編譯後的實際 CSS，可參考 scratchpad 的 w5v/deep 腳本；Chart 可用替身方塊）1920×1080、1366×768、768×1024、390×844 的標頭卡與三個分頁，截圖用 Read 檢視，並與原型比較說明差異；另以 `emulateMedia({ media: 'print' })` 確認側邊欄、頂部列、頁尾、列印卡與分頁列不顯示。不得執行 vitest 或 `nuxt build`。
+
+### Task 6.2：學習報告測試（單元 6B，test-writer / sonnet）
+
+**Files:**
+- Modify: `tests/unit/components/DiagnosisTab.test.ts`
+- Create: `tests/unit/layouts/defaultPrint.test.ts`
+
+- [ ] **Step 1：** `DiagnosisTab.test.ts`：既有案例全部保留（班級選擇、請求次數、過期回應、空狀態、載入中）；只有舊版面的斷言需要時才調整，斷言強度不降低。新增：
+  - 標頭卡：`report-title` 為「王小明 學員學習報告」（auth store 的 `user.name` 設為王小明）、`report-avatar` 為「王」、沒有 user 時為「學員 學員學習報告」與「學」；`report-course-tag` 為目前班級名稱；三張統計卡顯示 API 回傳的 `total_courses_sum`、`in_progress_courses_sum`、`completed_courses_sum` 加「堂」；載入中與空狀態時標頭卡仍存在。
+  - 點 `report-print` 呼叫 `window.print` 一次（`vi.spyOn(window, 'print')`，afterEach 還原）。
+  - 分頁：預設 `report-tab-diagnosis` 的 `aria-selected` 為 `true`、其他為 `false`，只有診斷分析面板可見（`v-show`，檢查 `style` 的 `display: none`）；點學習診斷、差距分析後切換；`aria-controls` 與面板 `id`、`aria-labelledby` 與分頁 `id` 互相對應；←／→ 循環、Home／End；選中的 `tabindex` 為 0、其他 -1；切換後雷達圖元件沒有被重新建立（同一個元件實例）。
+  - 診斷分析：三種洞察各一筆時顯示三張卡與正確標籤；沒有洞察時顯示「目前尚無特定的學習建議，請繼續保持！」。
+  - 學習診斷：`report-radar` 存在；`report-topic-mastery` 含「單科要點掌握度」與「即將推出」。
+  - 差距分析：`report-pr-total` 為 `PR <avg_pr_value 取一位小數>`；`report-pr-row` 數量等於 `list` 筆數，內容為科目名稱與 `PR <四捨五入整數>`（含 `pr_value` 為 72.6 → PR 73、為 null／字串的案例）。
+  - 舊版面已移除：沒有「個人學習戰力分析」「同儕競爭力分析」「同儕競爭位置圖」文字，沒有 `.tab-header`、`.position-chart`、`.cohort-badges`。
+  - 沒有資料時（空狀態）不顯示分頁列與面板。
+- [ ] **Step 2：** `defaultPrint.test.ts`：讀取 `app/layouts/default.vue` 的 `<style>`（沿用 `playerStacking.test.ts` 或 `playerDesktopFill.test.ts` 的解析方式），確認 `@media print` 內 `.shell-rail`、`.app-topbar`、`.layout-footer` 為 `display: none`、`.layout-main` 取消 max-width；`@media print` 外的規則沒有 `display: none` 套在這三個類別上；每項檢查附反例（替換字串一律用函式形式）。
+- [ ] **Step 3：** 只執行 `DiagnosisTab.test.ts`、`defaultPrint.test.ts` 與 `tests/unit/styles/playerStacking.test.ts`；eslint 兩個檔案 0 錯誤。不得執行 `nuxt build`。6A 同時在改實作檔，若因實作尚未完成而失敗，稍候重跑一次再回報。
+
+### Task 6.3：波 6 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
+- [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
+- [ ] **Step 3：** code-reviewer（sonnet）審查合併後的 diff；deep-reviewer（opus）以 headless Chrome 檢查 1920×1080、1366×768、1024×768、768×1024、390×844 的版面與原型的一致性、分頁的鍵盤與螢幕閱讀器語意、列印預覽（`emulateMedia print`）、雷達圖在切換分頁後的尺寸是否正確（`v-show` 隱藏時 Chart.js 量到 0 的問題）、沒有寫死的 hex。
+- [ ] **Step 4：** 確認沒有秘密與 `.env` 值後提交：`git add app/components/student-area/DiagnosisTab.vue app/layouts/default.vue tests/unit/components/DiagnosisTab.test.ts tests/unit/layouts/defaultPrint.test.ts`，提交訊息 `feat: redesign the learning report with a summary card and three tabs`。
+- [ ] **Step 5：** 推送分支。部署 `.96` 等使用者指示（部署時版本改為 `20261015003`）。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -1017,6 +1126,7 @@ export function getPictureBottomInset(
 | P14 | 觀看紀錄：頂部列選定科目後只列出該班級該科目的紀錄；在觀看紀錄頁切換科目時留在頁面並重新載入；關鍵字、日期與分頁仍可用；在其他頁面切換科目照舊跳到看課頁 | 1366 | 5 |
 | P15 | 學習報告：沒有班級按鈕；報告與 Tag 顯示頂部列的當前班級；在學習報告頁切換到另一班級的科目時留在頁面、報告換成該班級；尚未選科目時顯示第一個班級 | 1366、390 | 5 |
 | P16 | 收藏影片：與 P14 相同（只列出當前班級與科目的收藏、在收藏影片頁切換科目時留在頁面）；取消收藏後清單仍只有當前科目 | 1366 | 5 |
+| P17 | 學習報告新版面：標頭卡（頭像、姓名、班級、總課程／進行中／已完成）、三個分頁切換與鍵盤操作、學習診斷的雷達圖與「即將推出」、差距分析的 PR 表；列印預覽只有報告內容 | 1920×1080、1366×768、390×844 | 6 |
 
 ## 標準格式
 
