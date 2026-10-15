@@ -929,6 +929,7 @@ code-reviewer 的 F1（medium）、F3、F4、F5 一起修；F2（尾斜線）不
 - [ ] **Step 4（F5）：** `playerDesktopFill.test.ts` 的反例中，`$1` 後面緊接數字的替換字串（如 `'$190%'`）全部改用函式形式，例如 `(_m, p1) => p1 + '90%'`；每個反例仍須讓檢查器失敗。
 - [ ] **Step 5：** 只執行這四個檔案：`node_modules/.bin/vitest run <檔案…>`；`node_modules/.bin/eslint` 四個檔案 0 錯誤。不得執行 `nuxt build`。5E 同時在改實作檔，若 F1 案例因實作尚未完成而失敗，稍候重跑一次再回報。
 
+- [ ] **Step 5b（合併驗證結果，2026-10-15）：** 修正輪後 eslint 0 錯誤／215 警告、vitest 57 檔 1226 測試全過、`nuxt build` 成功；修正輪的 code-reviewer 只有兩個 nit（`playerDesktopFill.test.ts` 的 `mutated()` 註解與程式不一致；登出案例沒有呼叫 `logout()` 本身），留作後續。deep-reviewer：影片框尺寸符合本計畫，模擬全螢幕、原生全螢幕、劇院模式、手機與 1023px 與修改前逐值相同，工具面板蓋滿影片框，設定選單上限在桌面不生效，三個學員頁沒有顯示錯誤科目的路徑。待使用者決定（部署前）：F1（medium）桌面 16:9 影片的字幕在控制列隱藏時整行落在影片下方的黑邊（1920、1366、1280、1024 都是），要修須改 `BaseVideoPlayer.vue` 的字幕定位（依影片實際畫面計算黑邊高度）；F2（low）浮水印隨機位置有 9–21% 完全落在黑邊。其他 low／nit（尾斜線比對、只換課程不換科目時內容不變、跳頁時多一次請求、下架科目）接受或留作後續。
 - [ ] **Step 6（主代理）：** 合併驗證同 Task 5.7 Step 1–3（檢查代理重跑 eslint、全部 vitest、單獨 `nuxt build`；code-reviewer 審查修正輪的 diff），通過後接 Task 5.6、5.7 Step 4–5。
 
 ---
