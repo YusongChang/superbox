@@ -1187,6 +1187,15 @@ export function pictureBoxToPercent(
 
 Task 6.3 的合併驗證涵蓋 Task 6.5：deep-reviewer 另外以 headless Chrome 確認浮水印在 Step 5 的情境都在畫面內、`useWatermarkGuard` 沒有因位置變更而誤判（模擬數輪顯示週期）。提交時 `git add` 另加 `app/utils/videoPicture.ts app/components/player/BaseVideoPlayer.vue tests/unit/utils/videoPicture.test.ts tests/unit/components/BaseVideoPlayerWatermarkArea.test.ts`，提交分為兩個：學習報告與導覽一個（Task 6.1–6.4），浮水印一個（訊息 `fix: keep the watermark on the video picture when the player is letterboxed`）。手動檢查 P19：桌面播放 16:9 與 4:3 影片數分鐘，浮水印每次換位置都在影片畫面上，不在黑邊。
 
+### Task 6.6：手機版字幕不蓋住控制列（使用者 2026-10-15 追加，併入單元 6E、6F）
+
+Task 5.9 的深度審查 F2：≤ 640px 時控制列實際高 68px（規則 4 `.vjs-control { height: 34px !important }` 與規則 2 的進度列 `height: 12px !important` 權重相同、位置較後，進度列也有 `vjs-control` class，所以進度列變成 34px），不是註解寫的 46px；控制列顯示時字幕 `bottom: 54px`，字幕下緣蓋住控制列上緣 14px（390×844 一般頁與模擬全螢幕都是）。不改控制列本身（會改變手機控制列的外觀，設定選單 `bottom: 80px` 等位置也以現況為準），只把手機的字幕位置提高到控制列之上 8px。`BaseVideoPlayer.vue` 已由 6E 持有，本 Task 併入 6E；`BaseVideoPlayerSubtitlePosition.test.ts` 的靜態檢查寫死 54px，併入 6F。規格硬性限制第 4 項的「字幕依影片實際畫面定位」涵蓋本項。
+
+- [ ] **6E Step 6：** `@media (max-width: 640px)` 的「10. 字幕定位」：`bottom: max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;` 改為 `bottom: max(76px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;`，註解改為「10. 字幕定位：位於控制列（進度列與按鈕列各 34px，共 68px）上方 8px，不遮擋時間軸」。控制列與其他規則不動。以 headless Chrome 量測 360×780、390×844、640×900 一般頁與模擬全螢幕 390×844 直向，控制列顯示時字幕下緣與控制列上緣的距離（應為 8px 左右、不重疊），控制列隱藏時與修改前相同；字幕仍在影片畫面內（字級 22 單行；特大字體超出畫面頂時回報數字）。
+- [ ] **6F Step 4：** `tests/unit/components/BaseVideoPlayerSubtitlePosition.test.ts`（Files 加上這個檔案）的靜態檢查改為 `max(76px, …)`，反例相應調整（例如改回 54px 時檢查器失敗）；其他案例不動。執行範圍同 Step 3。
+
+Task 6.3 的合併驗證涵蓋本 Task；提交時併入浮水印那個提交，訊息改為 `fix: keep the watermark on the video picture and lift mobile subtitles above the control bar`。手動檢查 P20：手機（390 寬）播放時點一下顯示控制列，字幕在控制列上方、不蓋住進度條。
+
 ### Task 6.3：波 6 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
