@@ -1122,6 +1122,71 @@ template（由上到下；`data-testid` 與文字是凍結的）：
 
 Task 6.3 的合併驗證涵蓋 Task 6.4；提交時 `git add` 另加 `app/constants/navigation.ts app/pages/quiz-history.vue app/pages/my-notes.vue tests/unit/constants/navigation.test.ts tests/unit/components/AppSidebar.test.ts tests/unit/pages/studentPageTitles.test.ts`，提交訊息改為 `feat: redesign the learning report and drop 測驗紀錄 and 我的筆記 from the nav`。手動檢查 P18：側邊欄與手機抽屜只剩觀看課程、觀看紀錄、收藏影片、問答紀錄、學習報告；直接開 `/quiz-history`、`/my-notes` 與舊網址 `/student-area?tab=my-notes` 仍可用且標題正確。
 
+### Task 6.5：浮水印限於影片畫面內（使用者 2026-10-15 追加「浮水印要能蓋到影片」，單元 6E、6F 與 6A–6D 並行）
+
+使用者截圖：桌面影片框不是 16:9 後，浮水印出現在影片上方的黑邊（波 5 深度審查 F2：16:9 影片在桌面有 9–21% 的位置完全落在黑邊）。浮水印的位置是播放器（`.video-js`，也是 `watermarkContainer`）的百分比：`updateWatermarkPosition` 在 2–80% 隨機取 top／left，`clampWatermarkPosition` 只夾上限。改為在影片實際畫面的範圍內取位置與夾回。`useWatermarkGuard` 的偵測只要求浮水印在播放器內，畫面在播放器內，所以偵測不必改；顯示時程、顏色、樣式與偵測程式都不改。
+
+**單元 6E（implementer / sonnet）**
+
+**Files:**
+- Create: `app/utils/videoPicture.ts`
+- Modify: `app/components/player/BaseVideoPlayer.vue`（只有下列幾處）
+
+**凍結的介面：`app/utils/videoPicture.ts`**
+
+```ts
+/** 矩形（px 或 %，視函式而定），相對於播放器左上角 */
+export interface PictureBox {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/**
+ * 影片畫面（object-fit: contain）在播放器內的位置與大小（px，四捨五入到小數一位）
+ * 影片原始尺寸不可用時以 16:9 計算；播放器寬或高不是正的有限數值時回傳 null
+ */
+export function getPictureBox(
+  playerWidth: number,
+  playerHeight: number,
+  videoWidth: number,
+  videoHeight: number,
+): PictureBox | null
+
+/**
+ * 把 px 的畫面矩形換成播放器的百分比（四捨五入到小數一位）
+ * 播放器寬或高不是正的有限數值、或 box 為 null 時回傳整個播放器 { left: 0, top: 0, width: 100, height: 100 }
+ */
+export function pictureBoxToPercent(
+  box: PictureBox | null,
+  playerWidth: number,
+  playerHeight: number,
+): PictureBox
+```
+
+實作：`ratio` 的規則與 `getPictureBottomInset` 相同（影片寬高皆為正的有限數值時 `videoHeight / videoWidth`，否則 `9 / 16`）；`pictureWidth = Math.min(playerWidth, playerHeight / ratio)`、`pictureHeight = Math.min(playerHeight, playerWidth * ratio)`、`left = (playerWidth − pictureWidth) / 2`、`top = (playerHeight − pictureHeight) / 2`；四個值各自 `Math.round(x * 10) / 10`。
+
+**`BaseVideoPlayer.vue` 的修改：**
+
+- [ ] **Step 1：** 匯入 `getPictureBox`、`pictureBoxToPercent` 與型別 `PictureBox`。在浮水印狀態變數區（`watermarkContainer` 附近）新增非響應式的 `let watermarkArea: PictureBox = { left: 0, top: 0, width: 100, height: 100 } // 浮水印可放置的範圍（播放器的百分比）：影片實際畫面`。
+- [ ] **Step 2：** `measurePlayerHeight()` 在寬高有效的 if 區塊內（Task 5.9 計算 `subtitlePictureBottom` 之後），以同一組 `width`、`height`、`video?.videoWidth ?? 0`、`video?.videoHeight ?? 0` 計算 `watermarkArea = pictureBoxToPercent(getPictureBox(...), width, height)`；接著若 `isProtectionActive && watermarkVisible.value`，呼叫 `clampWatermarkPosition()`，有調整時設定 `lastClampAt = Date.now()`（與 `showWatermarkPhase` 相同的做法，避免位置 transition 期間誤判）。
+- [ ] **Step 3：** `updateWatermarkPosition()`：沿用既有的 `maxTop = 80`、`maxLeft = 80`、`minOffset = 2` 與兩個 `Math.floor(Math.random() * …) + minOffset` 的隨機整數（`randomTop`、`randomLeft`，代表在畫面內的百分比位置），改為 `top = watermarkArea.top + (watermarkArea.height * randomTop) / 100`、`left = watermarkArea.left + (watermarkArea.width * randomLeft) / 100`，以 `${Math.round(x * 10) / 10}%` 寫入 `watermarkPosition`。函式註解改為說明範圍是影片畫面。
+- [ ] **Step 4：** `clampWatermarkPosition()`：上限改為畫面右緣與下緣扣掉浮水印尺寸：`maxLeftPct = watermarkArea.left + Math.max(0, watermarkArea.width − (nw / cRect.width) * 100)`、`maxTopPct = watermarkArea.top + Math.max(0, watermarkArea.height − (nh / cRect.height) * 100)`；新增下限：`curLeft < watermarkArea.left` 時夾到 `watermarkArea.left`、`curTop < watermarkArea.top` 時夾到 `watermarkArea.top`。夾回的值以 `${Math.round(x * 10) / 10}%` 寫入（取代原本的 `Math.floor`），其他邏輯（取得元素與容器、尺寸為 0 時 return false、回傳是否調整）不變。函式註解改為說明夾回畫面範圍。
+- [ ] **Step 5：** 其他浮水印程式（`watermarkStyle`、顏色、時程、`inspectWatermark` 的呼叫、`initWatermarkProtection`、`handleTamperingDetected`、watchdog）不得修改；`useWatermarkGuard.ts` 不得修改。`node_modules/.bin/eslint` 兩個檔案 0 錯誤、警告不增加；`diff` 確認只有上述幾處；`BaseVideoPlayer.vue` 維持 CRLF、新檔 LF。以 headless Chrome（可複製 scratchpad 的 w5sub/deep 腳本）量測 1920×1080、1366×768、1024×768（右側面板展開）與原生全螢幕 390×844 直向、16:9 與 4:3 影片：以 `Math.random` 掃描（例如 0、0.01、…、0.99）的所有位置，浮水印矩形都在畫面內，回報最小邊距；沒有黑邊的情境（劇院 1366×768、390×844 一般頁）位置範圍與修改前相同（`watermarkArea` 為整個播放器，`top = randomTop`）。不得執行 vitest 或 `nuxt build`。
+
+**單元 6F（test-writer / sonnet）**
+
+**Files:**
+- Create: `tests/unit/utils/videoPicture.test.ts`
+- Create: `tests/unit/components/BaseVideoPlayerWatermarkArea.test.ts`
+
+- [ ] **Step 1：** util 測試（預期值手算並寫出算式）：1308×936、1920×1080 → `{ left: 0, top: 100.1, width: 1308, height: 735.8 }`（735.75 四捨五入）；1308×936、640×480（4:3）→ `{ left: 30, top: 0, width: 1248, height: 936 }`；1280×720、16:9 → `{ 0, 0, 1280, 720 }`；390×844、16:9 → `{ 0, 312.3, 390, 219.4 }`；影片尺寸為 0、NaN、負數 → 以 16:9；播放器寬或高為 0、負數、NaN、Infinity → `null`。`pictureBoxToPercent`：上述 1308×936 的 box → `{ left: 0, top: 10.7, width: 100, height: 78.6 }`；4:3 → `{ left: 2.3, top: 0, width: 95.4, height: 100 }`；`null` 或播放器尺寸無效 → `{ 0, 0, 100, 100 }`。
+- [ ] **Step 2：** 元件測試（沿用 `BaseVideoPlayerSubtitlePosition.test.ts` 的 Video.js 替身與 `BaseVideoPlayerQualitySwitch.test.ts` 等既有的浮水印相關替身；以 `vi.spyOn(Math, 'random')` 控制隨機值、fake timers 推進浮水印時程，afterEach 還原）：播放器 1308×936、影片 1920×1080 時，換位置後浮水印的 `top` 為 `10.7 + 78.6 × randomTop / 100`（以 `Math.random` 回傳 0 與 0.99 兩種情況驗證上下界），`left` 為 `randomLeft`；4:3 影片時 `left` 落在 2.3 起的範圍；沒有黑邊（1280×720、16:9）時 `top` 等於 `randomTop`（與修改前相同）；`clampWatermarkPosition` 的下限：位置在畫面上方黑邊時被夾到 `10.7%`；播放器尺寸改變（ResizeObserver）後，顯示中的浮水印被夾回新的畫面範圍；過程中沒有觸發 `handleTamperingDetected`（以既有的可觀察行為判斷，例如沒有清除浮水印、沒有呼叫暫停或 toast）。
+- [ ] **Step 3：** 只執行這兩個檔案與既有的 `tests/unit/composables/useWatermarkGuard.test.ts`、`tests/unit/components/BaseVideoPlayerSubtitlePosition.test.ts`；eslint 兩個新檔 0 錯誤。不得執行 `nuxt build`。6E 同時在改實作檔，若因實作尚未完成而失敗，稍候重跑一次再回報。
+
+Task 6.3 的合併驗證涵蓋 Task 6.5：deep-reviewer 另外以 headless Chrome 確認浮水印在 Step 5 的情境都在畫面內、`useWatermarkGuard` 沒有因位置變更而誤判（模擬數輪顯示週期）。提交時 `git add` 另加 `app/utils/videoPicture.ts app/components/player/BaseVideoPlayer.vue tests/unit/utils/videoPicture.test.ts tests/unit/components/BaseVideoPlayerWatermarkArea.test.ts`，提交分為兩個：學習報告與導覽一個（Task 6.1–6.4），浮水印一個（訊息 `fix: keep the watermark on the video picture when the player is letterboxed`）。手動檢查 P19：桌面播放 16:9 與 4:3 影片數分鐘，浮水印每次換位置都在影片畫面上，不在黑邊。
+
 ### Task 6.3：波 6 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
