@@ -1330,6 +1330,68 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 
 ---
 
+## 波 7：學習報告列印修正（使用者追加，2026-10-15）
+
+使用者確認 P17–P20 後要求修正波 6 深度審查的 F3 與 F4，合併驗證後提交推送；這一波不改版本號、不部署（下次部署的版本為 `20261015004`）。
+
+**F3：** 洞察很多時，列印第一頁只有標頭卡、其餘幾乎空白。原因是列印時 `.report-card` 整張卡設了 `break-inside: avoid`，卡片比第一頁剩下的高度高，整張被推到第二頁。
+
+**F4：** 從 ≥ 1024px 的視窗列印學習診斷時，雷達圖畫布維持螢幕上的 inline 寬度（1024 寬 313px、1920 寬 591px），列印時卡片是單欄、內容欄約 613px，雷達圖小而且靠左。Chart.js 不會在列印時自動重排。
+
+**F4 的量測（2026-10-15，headless Chrome 真的 `page.pdf()`、A4、邊界 1cm，不用 `emulateMedia`）：** `beforeprint` 與 `afterprint` 時仍是螢幕版面（容器 313／591px），在其中呼叫不帶參數的 `chart.resize()` 沒有效果；只有 `matchMedia('print')` 的 change 事件看得到列印版面（容器 613px）。在 `beforeprint` 以明確尺寸 `resize(600, 420)`、加上列印 CSS 讓畫布最寬 100% 並置中，PDF 中雷達圖置中、不溢出；寬度大於內容欄（試過 700）時等比例縮小。`afterprint` 再呼叫 `resize()` 會回到螢幕尺寸。採用這個做法（Chart.js 文件「Printing Resizable Charts」的做法，不依賴 Chromium 在列印版面中觸發 change 事件）。雷達圖受 420px 高度限制，寬度超過約 450px 後圖形大小不變，所以 600 只是讓標籤有空間。
+
+### Task 7.1：列印修正（單元 7A，implementer／sonnet）
+
+**Files:**
+- Modify: `app/components/student-area/DiagnosisTab.vue`（4 空格縮排、LF）
+
+**契約（凍結）：**
+
+1. `@media print` 區塊：
+   - `.report-hero, .report-card` 那條規則拆開：`.report-hero` 保留 `box-shadow: none` 與 `break-inside: avoid`；`.report-card` 只保留 `box-shadow: none`，不再 `break-inside: avoid`。
+   - 新增 `break-inside: avoid` 的元素：`.insight-card`、`.pr-table tr`、`.radar-chart`、`.coming-soon`。
+   - `.report-card__header` 加 `break-after: avoid`（卡片標題不單獨留在頁尾）。
+   - `.radar-chart canvas`：`max-width: 100% !important; height: auto !important; margin: 0 auto;`（Chart.js 在畫布上設了 inline 寬高與 `display: block`，所以要 `!important`；`height: auto` 依畫布點陣圖的比例縮放）。
+   - 區塊上方的註解改為說明三件事：不印列印卡與分頁列、其他面板已由 `v-show` 隱藏、卡片可以跨頁但單張洞察卡、表格列與雷達圖不跨頁。
+2. `<script>`：
+   - 常數 `RADAR_PRINT_WIDTH = 600`、`RADAR_PRINT_HEIGHT = 420`，附一行註解（列印時的畫布尺寸；高度與螢幕上的容器相同，寬度大於內容欄時由列印 CSS 縮小）。
+   - `handleBeforePrint`：取 `radarChartRef.value?.getChart?.()`；只有在 `activeTab.value === 'learning'` 且 `chart?.ctx` 為真時才 `chart.stop()`、`chart.resize(RADAR_PRINT_WIDTH, RADAR_PRINT_HEIGHT)`，並記下這個實例（模組外的 `let` 或 ref，名稱自訂）。其他分頁的雷達圖不會被印出，而且在 `display: none` 的容器裡 resize 會量到 0，所以不處理。
+   - `handleAfterPrint`：只有 `beforeprint` 時調整過的那個實例才呼叫 `resize()`（不帶參數，回到容器尺寸），然後清掉記錄。沒有調整過就什麼都不做。
+   - `RadarChartInstance` 介面的 `resize` 改為 `resize: (width?: number, height?: number) => void`。
+   - 在既有的 `onMounted`／`onUnmounted`（加 `resize` 監聽的那一組）以同一個函式加入與移除 `window` 的 `beforeprint` 與 `afterprint` 監聽。
+   - 中文註解說明為什麼不能在 `beforeprint` 呼叫不帶參數的 `resize()`（那時仍是螢幕版面）。
+3. 其他不動：`printReport` 仍只呼叫 `window.print()`；第一次顯示學習診斷時的 `revealedCharts` 處理不變。
+
+**驗收：** `node_modules/.bin/eslint app/components/student-area/DiagnosisTab.vue` 0 錯誤；`node_modules/.bin/vitest run tests/unit/components/DiagnosisTab.test.ts` 全部通過（7B 的新案例可能同時加入）。不得執行 `nuxt build`。
+
+**不在範圍內：** F5（1024–1280px 雷達圖太小、`.learning-grid` 的欄數）、洞察圖示的 `aria-hidden`、統計卡 `role="group"`、`StudentAreaPage` 外框、`app/layouts/default.vue` 的列印規則、版本號。
+
+### Task 7.2：列印修正的測試（單元 7B，test-writer／sonnet）
+
+**Files:**
+- Modify: `tests/unit/components/DiagnosisTab.test.ts`（波 6 的區段是 2 空格縮排、LF；新案例放在 `describe('DiagnosisTab - 學習報告新版面')` 裡，新增 `describe('列印時的雷達圖尺寸')`）
+
+**依據：** Task 7.1 的契約。現有的 `ChartStub` 沒有 `getChart`；新案例用另一個替身（或擴充現有替身但不影響既有案例），在 `setup(props, { expose })` 以 `expose({ getChart })` 提供，回傳 `{ ctx: {}, stop: vi.fn(), resize: vi.fn(), reset: vi.fn(), update: vi.fn() }`（render function 的替身不會自動暴露 setup 回傳值）。以 `window.dispatchEvent(new Event('beforeprint'))`／`'afterprint'` 觸發。
+
+- [ ] **案例：**
+  1. 在學習診斷分頁觸發 `beforeprint`：先 `stop()`，再 `resize(600, 420)`（恰好一次）。接著 `afterprint`：`resize()` 不帶參數呼叫一次。
+  2. 在診斷分析或差距分析分頁觸發 `beforeprint` 與 `afterprint`：`resize` 完全沒有被呼叫（第一次切到學習診斷時 `revealedCharts` 的那次 `resize()` 要在觸發列印前歸零 mock 或另行計算）。
+  3. `ctx` 為 `null` 的實例：觸發兩個事件都不呼叫 `resize`、不拋錯。
+  4. 沒有 `beforeprint` 直接 `afterprint`：不呼叫 `resize`。
+  5. 卸載後 `beforeprint` 與 `afterprint` 都以同一個函式 `removeEventListener`（比照既有的「resize 監聽」案例），卸載後觸發事件不再呼叫 `resize`。
+  6. 列印樣式（讀 SFC 原始碼的 `@media print` 區塊，以字串或簡單解析檢查，比照 `tests/unit/styles/` 讀樣式的做法）：`.report-card` 的規則沒有 `break-inside: avoid`；`.report-hero`、`.insight-card`、`.pr-table tr`、`.radar-chart` 有 `break-inside: avoid`；`.radar-chart canvas` 有 `max-width: 100% !important` 與 `height: auto !important`。
+- 既有案例不刪不改。只執行這個檔案：`node_modules/.bin/vitest run tests/unit/components/DiagnosisTab.test.ts`；`node_modules/.bin/eslint` 這個檔案 0 錯誤。不得執行 `nuxt build`。
+
+### Task 7.3：波 7 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** `git status` 與 diff：只有上述兩個檔案，各自只被一個單元修改。
+- [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
+- [ ] **Step 3：** 主代理核對契約；code-reviewer（sonnet）審查合併後的 diff（兩個檔案、一個模組，不觸發 deep-reviewer）。以波 6 的 headless 量測工具（`page.pdf()`，不用 `emulateMedia`）重跑：洞察很多時第一頁不再只有標頭卡、單張洞察卡不跨頁；1024 與 1920 寬從學習診斷列印時雷達圖置中、畫布約 600px；列印後畫布回到螢幕尺寸。
+- [ ] **Step 4：** 主代理以 node 腳本更新 `CLAUDE.md`（CRLF）的學習報告段落：列印時卡片可以跨頁；雷達圖在 `beforeprint` 以固定尺寸重排、`afterprint` 回到容器尺寸。
+- [ ] **Step 5：** 確認沒有秘密與 `.env` 值後提交：`git add app/components/student-area/DiagnosisTab.vue tests/unit/components/DiagnosisTab.test.ts CLAUDE.md`，提交訊息 `fix: let report cards break across printed pages and size the radar chart for print`。推送分支。不改版本號、不部署。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -1353,6 +1415,10 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 | P15 | 學習報告：沒有班級按鈕；報告與 Tag 顯示頂部列的當前班級；在學習報告頁切換到另一班級的科目時留在頁面、報告換成該班級；尚未選科目時顯示第一個班級 | 1366、390 | 5 |
 | P16 | 收藏影片：與 P14 相同（只列出當前班級與科目的收藏、在收藏影片頁切換科目時留在頁面）；取消收藏後清單仍只有當前科目 | 1366 | 5 |
 | P17 | 學習報告新版面：標頭卡（頭像、姓名、班級、總課程／進行中／已完成）、三個分頁切換與鍵盤操作、學習診斷的雷達圖與「即將推出」、差距分析的 PR 表；列印預覽只有報告內容 | 1920×1080、1366×768、390×844 | 6 |
+| P18 | 側邊欄與手機抽屜只剩觀看課程、觀看紀錄、收藏影片、問答紀錄、學習報告；直接開 `/quiz-history`、`/my-notes` 與 `/student-area?tab=my-notes` 仍可用且標題正確 | 1366、390 | 6 |
+| P19 | 桌面播放 16:9 與 4:3 影片數分鐘，浮水印每次換位置都在影片畫面上，不在黑邊 | 1920×1080、1366×768 | 6 |
+| P20 | 手機播放時點一下顯示控制列，字幕在控制列上方、不蓋住進度條 | 390×844 | 6 |
+| P21 | 學習報告列印預覽：洞察很多時第一頁接著標頭卡印出洞察，單張洞察卡與 PR 表的列不被切開；從學習診斷列印時雷達圖置中、比螢幕上大或一樣大，關閉列印預覽後畫面上的雷達圖恢復原狀 | 1920×1080、1024×768 | 7 |
 
 ## 標準格式
 
