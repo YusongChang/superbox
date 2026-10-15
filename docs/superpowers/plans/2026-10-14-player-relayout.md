@@ -934,7 +934,7 @@ code-reviewer 的 F1（medium）、F3、F4、F5 一起修；F2（尾斜線）不
 
 ### Task 5.9：字幕留在影片畫面內（使用者 2026-10-15 追加：「先修字幕落在黑邊的問題，再部署 .96」）
 
-深度審查 F1：桌面影片框不是 16:9 後，16:9 影片上下有黑邊；字幕以播放器底邊定位（控制列顯示時 `bottom: 10%`，播放中且使用者未操作時 `bottom: 12px`），在 1920、1366、1280、1024 整行落在下方黑邊。直向模擬全螢幕原本也有同樣情況。規格硬性限制第 4 項已加上這一項允許的修改。浮水印（F2）不在本 Task 範圍。
+深度審查 F1：桌面影片框不是 16:9 後，16:9 影片上下有黑邊；字幕以播放器底邊定位（控制列顯示時 `bottom: 10%`，播放中且使用者未操作時 `bottom: 12px`），在 1920、1366、1280、1024 整行落在下方黑邊。（原寫「直向模擬全螢幕原本也有同樣情況」，合併驗證實測不成立：直向模擬全螢幕的播放器本身是 16:9，黑邊在外層 wrapper；播放器內有黑邊的直向情境是 Android 原生全螢幕，本修正讓字幕改疊在畫面上。）規格硬性限制第 4 項已加上這一項允許的修改。浮水印（F2）不在本 Task 範圍。
 
 做法：依播放器尺寸與影片原始比例算出影片畫面底邊到播放器底邊的距離（下方黑邊高度），以 CSS 變數 `--subtitle-picture-bottom` 傳給字幕疊層；三條既有的字幕 `bottom` 規則改為「原本的值」與「黑邊高度 + 12px」取較大者（控制列隱藏時直接用「黑邊高度 + 12px」）。沒有黑邊時（16:9 影片在 16:9 播放器，例如手機、平板、劇院模式）結果與現在完全相同。
 
@@ -991,7 +991,7 @@ export function getPictureBottomInset(
 - [ ] **Step 2：** 元件測試（沿用 `BaseVideoPlayerSubtitleScale.test.ts` 的 Video.js 替身方式）：播放器根元素尺寸 1308×936、`<video>` 的 `videoWidth`／`videoHeight` 為 1920／1080 時，字幕疊層的行內 style 有 `--subtitle-picture-bottom: 100.1px`（依 Step 1 的實際值）；ResizeObserver 回呼改尺寸後更新；觸發 `loadedmetadata` 後依新的影片尺寸更新；沒有黑邊時為 `0px`；既有的字幕縮放（font-size）不受影響。另以讀取 `<style>` 的靜態檢查確認三條 `bottom` 規則為 Step 3 的新值，且全檔沒有其他設定 `.custom-subtitle-overlay` 的 `bottom` 的規則；每個靜態檢查附反例。
 - [ ] **Step 3：** 只執行這兩個檔案與既有的 `tests/unit/components/BaseVideoPlayerSubtitleScale.test.ts`；eslint 兩個新檔 0 錯誤。不得執行 `nuxt build`。
 
-**合併驗證（主代理）：** 同 Task 5.7 Step 1–3：檢查代理重跑 eslint、全部 vitest、單獨 `nuxt build`；code-reviewer 審查；deep-reviewer 以 headless Chrome 量測 1920×1080、1366×768、1280×720、1024×768（展開與收合）、劇院模式、390×844、模擬全螢幕 390×844 直向與 844×390 橫向，16:9 與 4:3 影片，控制列顯示與隱藏時字幕上下緣與影片畫面底邊的關係（應在畫面內）、字幕與控制列不重疊，沒有黑邊的情境與修改前逐值相同。通過後提交（訊息 `fix: keep subtitles on the video picture when the player is letterboxed`）、推送，再依部署流程部署 `20261015002` 到 `.96`（使用者已在要求本修正時一併指示部署）。
+**合併驗證（主代理）：** 同 Task 5.7 Step 1–3：檢查代理重跑 eslint、全部 vitest、單獨 `nuxt build`；code-reviewer 審查；deep-reviewer 以 headless Chrome 量測 1920×1080、1366×768、1280×720、1024×768（展開與收合）、劇院模式、390×844、模擬全螢幕 390×844 直向與 844×390 橫向，16:9 與 4:3 影片，控制列顯示與隱藏時字幕上下緣與影片畫面底邊的關係（應在畫面內）、字幕與控制列不重疊，沒有黑邊的情境與修改前逐值相同。合併驗證結果（2026-10-15）：eslint 0 錯誤／231 警告（多出的 16 個都是新元件測試沿用 Video.js 替身的 `no-explicit-any`）、vitest 59 檔 1283 測試全過、`nuxt build` 成功；code-reviewer 無必修；deep-reviewer 204 列量測中有黑邊的情境字幕全在畫面內且不與控制列重疊、字級全部不變。接受或留作後續：沒有黑邊的 16:9 播放器因 `clientHeight` 取整產生 0.1–0.3px 的假黑邊（肉眼不可見）；≤640px 控制列實際 68px，控制列顯示時字幕蓋住控制列上緣 14px（修改前就是如此，另開修正）；特大字體加 4 行以上字幕在 1024×768 右側面板展開時超出畫面頂（已知限制）；註解「切換畫質時也會再觸發」不精確、未監聽 video 的 resize 事件（nit）。通過後提交（訊息 `fix: keep subtitles on the video picture when the player is letterboxed`）、推送，再依部署流程部署 `20261015002` 到 `.96`（使用者已在要求本修正時一併指示部署）。
 
 ---
 
