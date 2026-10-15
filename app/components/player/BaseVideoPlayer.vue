@@ -7,7 +7,7 @@
       <Teleport v-if="isPlayerReady" to=".video-js">
         <!-- Subtitle Overlay -->
         <div v-if="activeSubtitle && subtitlesVisible" class="custom-subtitle-overlay"
-          :style="{ fontSize: `${scaledSubtitleFontSize}px` }">
+          :style="{ fontSize: `${scaledSubtitleFontSize}px`, '--subtitle-picture-bottom': `${subtitlePictureBottom}px` }">
           <span class="subtitle-text" :style="subtitleComputedStyle" v-html="activeSubtitle" />
         </div>
 
@@ -520,6 +520,7 @@ import {
   type WatermarkTamperReason,
 } from '~/composables/useWatermarkGuard'
 import { getSettingsMenuMaxHeight } from '~/utils/settingsMenu'
+import { getPictureBottomInset } from '~/utils/subtitlePosition'
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -562,17 +563,26 @@ const isNativeFullscreen = ref(false) // Video.js 原生全螢幕狀態
 // 一般模式的播放器也可能高於 500px，字幕隨播放器高度等比放大
 const SUBTITLE_SCALE_REFERENCE_HEIGHT = 500
 const playerHeight = ref(0) // 能放進播放器的 16:9 畫面高度（px），0 表示尚未量測
+const subtitlePictureBottom = ref(0) // 影片畫面下方黑邊高度（px），字幕依此上移
 let playerResizeObserver: ResizeObserver | null = null
 
 // 量測能放進播放器的 16:9 畫面高度；取不到或非正數時保留舊值
 // 不直接用根元素高度：直向全螢幕時播放器高度等於整個螢幕、非 16:9 影片會改變播放器高度，
 // 以 16:9 畫面高度為基準才不會讓字幕被誤放大
+// 同時算出影片畫面下方的黑邊高度，字幕依此上移，不落在黑邊
 const measurePlayerHeight = () => {
   const el = player?.el?.()
   const height = el?.clientHeight
   const width = el?.clientWidth
   if (typeof height === 'number' && height > 0 && typeof width === 'number' && width > 0) {
     playerHeight.value = Math.min(height, (width * 9) / 16)
+    const video = el?.querySelector('video')
+    subtitlePictureBottom.value = getPictureBottomInset(
+      width,
+      height,
+      video?.videoWidth ?? 0,
+      video?.videoHeight ?? 0,
+    )
   }
 }
 const scaledSubtitleFontSize = computed(() => {
@@ -1323,6 +1333,8 @@ onMounted(() => {
       playerResizeObserver = new ResizeObserver(() => measurePlayerHeight())
       playerResizeObserver.observe(playerRootEl, { box: 'border-box' })
     }
+    // 影片原始比例要到載入中繼資料後才知道（切換畫質時也會再觸發），重算字幕的黑邊位移
+    player.on('loadedmetadata', () => measurePlayerHeight())
 
     player.on('timeupdate', () => {
       emit('timeupdate', player?.currentTime())
@@ -1940,9 +1952,10 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
   height: 100%;
 }
 
+/* 字幕以影片畫面（不是播放器）的底邊為準，--subtitle-picture-bottom 由 script 設定 */
 .custom-subtitle-overlay {
   position: absolute;
-  bottom: 10%;
+  bottom: max(10%, calc(var(--subtitle-picture-bottom, 0px) + 12px));
   left: 0;
   width: 100%;
   text-align: center;
@@ -2476,7 +2489,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
   /* 10. 字幕定位：位於進度條 (34px~46px) 上方，完全不遮擋時間軸 */
   .custom-subtitle-overlay {
-    bottom: 54px !important;
+    bottom: max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;
   }
 }
 
@@ -2498,7 +2511,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 
 /* 控制列隱藏時，字幕自動降至影片底部 */
 .video-js.vjs-has-started.vjs-user-inactive.vjs-playing .custom-subtitle-overlay {
-  bottom: 12px !important;
+  bottom: calc(var(--subtitle-picture-bottom, 0px) + 12px) !important;
   transition: bottom 0.4s ease !important;
 }
 
