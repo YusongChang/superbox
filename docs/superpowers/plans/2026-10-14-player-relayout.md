@@ -1196,6 +1196,41 @@ Task 5.9 的深度審查 F2：≤ 640px 時控制列實際高 68px（規則 4 `.
 
 Task 6.3 的合併驗證涵蓋本 Task；提交時併入浮水印那個提交，訊息改為 `fix: keep the watermark on the video picture and lift mobile subtitles above the control bar`。手動檢查 P20：手機（390 寬）播放時點一下顯示控制列，字幕在控制列上方、不蓋住進度條。
 
+### Task 6.7：波 6 code review 修正（單元 6H implementer／sonnet、6I test-writer／sonnet，並行）
+
+code-reviewer 的發現，主代理決定修正四項（其餘延後或不修）：
+
+1. 中：`fetchRadarData` 失敗或 `success` 為 false 時只清空 `radarItems`，四個數值仍是上一個班級的，標頭卡（載入中與空狀態也顯示）與列印都會顯示錯誤的數字。
+2. 中（既有）：有班級但 `authStore.user?.studentpid` 缺少時，提早 return 發生在 `isLoading = true` 之前，初始的 `isLoading` 為 true，畫面永遠停在「資料載入中...」。
+3. 低：`onTabKeydown` 沒有略過帶 Ctrl／Meta／Alt 的按鍵，Alt+←（上一頁）、Ctrl+Home 被 `preventDefault` 吞掉。
+4. 低（既有）：`onMounted` 內呼叫 `onUnmounted` 移除 resize 監聽，寫法易誤解。
+
+**Files:**
+- Modify: `app/components/student-area/DiagnosisTab.vue`（只改 `<script>`；6H）
+- Modify: `tests/unit/components/DiagnosisTab.test.ts`（6I）
+
+**契約：**
+
+```ts
+/** 清空報告資料：雷達清單與標頭卡的四個數值 */
+const resetReportData = () => {
+    radarItems.value = []
+    avgPrValue.value = 0
+    totalCoursesSum.value = 0
+    inProgressCoursesSum.value = 0
+    completedCoursesSum.value = 0
+}
+```
+
+- [ ] **6H Step 1：** `fetchRadarData`：`else` 分支與 `catch` 分支（各自在既有的序號檢查之後）的 `radarItems.value = []` 改為 `resetReportData()`，`console.warn`／`console.error` 保留。開頭的提早 return 拆成兩段：`if (!selectedCourseSeq.value) return`（不變）；`if (!studentpid) { radarSeq++; resetReportData(); isLoading.value = false; return }`（`radarSeq++` 讓進行中的舊請求作廢）。成功分支不變。
+- [ ] **6H Step 2：** `onTabKeydown` 開頭加 `if (event.ctrlKey || event.metaKey || event.altKey) return`。
+- [ ] **6H Step 3：** resize 監聽改為：`handleResize` 移到頂層（`const handleResize = () => { windowWidth.value = window.innerWidth }`），第一個 `onMounted` 內只呼叫 `window.addEventListener('resize', handleResize)`，另加頂層 `onUnmounted(() => window.removeEventListener('resize', handleResize))`。`loadCourseList()` 的呼叫位置不變。
+- [ ] **6H Step 4：** 其他程式、template 與樣式不動。`node_modules/.bin/eslint` 0 錯誤 0 警告；維持 LF、4 空格縮排。不得執行 vitest 或 `nuxt build`。
+- [ ] **6I Step 1：** 新增案例：班級 A 成功（12／5／7、`avg_pr_value` 65.4）後切到班級 B，B 的請求失敗（reject）時三張統計卡為「0 堂」、`report-pr-total` 不再是 A 的值（顯示空狀態，分頁列不在）；B 的回應為 `success: false` 時同樣歸零；B 失敗後再切回 A 成功時數字恢復。auth store 有 user 但沒有 `studentpid`、有班級時：不請求 `/radar/data`、沒有 `.loading-state`、有 `.empty-state`、標頭卡仍在。分頁按鈕上按 Alt+←、Ctrl+Home、Meta+→ 時 `activeTab` 不變、事件沒有被 `preventDefault`（`event.defaultPrevented` 為 false）；不帶修飾鍵的 ← 仍切換且被 `preventDefault`。卸載元件後 `window.removeEventListener` 以 `'resize'` 被呼叫，且與 `addEventListener` 收到的是同一個函式。既有案例不刪、斷言強度不降低。
+- [ ] **6I Step 2：** 只執行 `DiagnosisTab.test.ts`；eslint 0 錯誤。6H 同時在改實作，若因實作尚未完成而失敗，稍候重跑一次再回報。
+
+合併後由檢查代理重跑 eslint、全部 vitest 與 `nuxt build`，code-reviewer 再看一次這一輪的 diff。這兩個檔案的修改併入學習報告那個提交。延後：`videoPicture.ts` 與 `subtitlePosition.ts` 的畫面計算重複（日後讓 `getPictureBottomInset` 改用 `getPictureBox`）。
+
 ### Task 6.3：波 6 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
