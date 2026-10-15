@@ -726,6 +726,176 @@ git commit -m "fix: cap the player settings menu height so its header stays on s
 
 ---
 
+## 波 5：桌面影片框填滿、拿掉側邊欄「我的課程」、觀看紀錄與學習報告依頂部列的選擇（使用者追加，2026-10-15）
+
+使用者在波 4 驗證期間追加四項：
+
+1. 「影片大小要剛好，讓按鈕都剛好在版面最下面一排」（附原型截圖）。使用者選擇照原型：桌面的影片框不再是 16:9，而是填滿影片欄寬度、往下延伸到按鈕列貼齊視窗底部，影片在框內加黑邊。手機與劇院模式維持現狀。
+2. 拿掉側邊欄第一個項目「我的課程」。桌面側邊欄與手機抽屜都讀 `NAV_ITEMS`，一起消失；`/myCourses` 頁面保留（登入後的落地頁、觀看課程的備援路徑、舊公告與通知網址的轉址目的地都不變）。
+3. 「觀看紀錄的課程依最上方的決定」（附截圖，箭頭指向頂部列的當前課程與當前科目選單）。使用者選擇：只列出頂部列當前班級與當前科目的紀錄；在觀看紀錄頁切換科目時留在觀看紀錄頁（只更新當前科目並重新載入），其他頁面維持跳到看課頁。
+4. 學習報告頁「紅框處移除，一樣依最上方的 selection 決定」（附截圖，紅框是 `DiagnosisTab.vue` 頂端的班級切換按鈕組）：拿掉班級按鈕，報告的班級改由頂部列的當前班級決定；在學習報告頁切換科目時同樣留在原頁。
+
+單元分配（每個檔案只屬於一個單元，同一波最多 4 個寫入代理）：5A（ui-tweaks / sonnet）做 Task 5.1 與 5.2；5B（implementer / sonnet）做 Task 5.3；5C、5D（test-writer / sonnet）做 Task 5.4、5.5；CLAUDE.md（Task 5.6）在合併驗證通過後另派。
+
+波 4 與波 5 一起以 `20261015002` 發布（這個版本尚未部署），不再調版本號。
+
+**影片框的尺寸（≥ 1024px，非劇院模式）：** 寬度等於影片欄寬度；高度為 `min(寬度, 100vh − 頂部列 − 按鈕列 3.25rem − 間距 0.75rem − 頁面上下 padding 2rem)`。頁面捲動位置 0 時，按鈕列底邊在視窗底部上方 1rem，與右側面板（高 `100vh − 頂部列 − 2rem`）底邊對齊。影片欄比這個高度窄時（例如 1024×768 且右側面板展開：欄寬約 412px、可用高度 624px），影片框最多是正方形，按鈕列不會貼底；這是刻意的上限，避免直立的影片框裡只有一小塊影片。以 `--sidebar-w` 180px 換算：1920×1080 影片框 1308×936、1366×768 為 754×624、1280×720 為 668×576，都貼底。
+
+**接受的取捨：** 16:9 影片在桌面也會有上下或左右黑邊；浮水印以整個播放器為範圍隨機定位，可能落在黑邊上；字幕疊層以播放器底部定位，可能落在黑邊上。規格的版面一節同步修改。
+
+### Task 5.1：拿掉「我的課程」（單元 5A，ui-tweaks / sonnet）
+
+**Files:**
+- Modify: `app/constants/navigation.ts`
+
+- [ ] **Step 1：** 刪除 `NAV_ITEMS` 的第一個元素 `{ key: 'my-courses', label: '我的課程', … }` 那一行，其餘不動（`DIALOG_LANDING_ROUTE`、`STUDENT_AREA_*`、`navLabel` 與檔頭註解都不變）。
+- [ ] **Step 2：** `grep -rn "my-courses" app` 確認沒有其他程式依賴這個 key（測試由 5C 處理）；`node_modules/.bin/eslint app/constants/navigation.ts` 0 錯誤。不得執行 vitest 或 `nuxt build`。
+
+### Task 5.2：桌面影片框填滿（單元 5A，與 Task 5.1 同一個代理）
+
+**Files:**
+- Modify: `app/components/player/PlayerToolArea.vue`（只改 `<style>`）
+- Modify: `app/pages/courses/[classId]/[id].vue`（只改 `<style>`）
+
+- [ ] **Step 1（`PlayerToolArea.vue`）：** 在 `.tool-stage` 規則之後加入下列規則，其餘規則不動（根元素的寬度公式、`.is-tools-hidden` 與 `.tool-stage` 的 `aspect-ratio: 16 / 9` 保留給手機與劇院模式）：
+
+```scss
+/*
+ * 桌面（≥ 1024px）且不是劇院模式：影片框填滿影片欄寬度，高度延伸到按鈕列底邊貼齊視窗底部
+ * （與右側面板同高：100vh − 頂部列 − 2rem）；影片欄比這個高度窄時，影片框最多是正方形。
+ * 播放器在框內加黑邊（[id].vue 讓播放器填滿影片框）。高度公式的 3.25rem、0.75rem、2rem
+ * 與上方寬度公式相同，修改時一起改。
+ */
+@media (min-width: 1024px) {
+  .player-tool-area:not(.is-tools-hidden) {
+    width: 100%;
+
+    .tool-stage {
+      aspect-ratio: 1 / 1;
+      max-height: calc(100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem);
+    }
+  }
+}
+```
+
+- [ ] **Step 2（`[id].vue`）：** 在「播放器固定 16:9」那條規則之後加入：
+
+```scss
+/*
+ * 桌面（≥ 1024px）且不是劇院模式：影片框不是 16:9（見 PlayerToolArea），播放器改為填滿影片框，
+ * 影片在框內加黑邊。:not(.is-theater) 讓劇院模式沿用上方的 16:9；模擬全螢幕與原生全螢幕
+ * 由開頭的 :not(.fake-fullscreen-mode) 與 :not(.vjs-fullscreen) 排除。
+ */
+@media (min-width: 1024px) {
+  .player-page:not(.fake-fullscreen-mode) > .player-page:not(.is-theater) .video-player-wrapper {
+    :deep(.video-wrapper) {
+      height: 100%;
+    }
+
+    :deep(.video-js.vjs-fluid:not(.vjs-fullscreen)) {
+      height: 100% !important;
+      aspect-ratio: auto;
+    }
+  }
+}
+```
+
+  上方「播放器固定 16:9」規則的 `padding-top: 0 !important` 仍然生效；本規則的選擇器權重較高，`height` 與 `aspect-ratio` 以本規則為準。若 Prettier 寬度（100）要求換行，依專案慣例換行，不改選擇器內容。
+- [ ] **Step 3：** 兩個檔案都不得加入 `FORBIDDEN_PROPS`（`tests/unit/styles/playerStacking.test.ts`）列出的屬性，也不得改 template 與 script；維持各檔的行尾（用 node 計算 CR/LF）。`node_modules/.bin/eslint` 兩個檔案 0 錯誤、警告不增加；以 headless Chrome 用編譯後的 CSS 量測 1920×1080、1366×768、1024×768（右側面板展開與收合）、劇院模式 1366×768、390×844：影片框尺寸、按鈕列底邊與視窗底部的距離、右側面板底邊，依標準格式回報。不得執行 vitest 或 `nuxt build`。
+
+### Task 5.3：觀看紀錄與學習報告依頂部列的選擇（單元 5B，implementer / sonnet）
+
+**Files:**
+- Modify: `app/composables/useSubjectSwitcher.ts`
+- Modify: `app/components/student-area/WatchHistoryTab.vue`（只改 `<script>`）
+- Modify: `app/components/student-area/DiagnosisTab.vue`
+- Modify: `app/stores/currentSubject.ts`（只改檔頭註解）
+
+**凍結的契約：**
+
+- `useSubjectSwitcher.ts` 匯出新常數（放在 `SwitcherOption` 之後）：
+
+```ts
+/** 在這些頁面切換科目時留在原頁，只更新當前科目（不導向看課頁） */
+export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', '/learning-report']
+```
+
+- `selectSubject(subjectId)`：科目不存在或已過期時不動作（不變）；目前路由的 `path` 在 `SUBJECT_SWITCH_STAY_ROUTES` 內時呼叫 `useCurrentSubjectStore().setCurrent(selectedClassId.value, subjectId)`，不呼叫 router；否則照舊 `router.push(playerPathOf(...))`。路由以 `useRoute()` 在 composable 開頭取得。`selectCourse` 不變（只改選單的班級，不寫 store）。檔頭註解改為說明這個例外。
+- `currentSubject.ts` 檔頭註解的寫入時機改為兩處：進入看課頁時由路由同步外掛呼叫 `setCurrent`；在 `SUBJECT_SWITCH_STAY_ROUTES` 的頁面由頂部列選單呼叫 `setCurrent`。程式碼不變。
+- `WatchHistoryTab.vue`：
+  - 取得 `useCurrentSubjectStore()`；`hasCurrent` 為 true 時才篩選，false 時（尚未選定科目）行為與現在完全相同。
+  - `fetchHistory` 的 payload：`hasCurrent` 時 `subject_string` 一律為 `[subjectId]`。有關鍵字、且 `courseCache.getSubjectStringsByKeyword(keyword)` 回傳非空陣列但不含 `subjectId` 時，不送請求，直接把清單設為空陣列、`totalRecords` 與 `firstRecordOffset` 設為 0（關鍵字與當前科目沒有交集）；關鍵字沒有比對到任何科目時維持現行行為（忽略關鍵字）。
+  - 回應的前端篩選：`hasCurrent` 時在既有的 `courseCache.getNames(...)` 條件之外再要求 `String(item.course_seq) === classId`（同一個科目代碼可能出現在多個班級），沿用既有的 `filteredCount` 修正總筆數。
+  - `watch(() => [store.classId, store.subjectId])`：任一改變時回到第一頁（`currentPage = 1`、`firstRecordOffset = 0`），以目前的日期與關鍵字重新載入。
+  - 過期的回應：快速切換科目、翻頁或篩選時，只採用最後一次請求的回應。`fetchHistory` 每次呼叫遞增一個序號，回應（成功或失敗）回來時序號不是最新的就直接 return，不改清單、總筆數、分頁與 `loading`（`AnnouncementsDialog.vue` 的做法）。
+  - template、樣式與「繼續觀看」的行為不變。
+- 接受的限制：同一科目在其他班級的紀錄會在前端濾掉，該頁顯示的筆數可能少於每頁筆數（既有的過期紀錄篩選也有同樣情況）。
+- `DiagnosisTab.vue`：
+  - 刪除 template 的「班級切換按鈕組」（`<!-- 班級切換按鈕組 -->` 註解與 `.course-selector-buttons` 整個 div）以及 `<style>` 中 `.course-selector-buttons` 的規則；其他 template 與樣式不動（`selectedCourseName` 的 Tag 保留，顯示目前報告的班級）。
+  - `selectedCourseSeq` 改為 computed：`courseList` 中有 `seq === Number(currentSubjectStore.classId)` 的班級時取這個班級；否則（尚未選定科目，或當前班級不在清單內）取 `courseList` 第一個班級（現行的預設）；清單為空時為 `null`。
+  - 每次 `selectedCourseSeq` 變成新的非 `null` 值時呼叫一次 `fetchRadarData()`，同一個值不重複請求；清單載入後為 `null` 時 `isLoading` 設為 false（現行的空狀態）。`loadCourseList` 與 `isSyncing` 的 watch 依此調整，其餘行為不變。
+  - 過期的回應：`fetchRadarData` 用遞增序號，回應（成功或失敗）時序號不是最新的就直接 return，不改資料與 `isLoading`。
+  - 雷達圖、洞察、統計數字與 PDF 相關程式不動。
+- 接受的限制：頂部列只切換「當前課程」而尚未選科目時，store 不變，報告與觀看紀錄要等選了科目才更新（`selectCourse` 不寫 store 的既有契約）。
+
+- [ ] **Step 1：** 依上述契約修改四個檔案；維持各檔的行尾與縮排慣例（`WatchHistoryTab.vue` 與 `DiagnosisTab.vue` 是 4 空格縮排）。
+- [ ] **Step 2：** `node_modules/.bin/eslint` 四個檔案 0 錯誤、警告不增加。不得執行 vitest 或 `nuxt build`。
+
+### Task 5.4：導覽與影片框測試（單元 5C，test-writer / sonnet）
+
+**Files:**
+- Modify: `tests/unit/constants/navigation.test.ts`
+- Modify: `tests/unit/components/AppSidebar.test.ts`
+- Create: `tests/unit/styles/playerDesktopFill.test.ts`
+
+- [ ] **Step 1：** `navigation.test.ts`：預期的 key 清單拿掉 `'my-courses'`，`player` 以外的項目數由 7 改為 6；加一個案例：`NAV_ITEMS` 沒有 `to: '/myCourses'` 的項目，且 `DIALOG_LANDING_ROUTE` 仍是 `'/myCourses'`。
+- [ ] **Step 2：** `AppSidebar.test.ts`：導覽項目數由 8 改為 7（測試名稱一起改）；原本用 `nav-my-courses` 驗證「不是目前頁面」的斷言改用另一個非目前頁面的項目，斷言強度不變；加一個案例：側邊欄沒有 `nav-my-courses`，也沒有文字為「我的課程」的連結。
+- [ ] **Step 3：** `playerDesktopFill.test.ts`：讀取兩個 SFC 的 `<style>`（沿用 `playerStacking.test.ts` 的讀檔與編譯方式），檢查：`PlayerToolArea.vue` 有 `@media (min-width: 1024px)` 規則，`.player-tool-area:not(.is-tools-hidden)` 為 `width: 100%`，其中的 `.tool-stage` 為 `aspect-ratio: 1 / 1` 與上述 `max-height` 公式；媒體查詢外的 `.tool-stage` 仍是 `aspect-ratio: 16 / 9`，根元素的寬度公式與 `.is-tools-hidden` 的寬度公式不變。`[id].vue` 有 `@media (min-width: 1024px)` 規則，選擇器含 `:not(.fake-fullscreen-mode)`、`:not(.is-theater)` 與 `:not(.vjs-fullscreen)`，宣告為 `height: 100% !important` 與 `aspect-ratio: auto`，`.video-wrapper` 為 `height: 100%`；原本的 16:9 規則仍在。每個檢查要有一個「改掉就會失敗」的反例（對字串做最小修改後檢查器回報失敗）。
+- [ ] **Step 4：** 只執行這三個檔案與 `tests/unit/styles/playerStacking.test.ts`：`node_modules/.bin/vitest run <檔案…>`；`node_modules/.bin/eslint` 三個檔案 0 錯誤。不得執行 `nuxt build`。5A、5B 同時在改實作檔，測試執行時若實作尚未完成，回報哪些案例因此失敗。
+
+### Task 5.5：觀看紀錄篩選測試（單元 5D，test-writer / sonnet）
+
+**Files:**
+- Modify: `tests/unit/composables/useSubjectSwitcher.test.ts`
+- Modify: `tests/unit/components/WatchHistoryTab.test.ts`
+- Create: `tests/unit/components/DiagnosisTab.test.ts`
+
+- [ ] **Step 1：** `useSubjectSwitcher.test.ts`：既有案例不刪；「selectSubject 對有效科目呼叫 router.push 一次，且不直接改 store」限定為不在 `SUBJECT_SWITCH_STAY_ROUTES` 的路由。新增：`SUBJECT_SWITCH_STAY_ROUTES` 等於 `['/watch-history', '/learning-report']`；在 `/watch-history` 與 `/learning-report` 選有效科目時不呼叫 router、store 的 `classId` 與 `subjectId` 變為選單的班級與該科目；在 `/watch-history` 選過期或不存在的科目時 store 不變、router 不呼叫；`/favorites` 等其他頁面照舊導頁。
+- [ ] **Step 2：** `WatchHistoryTab.test.ts`：既有案例不刪。新增：
+  - 尚未選定科目時 payload 沒有 `subject_string`，所有班級的紀錄都顯示（與現在相同）。
+  - 選定 班級 1001／科目 X 時，payload 的 `subject_string` 為 `['X']`；回應中 `course_seq` 為 1002 的紀錄不顯示。
+  - 關鍵字比對到的科目不含 X 時不呼叫 API，清單為空、總筆數 0；比對結果含 X 時照常以 `['X']` 請求；比對不到任何科目時以 `['X']` 請求。
+  - store 的科目改變後重新請求一次、回到第一頁，payload 帶新科目。
+  - 兩個請求先後發出、先發的較晚回來時，畫面顯示後發請求的結果，`loading` 在後發請求完成時才變為 false。
+  - `getSubjectStringsByKeyword` 目前在 mock 中寫死為 `[]`，改為可由各測試覆寫（`beforeEach` 還原）。
+- [ ] **Step 2b：** 新檔 `tests/unit/components/DiagnosisTab.test.ts`（Files 加上這個檔案）：沒有班級按鈕（`.course-selector-buttons` 不存在）；store 的 `classId` 是清單中的班級時以該 `course_seq` 請求 `/radar/data`；store 尚未選定或班級不在清單內時以清單第一個班級請求；store 的班級改變時重新請求一次，班級不變（只換科目）時不重複請求；清單為空時不請求且不顯示載入中；先發的請求較晚回來時畫面顯示後發請求的結果。`/radar/data` 以 `vi.mock('~/composables/useBackendApi', …)` 替身，`useCourseCache` 依 `WatchHistoryTab.test.ts` 的方式替身。
+- [ ] **Step 3：** 只執行這三個檔案：`node_modules/.bin/vitest run <檔案…>`；`node_modules/.bin/eslint` 三個檔案 0 錯誤。不得執行 `nuxt build`。5B 同時在改實作檔，若實作尚未完成，回報哪些案例因此失敗。
+
+### Task 5.6：更新 CLAUDE.md（docs-writer / haiku，合併驗證通過後）
+
+**Files:**
+- Modify: `CLAUDE.md`
+
+- [ ] **Step 1：** 「Pages」一節中，句子 `Below 1024px it is a single column, and theatre mode leaves only the video.` 之後插入（同一段，前面一個空格）：
+
+  From 1024px up, outside theatre mode, the video frame fills the left column's width and is as tall as the viewport allows, so the button row ends 1rem above the bottom of the viewport, level with the side panel; when the column is narrower than that height the frame is at most square. The video is letterboxed inside the frame (the rules are in the `min-width: 1024px` blocks of `PlayerToolArea.vue` and `[id].vue`). Below 1024px and in theatre mode the frame is 16:9.
+
+- [ ] **Step 2：** 「App shell」一節中，句子 `The top-bar subject switcher and the sidebar's 觀看課程 link read that store; switching subject navigates to the player route and does not write the store directly.` 改為：
+
+  The top-bar subject switcher and the sidebar's 觀看課程 link read that store. Switching subject navigates to the player route and does not write the store directly, except on the pages in `SUBJECT_SWITCH_STAY_ROUTES` (`app/composables/useSubjectSwitcher.ts`, currently `/watch-history` and `/learning-report`), where it calls `setCurrent` and stays on the page. `WatchHistoryTab` lists only the current class and subject's records once a subject is chosen, and reloads when it changes. `DiagnosisTab` has no class buttons of its own: it reports on the current class, or on the first class when none is chosen.
+
+- [ ] **Step 3：** 其他文字不動；CLAUDE.md 維持 CRLF。
+
+### Task 5.7：波 5 合併驗證、提交與部署（主代理）
+
+- [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
+- [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
+- [ ] **Step 3：** code-reviewer（sonnet）審查合併後的 diff；deep-reviewer（opus）在 headless Chrome 量測 Task 5.2 Step 3 的尺寸，加上模擬全螢幕 390×844、原生全螢幕不受影響、工具面板蓋滿影片框、字幕縮放（`BaseVideoPlayer.vue` 既有的 ResizeObserver）在較高的播放器下是否正常、波 4 的設定選單上限在桌面不生效；並審查 Task 5.3 的 store 寫入例外與過期回應處理。
+- [ ] **Step 4：** Task 5.6 完成後，確認沒有秘密與 `.env` 值，再提交：`git add app/constants/navigation.ts app/components/player/PlayerToolArea.vue "app/pages/courses/[classId]/[id].vue" app/composables/useSubjectSwitcher.ts app/components/student-area/WatchHistoryTab.vue app/components/student-area/DiagnosisTab.vue app/stores/currentSubject.ts tests/unit/constants/navigation.test.ts tests/unit/components/AppSidebar.test.ts tests/unit/styles/playerDesktopFill.test.ts tests/unit/composables/useSubjectSwitcher.test.ts tests/unit/components/WatchHistoryTab.test.ts tests/unit/components/DiagnosisTab.test.ts CLAUDE.md`，提交訊息 `feat: fill the desktop video frame, drop 我的課程 and follow the top-bar subject on two student pages`。
+- [ ] **Step 5：** 推送分支；依部署流程把 `20261015002`（波 4、波 5）部署到 `.96`。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -743,6 +913,10 @@ git commit -m "fix: cap the player settings menu height so its header stays on s
 | P9 | 快捷鍵在工具面板與 AI 面板的輸入框內不觸發 | 1366 | 1 |
 | P10 | 切換課堂：課堂清單鎖定、續播位置、進度儲存、收藏與現在相同；目前課堂以標記色顯示 | 1366 | 1、2 |
 | P11 | 開啟播放器設定選單與「播放速度」子選單：標題列（返回）在畫面內，選項在選單內捲動，捲到底時頁面不跟著捲；選 2x 生效；字體大小子選單的滑桿可用；1366×768 的選單外觀與修改前相同 | 390×844、360×780、1366×768 | 4 |
+| P12 | 桌面影片框：填滿影片欄寬度，按鈕列底邊距視窗底部 1rem、與右側面板底邊對齊；影片在框內加黑邊；工具面板蓋滿影片框；1024×768 右側面板展開時影片框為正方形、收合後貼底；劇院模式、模擬全螢幕與 390 寬維持原樣 | 1920×1080、1366×768、1024×768、390×844 | 5 |
+| P13 | 側邊欄與手機抽屜沒有「我的課程」；登入後仍落在課程列表；尚未選科目時「觀看課程」仍回到課程列表 | 1366、390 | 5 |
+| P14 | 觀看紀錄：頂部列選定科目後只列出該班級該科目的紀錄；在觀看紀錄頁切換科目時留在頁面並重新載入；關鍵字、日期與分頁仍可用；在其他頁面切換科目照舊跳到看課頁 | 1366 | 5 |
+| P15 | 學習報告：沒有班級按鈕；報告與 Tag 顯示頂部列的當前班級；在學習報告頁切換到另一班級的科目時留在頁面、報告換成該班級；尚未選科目時顯示第一個班級 | 1366、390 | 5 |
 
 ## 標準格式
 
