@@ -1392,6 +1392,16 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 
 驗收同 Task 7.1／7.2（各自的檔案 eslint 0 錯誤、`DiagnosisTab.test.ts` 全部通過、不執行 `nuxt build`）；合併驗證併入 Task 7.3。
 
+### Task 7.5：列印時單科要點掌握度卡片內容消失（波 7 headless 量測的回歸；單元 7E implementer／sonnet、7F test-writer／sonnet，並行）
+
+**問題（2026-10-15 以 `page.pdf()` 量測，1024 與 1920 寬相同）：** Task 7.1 讓 `.report-card` 可以跨頁後，學習診斷分頁的「單科要點掌握度」卡片在 PDF 中只剩第一頁底部的空框與第二頁的標題，「即將推出」與說明文字在整份 PDF 中都不見了（修改前整張卡片移到第二頁、內容完整）。原因是 Chromium 分頁切割 `.learning-grid` 格子內 `display: flex` 的 `.report-card` 時，`break-inside: avoid` 的 `.coming-soon` 被推出卡片而遺失。實驗：列印時 `.report-card { display: block }` 後卡片完整移到第二頁（與修改前相同），診斷分析（20 張洞察卡，第一頁 6 張、沒有被切開的卡片）、差距分析（54 列、第一頁 10 列）與學習診斷的雷達圖結果都不變。只對 `.learning-grid > .report-card` 設 `break-inside: avoid` 也能修，但只要卡片內容超過一頁，同樣的機制又會出現，所以採用 `display: block`。
+
+**契約（凍結，7E 只改 `app/components/student-area/DiagnosisTab.vue` 的 `@media print` 區塊）：** 列印時的 `.report-card` 規則加上 `display: block;`（保留 `box-shadow: none`，不加 `break-inside: avoid`），並以中文註解說明：卡片是 flex 欄時 Chromium 跨頁切割會讓不跨頁的內容消失，列印時是單欄，`flex: 1` 不需要。其他不動。
+
+**測試（7F，只改 `tests/unit/components/DiagnosisTab.test.ts` 的 `describe('列印時的雷達圖尺寸')` 裡的列印樣式案例）：** 新增斷言：`@media print` 區塊中 `.report-card` 的規則有 `display: block`，且仍沒有 `break-inside: avoid`。既有案例不刪不改。
+
+驗收同 Task 7.1／7.2；合併驗證併入 Task 7.3，並以同一套 headless 工具重跑全部情境，確認學習診斷的兩張卡片內容完整。
+
 ### Task 7.3：波 7 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** `git status` 與 diff：只有上述兩個檔案，各自只被一個單元修改。
