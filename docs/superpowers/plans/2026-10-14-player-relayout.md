@@ -932,6 +932,67 @@ code-reviewer 的 F1（medium）、F3、F4、F5 一起修；F2（尾斜線）不
 - [ ] **Step 5b（合併驗證結果，2026-10-15）：** 修正輪後 eslint 0 錯誤／215 警告、vitest 57 檔 1226 測試全過、`nuxt build` 成功；修正輪的 code-reviewer 只有兩個 nit（`playerDesktopFill.test.ts` 的 `mutated()` 註解與程式不一致；登出案例沒有呼叫 `logout()` 本身），留作後續。deep-reviewer：影片框尺寸符合本計畫，模擬全螢幕、原生全螢幕、劇院模式、手機與 1023px 與修改前逐值相同，工具面板蓋滿影片框，設定選單上限在桌面不生效，三個學員頁沒有顯示錯誤科目的路徑。待使用者決定（部署前）：F1（medium）桌面 16:9 影片的字幕在控制列隱藏時整行落在影片下方的黑邊（1920、1366、1280、1024 都是），要修須改 `BaseVideoPlayer.vue` 的字幕定位（依影片實際畫面計算黑邊高度）；F2（low）浮水印隨機位置有 9–21% 完全落在黑邊。其他 low／nit（尾斜線比對、只換課程不換科目時內容不變、跳頁時多一次請求、下架科目）接受或留作後續。
 - [ ] **Step 6（主代理）：** 合併驗證同 Task 5.7 Step 1–3（檢查代理重跑 eslint、全部 vitest、單獨 `nuxt build`；code-reviewer 審查修正輪的 diff），通過後接 Task 5.6、5.7 Step 4–5。
 
+### Task 5.9：字幕留在影片畫面內（使用者 2026-10-15 追加：「先修字幕落在黑邊的問題，再部署 .96」）
+
+深度審查 F1：桌面影片框不是 16:9 後，16:9 影片上下有黑邊；字幕以播放器底邊定位（控制列顯示時 `bottom: 10%`，播放中且使用者未操作時 `bottom: 12px`），在 1920、1366、1280、1024 整行落在下方黑邊。直向模擬全螢幕原本也有同樣情況。規格硬性限制第 4 項已加上這一項允許的修改。浮水印（F2）不在本 Task 範圍。
+
+做法：依播放器尺寸與影片原始比例算出影片畫面底邊到播放器底邊的距離（下方黑邊高度），以 CSS 變數 `--subtitle-picture-bottom` 傳給字幕疊層；三條既有的字幕 `bottom` 規則改為「原本的值」與「黑邊高度 + 12px」取較大者（控制列隱藏時直接用「黑邊高度 + 12px」）。沒有黑邊時（16:9 影片在 16:9 播放器，例如手機、平板、劇院模式）結果與現在完全相同。
+
+**單元 5G（implementer / sonnet）**
+
+**Files:**
+- Create: `app/utils/subtitlePosition.ts`
+- Modify: `app/components/player/BaseVideoPlayer.vue`（只有下列三處）
+
+**凍結的介面：`app/utils/subtitlePosition.ts`**
+
+```ts
+/**
+ * 影片畫面底邊到播放器底邊的距離（px），即 object-fit: contain 時下方黑邊的高度
+ * 影片原始尺寸不可用（尚未載入中繼資料）時以 16:9 計算
+ *
+ * @param playerWidth 播放器寬度（px）
+ * @param playerHeight 播放器高度（px）
+ * @param videoWidth 影片原始寬度（HTMLVideoElement.videoWidth）
+ * @param videoHeight 影片原始高度（HTMLVideoElement.videoHeight）
+ * @returns 下方黑邊高度（px，四捨五入到小數一位，不小於 0）；播放器尺寸不是正的有限數值時回傳 0
+ */
+export function getPictureBottomInset(
+  playerWidth: number,
+  playerHeight: number,
+  videoWidth: number,
+  videoHeight: number,
+): number
+```
+
+實作：播放器寬或高不是正的有限數值時回傳 0；`videoWidth`、`videoHeight` 都是正的有限數值時 `ratio = videoHeight / videoWidth`，否則 `ratio = 9 / 16`；`pictureHeight = Math.min(playerHeight, playerWidth * ratio)`；回傳 `Math.max(0, Math.round(((playerHeight - pictureHeight) / 2) * 10) / 10)`。
+
+**`BaseVideoPlayer.vue` 的修改：**
+
+- [ ] **Step 1（template）：** 字幕疊層 `.custom-subtitle-overlay` 的 `:style` 由 `{ fontSize: … }` 改為同時帶 `'--subtitle-picture-bottom': `${subtitlePictureBottom}px``，其他不變。
+- [ ] **Step 2（script）：**
+  - 匯入 `getPictureBottomInset`；在 `playerHeight` 宣告附近新增 `const subtitlePictureBottom = ref(0) // 影片畫面下方黑邊高度（px），字幕依此上移`。
+  - `measurePlayerHeight()` 的既有邏輯不變，在同一個 if 區塊內（寬高有效時）再計算：取 `el.querySelector('video')`，`subtitlePictureBottom.value = getPictureBottomInset(width, height, video?.videoWidth ?? 0, video?.videoHeight ?? 0)`。函式上方的註解補一句說明。
+  - 在建立 `playerResizeObserver` 的區塊之後新增一行 `player.on('loadedmetadata', () => measurePlayerHeight())`（影片原始比例要到載入中繼資料後才知道；切換畫質時也會再觸發），加一行註解。既有的 `loadedmetadata` 處理（續播、emit）不修改。
+- [ ] **Step 3（style）：** 只改三條既有規則的 `bottom`，其他宣告與註解不動：
+  - `.custom-subtitle-overlay`（約第 1943 行）：`bottom: 10%;` 改為 `bottom: max(10%, calc(var(--subtitle-picture-bottom, 0px) + 12px));`
+  - `@media (max-width: 640px)` 的「10. 字幕定位」：`bottom: 54px !important;` 改為 `bottom: max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;`
+  - `.video-js.vjs-has-started.vjs-user-inactive.vjs-playing .custom-subtitle-overlay`：`bottom: 12px !important;` 改為 `bottom: calc(var(--subtitle-picture-bottom, 0px) + 12px) !important;`
+  - 第一條規則上方加一行註解：字幕以影片畫面（不是播放器）的底邊為準，`--subtitle-picture-bottom` 由 script 設定。
+- [ ] **Step 4：** `node_modules/.bin/eslint` 兩個檔案 0 錯誤、警告不增加；`diff` 確認 `BaseVideoPlayer.vue` 只有上述三處；維持各檔行尾（`BaseVideoPlayer.vue` 為 CRLF，新檔 LF）。不得執行 vitest 或 `nuxt build`。
+
+**單元 5H（test-writer / sonnet）**
+
+**Files:**
+- Create: `tests/unit/utils/subtitlePosition.test.ts`
+- Create: `tests/unit/components/BaseVideoPlayerSubtitlePosition.test.ts`
+
+- [ ] **Step 1：** util 測試（預期值手算）：1308×936 播放器、1920×1080 影片 → 100.1（畫面高 735.75，(936−735.75)/2=100.125→100.1）；754×624、1920×1080 → 99.9（畫面 424.125，(624−424.125)/2=99.9375→99.9）；412×412、16:9 → 90.1（畫面 231.75，(412−231.75)/2=90.125→90.1）；16:9 播放器 1280×720、16:9 影片 → 0；4:3 影片 640×480 在 1308×936 → 0（畫面高 981 > 936，取 936，左右黑邊）；videoWidth 或 videoHeight 為 0、NaN → 以 16:9 計算；播放器寬或高為 0、負數、NaN、Infinity → 0；直向 390×844、16:9 → 312.3。
+- [ ] **Step 2：** 元件測試（沿用 `BaseVideoPlayerSubtitleScale.test.ts` 的 Video.js 替身方式）：播放器根元素尺寸 1308×936、`<video>` 的 `videoWidth`／`videoHeight` 為 1920／1080 時，字幕疊層的行內 style 有 `--subtitle-picture-bottom: 100.1px`（依 Step 1 的實際值）；ResizeObserver 回呼改尺寸後更新；觸發 `loadedmetadata` 後依新的影片尺寸更新；沒有黑邊時為 `0px`；既有的字幕縮放（font-size）不受影響。另以讀取 `<style>` 的靜態檢查確認三條 `bottom` 規則為 Step 3 的新值，且全檔沒有其他設定 `.custom-subtitle-overlay` 的 `bottom` 的規則；每個靜態檢查附反例。
+- [ ] **Step 3：** 只執行這兩個檔案與既有的 `tests/unit/components/BaseVideoPlayerSubtitleScale.test.ts`；eslint 兩個新檔 0 錯誤。不得執行 `nuxt build`。
+
+**合併驗證（主代理）：** 同 Task 5.7 Step 1–3：檢查代理重跑 eslint、全部 vitest、單獨 `nuxt build`；code-reviewer 審查；deep-reviewer 以 headless Chrome 量測 1920×1080、1366×768、1280×720、1024×768（展開與收合）、劇院模式、390×844、模擬全螢幕 390×844 直向與 844×390 橫向，16:9 與 4:3 影片，控制列顯示與隱藏時字幕上下緣與影片畫面底邊的關係（應在畫面內）、字幕與控制列不重疊，沒有黑邊的情境與修改前逐值相同。通過後提交（訊息 `fix: keep subtitles on the video picture when the player is letterboxed`）、推送，再依部署流程部署 `20261015002` 到 `.96`（使用者已在要求本修正時一併指示部署）。
+
 ---
 
 ## 手動檢查
