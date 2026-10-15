@@ -252,6 +252,93 @@ describe('useSubjectSwitcher', () => {
     expect(switcher.selectedSubjectId.value).toBe('')
   })
 
+  describe('選中班級存在 store', () => {
+    it('selectCourse 後 store 的 selectedClassId 為新班級，classId 與 subjectId 不變', () => {
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      subjectStore.setCurrent('1001', 'SUB-A')
+      const switcher = useSubjectSwitcher()
+
+      switcher.selectCourse('1002')
+
+      expect(subjectStore.selectedClassId).toBe('1002')
+      expect(subjectStore.classId).toBe('1001')
+      expect(subjectStore.subjectId).toBe('SUB-A')
+    })
+
+    it('兩個 useSubjectSwitcher 實例共用同一個選中班級', () => {
+      useCourseStore().courses = COURSES
+      useCurrentSubjectStore().setCurrent('1001', 'SUB-A')
+      const first = useSubjectSwitcher()
+      const second = useSubjectSwitcher()
+
+      first.selectCourse('1002')
+
+      expect(second.selectedClassId.value).toBe('1002')
+      expect(second.subjectOptions.value.map((o) => o.value)).toEqual(['SUB-M'])
+
+      second.selectCourse('1001')
+      expect(first.selectedClassId.value).toBe('1001')
+    })
+
+    it('寫入 selectedClassId.value 會寫進 store', () => {
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      const switcher = useSubjectSwitcher()
+
+      switcher.selectedClassId.value = '1002'
+
+      expect(subjectStore.selectedClassId).toBe('1002')
+      expect(subjectStore.classId).toBe('')
+    })
+
+    it('在 store 直接 selectClass 後，已建立的 switcher 讀到新班級', () => {
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      subjectStore.setCurrent('1001', 'SUB-A')
+      const switcher = useSubjectSwitcher()
+
+      subjectStore.selectClass('1002')
+
+      expect(switcher.selectedClassId.value).toBe('1002')
+      expect(switcher.selectedSubjectId.value).toBe('')
+    })
+
+    it('在 stay 頁面選科目：以選中班級呼叫 setCurrent，selectedClassId 與 classId 一致', () => {
+      setRoute('/learning-report')
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      subjectStore.setCurrent('1001', 'SUB-A')
+      const setCurrentSpy = vi.spyOn(subjectStore, 'setCurrent')
+      const switcher = useSubjectSwitcher()
+      switcher.selectCourse('1002')
+
+      switcher.selectSubject('SUB-M')
+
+      expect(setCurrentSpy).toHaveBeenCalledTimes(1)
+      expect(setCurrentSpy).toHaveBeenCalledWith('1002', 'SUB-M')
+      expect(subjectStore.selectedClassId).toBe('1002')
+      expect(subjectStore.classId).toBe('1002')
+      expect(mockPush).not.toHaveBeenCalled()
+    })
+
+    it('在其他頁面選科目：以選中班級導頁，store 的 classId 不變、selectedClassId 保留', () => {
+      setRoute('/my-notes')
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      subjectStore.setCurrent('1001', 'SUB-A')
+      const switcher = useSubjectSwitcher()
+      switcher.selectCourse('1002')
+
+      switcher.selectSubject('SUB-M')
+
+      expect(mockPush).toHaveBeenCalledTimes(1)
+      expect(mockPush).toHaveBeenCalledWith('/courses/1002/SUB-M')
+      expect(subjectStore.classId).toBe('1001')
+      expect(subjectStore.selectedClassId).toBe('1002')
+    })
+  })
+
   describe('ensureLoaded', () => {
     it('hasFetched 為假時呼叫 fetchCourses 一次', async () => {
       const courseStore = useCourseStore()

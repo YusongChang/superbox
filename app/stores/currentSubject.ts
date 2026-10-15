@@ -12,6 +12,8 @@ import { useCourseStore } from '~/stores/course'
  *   在 SUBJECT_SWITCH_STAY_ROUTES 的頁面（觀看紀錄、我的收藏、學習報告）由頂部列選單呼叫 setCurrent。
  * - 其他頁面的頂部列選單切換科目時以 router.push(playerPathOf(...)) 導頁，
  *   不直接改這裡的狀態，讓網址保持為唯一事實來源。
+ * - selectedClassId 是頂部列選單目前選中的班級；只選班級不會改變 classId / subjectId，
+ *   學習報告用它決定要看哪個班級。不持久化，初始值與 classId 同步。
  * - 班級與科目資料一律來自 courseStore.courses（/course/list），此處不存副本。
  */
 export const useCurrentSubjectStore = defineStore('currentSubject', () => {
@@ -20,6 +22,14 @@ export const useCurrentSubjectStore = defineStore('currentSubject', () => {
 
     /** 科目代碼（ApiSubject.SubjectString） */
     const subjectId = ref('')
+
+    /** 頂部列選單目前選中的班級（CourseSeq）；不持久化 */
+    const selectedClassId = ref(classId.value)
+
+    // 還原持久化狀態（外掛直接寫入 state）或直接改 classId 時也同步
+    watch(classId, (value) => {
+        selectedClassId.value = value
+    }, { flush: 'sync' })
 
     const courseStore = useCourseStore()
 
@@ -53,21 +63,30 @@ export const useCurrentSubjectStore = defineStore('currentSubject', () => {
     function setCurrent(newClassId: string | number, newSubjectId: string) {
         classId.value = String(newClassId)
         subjectId.value = newSubjectId
+        selectedClassId.value = classId.value
+    }
+
+    /** 只更新選單選中的班級，不改變當前班級與科目 */
+    function selectClass(newClassId: string | number) {
+        selectedClassId.value = String(newClassId)
     }
 
     function clear() {
         classId.value = ''
         subjectId.value = ''
+        selectedClassId.value = ''
     }
 
     return {
         classId,
         subjectId,
+        selectedClassId,
         currentCourse,
         currentSubject,
         hasCurrent,
         playerPath,
         setCurrent,
+        selectClass,
         clear,
     }
 }, {

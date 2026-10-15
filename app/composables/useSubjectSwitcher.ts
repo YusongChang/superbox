@@ -23,14 +23,11 @@ export function useSubjectSwitcher() {
   const courseStore = useCourseStore()
   const currentSubjectStore = useCurrentSubjectStore()
 
-  /** 選單目前選中的班級；初始值為 store 的 classId，之後跟著 store 同步 */
-  const selectedClassId = ref<string>(currentSubjectStore.classId)
-  watch(
-    () => currentSubjectStore.classId,
-    (value) => {
-      selectedClassId.value = value
-    },
-  )
+  /** 選單目前選中的班級；存在 store 裡，換頁後仍保留，只選班級不會改變當前科目 */
+  const selectedClassId = computed<string>({
+    get: () => currentSubjectStore.selectedClassId,
+    set: (value) => currentSubjectStore.selectClass(value),
+  })
 
   const courseOptions = computed<SwitcherOption[]>(() =>
     courseStore.courses.map((course) => ({
@@ -58,7 +55,7 @@ export function useSubjectSwitcher() {
 
   /** 只更新選單的班級，不導頁 */
   function selectCourse(classId: string) {
-    selectedClassId.value = classId
+    currentSubjectStore.selectClass(classId)
   }
 
   /** 導向該科目的看課頁（在留在原頁的頁面則只更新當前科目）；科目不存在或已過期時不動作 */

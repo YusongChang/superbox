@@ -210,12 +210,12 @@ const courseList = ref<CachedCourseItem[]>([])
 const isLoading = ref(true)
 const radarItems = ref<RadarItem[]>([])
 
-// 報告的選課序：依頂部列的當前班級；尚未選定或當前班級不在清單內時取第一個班級
+// 報告的選課序：跟隨頂部列選的班級（只選了班級、尚未選科目時也算）；尚未選定或該班級不在清單內時取第一個班級
 const selectedCourseSeq = computed<number | null>(() => {
     const firstCourse = courseList.value[0]
     if (!firstCourse) return null
     const current = courseList.value.find(
-        (c: CachedCourseItem) => c.seq === Number(currentSubjectStore.classId)
+        (c: CachedCourseItem) => c.seq === Number(currentSubjectStore.selectedClassId)
     )
     return (current ?? firstCourse).seq
 })

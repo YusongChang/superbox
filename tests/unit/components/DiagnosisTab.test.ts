@@ -1189,6 +1189,68 @@ describe('DiagnosisTab - 學習報告新版面', () => {
     })
   })
 
+  describe('依頂部列選中的班級', () => {
+    const lastPayload = () => radarRequests().at(-1)![1] as Record<string, unknown>
+    const tag = (wrapper: VueWrapper) => byId(wrapper, 'report-course-tag').text().trim()
+
+    it('setCurrent 到班級 A：以 A 的 course_seq 請求，標頭顯示 A 的班級名稱', async () => {
+      useCurrentSubjectStore().setCurrent('1002', 'SUB-M')
+      mockPost.mockResolvedValue(reportOk([reportItem()]))
+      const wrapper = await mountReport()
+
+      expect(radarRequests()).toHaveLength(1)
+      expect(lastPayload()).toEqual({ studentpid: 'S-001', course_seq: 1002 })
+      expect(tag(wrapper)).toBe('高中數學')
+    })
+
+    it('之後只 selectClass(B)、不選科目：以 B 的 course_seq 重新請求，標頭換成 B', async () => {
+      const store = useCurrentSubjectStore()
+      store.setCurrent('1001', 'SUB-A')
+      mockPost.mockResolvedValue(reportOk([reportItem()]))
+      const wrapper = await mountReport()
+      expect(radarRequests()).toHaveLength(1)
+      expect(tag(wrapper)).toBe('高中英文')
+
+      store.selectClass('1003')
+      await flushPromises()
+
+      expect(radarRequests()).toHaveLength(2)
+      expect(lastPayload()).toEqual({ studentpid: 'S-001', course_seq: 1003 })
+      expect(tag(wrapper)).toBe('高中國文')
+      // 只選班級不改當前科目
+      expect(store.classId).toBe('1001')
+      expect(store.subjectId).toBe('SUB-A')
+    })
+
+    it('完全沒有當前科目時，selectClass 也會讓報告換班級', async () => {
+      const store = useCurrentSubjectStore()
+      mockPost.mockResolvedValue(reportOk([reportItem()]))
+      const wrapper = await mountReport()
+      expect(lastPayload()).toEqual({ studentpid: 'S-001', course_seq: 1001 })
+
+      store.selectClass(1002)
+      await flushPromises()
+
+      expect(radarRequests()).toHaveLength(2)
+      expect(lastPayload()).toEqual({ studentpid: 'S-001', course_seq: 1002 })
+      expect(tag(wrapper)).toBe('高中數學')
+    })
+
+    it('selectClass 到不在清單內的值：回到第一個班級', async () => {
+      const store = useCurrentSubjectStore()
+      store.setCurrent('1002', 'SUB-M')
+      mockPost.mockResolvedValue(reportOk([reportItem()]))
+      const wrapper = await mountReport()
+      expect(tag(wrapper)).toBe('高中數學')
+
+      store.selectClass('9999')
+      await flushPromises()
+
+      expect(lastPayload()).toEqual({ studentpid: 'S-001', course_seq: 1001 })
+      expect(tag(wrapper)).toBe('高中英文')
+    })
+  })
+
   describe('分頁鍵盤：修飾鍵不攔截', () => {
     /** 直接派發可取消的 keydown，才能檢查 defaultPrevented */
     const press = async (

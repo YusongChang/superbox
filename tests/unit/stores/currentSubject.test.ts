@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { createApp, nextTick } from 'vue'
+import { createPersistedState } from 'pinia-plugin-persistedstate'
 import { setActivePinia, createPinia } from 'pinia'
 import { useCurrentSubjectStore, playerPathOf } from '~/stores/currentSubject'
 import { useCourseStore } from '~/stores/course'
@@ -116,5 +118,111 @@ describe('Current Subject Store', () => {
 
   it('playerPathOf 組出看課頁路徑', () => {
     expect(playerPathOf(5, 'X')).toBe('/courses/5/X')
+  })
+
+  describe('selectedClassId（頂部列選中的班級）', () => {
+    it('初始值等於 classId（空字串）', () => {
+      const store = useCurrentSubjectStore()
+      expect(store.selectedClassId).toBe('')
+      expect(store.selectedClassId).toBe(store.classId)
+    })
+
+    it('selectClass 只改 selectedClassId，不動 classId、subjectId、hasCurrent 與 playerPath', () => {
+      const store = useCurrentSubjectStore()
+      store.setCurrent('1001', 'SUB-A')
+
+      store.selectClass('1002')
+
+      expect(store.selectedClassId).toBe('1002')
+      expect(store.classId).toBe('1001')
+      expect(store.subjectId).toBe('SUB-A')
+      expect(store.hasCurrent).toBe(true)
+      expect(store.playerPath).toBe('/courses/1001/SUB-A')
+    })
+
+    it('selectClass 收到數字時轉成字串', () => {
+      const store = useCurrentSubjectStore()
+      store.selectClass(1002)
+      expect(store.selectedClassId).toBe('1002')
+      expect(typeof store.selectedClassId).toBe('string')
+    })
+
+    it('尚未選定科目時 selectClass 也不會讓 hasCurrent 變真', () => {
+      const store = useCurrentSubjectStore()
+      store.selectClass('1002')
+      expect(store.classId).toBe('')
+      expect(store.hasCurrent).toBe(false)
+      expect(store.playerPath).toBe('/myCourses')
+    })
+
+    it('setCurrent 後 selectedClassId 等於新班級', () => {
+      const store = useCurrentSubjectStore()
+      store.setCurrent(1001, 'SUB-A')
+      expect(store.selectedClassId).toBe('1001')
+
+      store.setCurrent('1002', 'SUB-M')
+      expect(store.selectedClassId).toBe('1002')
+      expect(store.classId).toBe('1002')
+    })
+
+    it('先 selectClass 到別班，再 setCurrent 回同一個 classId：selectedClassId 回到該班級', () => {
+      const store = useCurrentSubjectStore()
+      store.setCurrent('1001', 'SUB-A')
+      store.selectClass('1002')
+      expect(store.selectedClassId).toBe('1002')
+
+      store.setCurrent('1001', 'SUB-B')
+
+      expect(store.classId).toBe('1001')
+      expect(store.selectedClassId).toBe('1001')
+    })
+
+    it('clear 後 selectedClassId 為空字串', () => {
+      const store = useCurrentSubjectStore()
+      store.setCurrent('1001', 'SUB-A')
+      store.selectClass('1002')
+
+      store.clear()
+
+      expect(store.selectedClassId).toBe('')
+      expect(store.classId).toBe('')
+    })
+
+    it('直接改 classId 時 selectedClassId 同步（立即生效，不必等 nextTick）', () => {
+      const store = useCurrentSubjectStore()
+      store.classId = 'x'
+      expect(store.selectedClassId).toBe('x')
+    })
+
+    it('以 $patch 改 classId 時 selectedClassId 同步', () => {
+      const store = useCurrentSubjectStore()
+      store.selectClass('1002')
+
+      store.$patch({ classId: '1003', subjectId: 'SUB-Z' })
+
+      expect(store.selectedClassId).toBe('1003')
+    })
+
+    it('持久化只含 classId 與 subjectId，不含 selectedClassId', async () => {
+      localStorage.removeItem('currentSubject')
+      const pinia = createPinia()
+      pinia.use(createPersistedState())
+      createApp({ render: () => null }).use(pinia)
+      setActivePinia(pinia)
+      const store = useCurrentSubjectStore()
+
+      store.setCurrent('1001', 'SUB-A')
+      store.selectClass('1002')
+      await nextTick()
+
+      const raw = localStorage.getItem('currentSubject')
+      expect(raw).not.toBeNull()
+      const saved = JSON.parse(raw!)
+      expect(Object.keys(saved).sort()).toEqual(['classId', 'subjectId'])
+      expect(saved.classId).toBe('1001')
+      expect(saved.subjectId).toBe('SUB-A')
+      expect(saved).not.toHaveProperty('selectedClassId')
+      localStorage.removeItem('currentSubject')
+    })
   })
 })
