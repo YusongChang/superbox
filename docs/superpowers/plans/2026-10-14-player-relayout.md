@@ -1235,6 +1235,49 @@ const resetReportData = () => {
 - [ ] **6I Step 3：** 新增：(a) A 成功後切到 B，B 的請求以 `defer()` 掛著時，三張統計卡為「0 堂」、有 `.loading-state`，B 回來後顯示 B 的數字；(b) A 的請求掛著時把 auth store 的 user 換成沒有 `studentpid`、切到 B，再讓 A 成功回來：統計卡與 `report-pr-total` 都不是 A 的值、沒有 `.loading-state`（驗證 `radarSeq++`）；(c) A 成功後移除 `studentpid` 再切到 B：三張卡為「0 堂」、有 `.empty-state`。加強：resize 案例改為取得 `addEventListener` 收到的 resize handler，斷言 `removeEventListener` 的 resize 呼叫中有同一個 handler；`success: false` 案例 spy `console.warn`（mockImplementation 靜音）並斷言被呼叫，afterEach 或 finally 還原；新增 Shift+← 仍切換分頁且被 `preventDefault` 的案例。只執行 `DiagnosisTab.test.ts`。
 合併後由檢查代理重跑 eslint、全部 vitest 與 `nuxt build`，code-reviewer 再看一次這一輪的 diff。這兩個檔案的修改併入學習報告那個提交。延後：`videoPicture.ts` 與 `subtitlePosition.ts` 的畫面計算重複（日後讓 `getPictureBottomInset` 改用 `getPictureBox`）。
 
+### Task 6.8：浮水印夾回的兩個回歸（波 6 深度審查 F1、F2；單元 6J implementer／sonnet、6K test-writer／sonnet，並行）
+
+學習報告與導覽已提交為 `f1c62b6`。深度審查實測到 Task 6.5 新增的下限夾回造成兩個回歸（HEAD 沒有）：
+
+- **F1（高）：只用 CSS 就能讓偵測永久停擺。** 浮水印比影片畫面高（例如 `transform: scale(30)`）時，上限等於 `watermarkArea.top`，可放範圍縮成一點；播放器尺寸只要來回變（例如 CSS 動畫改 padding），每秒都要夾回，`lastClampAt` 每秒重設，`shouldInspectWatermark` 一直回傳 false，所有偵測（隱藏、文字、顏色、裁切）與 MutationObserver 的節點移除偵測都不執行。實測 25 秒：HEAD 第 3 秒判定 `hidden`，修改後從未偵測。
+- **F2（中）：浮水印比畫面寬時誤判並強制登出。** 390×844 一般頁、4:3 影片、文字寬 430px：新的下限把 left 夾到畫面左緣（12.6%），浮水印在播放器內的比例 73%，低於 80% 門檻，約 2 秒後判定 `out-of-bounds`。HEAD 的 left 為 0，比例 83%。
+
+**Files:**
+- Modify: `app/components/player/BaseVideoPlayer.vue`（6J，只有下列兩處）
+- Modify: `tests/unit/components/BaseVideoPlayerWatermarkArea.test.ts`（6K）
+
+- [ ] **6J Step 1：`clampWatermarkPosition()` 依軸判斷放不放得進畫面。** 以 `nwPct = (nw / cRect.width) * 100`、`nhPct = (nh / cRect.height) * 100`：
+
+  ```ts
+  const fitsX = nwPct <= watermarkArea.width
+  const fitsY = nhPct <= watermarkArea.height
+  // 放得進畫面的軸限於畫面內；放不進的軸改用整個播放器（與修改前相同），避免範圍縮成一點而反覆夾回
+  const minLeftPct = fitsX ? watermarkArea.left : 0
+  const minTopPct = fitsY ? watermarkArea.top : 0
+  const maxLeftPct = fitsX ? watermarkArea.left + watermarkArea.width - nwPct : Math.max(0, 100 - nwPct)
+  const maxTopPct = fitsY ? watermarkArea.top + watermarkArea.height - nhPct : Math.max(0, 100 - nhPct)
+  ```
+
+  上限分支不變（`curLeft > maxLeftPct` 時寫入 `Math.floor(maxLeftPct * 10) / 10`）；下限分支改為 `else if (curLeft < minLeftPct)`，寫入 `Math.round(minLeftPct * 10) / 10`（top 同理）。其他不變。函式註解補一句放不進畫面的軸改用整個播放器。
+- [ ] **6J Step 2：夾回後的 1.5 秒只略過 `out-of-bounds`。** `shouldInspectWatermark` 刪除 `if (now - lastClampAt < WATERMARK_CLAMP_SETTLE_MS) return false` 一行，函式註解改為「應顯示、且迴圈顯示後已穩定」。`runWatermarkTick` 的判定改為：
+
+  ```ts
+  const reason = inspectWatermark(watermarkEl.value, watermarkContainer, watermarkExpectation)
+  // 位置 transition 期間（夾回後 1.5 秒）只略過超出範圍的判定，其他竄改照常偵測
+  const settling = now - lastClampAt < WATERMARK_CLAMP_SETTLE_MS
+  if (reason && !(reason === 'out-of-bounds' && settling)) {
+    handleTamperingDetected(reason)
+    return
+  }
+  ```
+
+  MutationObserver 仍呼叫 `shouldInspectWatermark`，因此節點移除偵測不再受夾回影響。`lastClampAt` 的宣告上方註解改為「上次夾回位置的時間；top/left 的 CSS transition 為 1s，故 1500ms 內不判定超出範圍」。`useWatermarkGuard.ts`、顯示時程、顏色、樣式、`updateWatermarkPosition`、`measurePlayerHeight`、字幕程式都不動。
+- [ ] **6J Step 3：** eslint 0 錯誤、警告不增加（48）；維持 CRLF；`diff` 只有上述兩處。以深度審查的 scratchpad 腳本（`scratchpad/w6/deep/wm/`：`buildcycle.cjs`、`runcycle.cjs`、`runattack.cjs`、`run6.cjs`；複製到 `scratchpad/w6/6J/` 後修改來源路徑）對實際元件重跑：攻擊情境（F1 的 CSS）在 5 秒內判定、F2 情境沒有誤判且 left 為 0%、週期模擬 0 次誤判、顯示中最長連續未偵測 ≤ 1 秒、Task 6.5 Step 5 的位置掃描都在畫面內（浮水印放得進畫面時）。不得執行 vitest 或 `nuxt build`。
+- [ ] **6K Step 1：** `BaseVideoPlayerWatermarkArea.test.ts` 新增：(a) 浮水印比畫面高（`getBoundingClientRect` 替身回傳很高的浮水印）且播放器尺寸在兩個值之間來回改變（ResizeObserver 多次觸發）、浮水印被設為 `visibility: hidden`：5 個 tick 內觸發竄改（以既有的可觀察行為判斷）；(b) 播放器 358×201.4、4:3 影片、浮水印寬 430px：left 夾到 0%（不是畫面左緣），數輪週期都不觸發竄改；(c) 浮水印放得進畫面時下限仍是畫面邊緣（既有案例保留）；(d) 夾回後 1.5 秒內，浮水印文字被改（或顏色被改）仍立即觸發，只有超出範圍的判定被略過；(e) 夾回後 1.5 秒內移除浮水印節點，MutationObserver 仍觸發 `missing`。既有案例不刪；只有與本契約衝突的斷言需要調整時才調整，並在報告中逐一說明。
+- [ ] **6K Step 2：** 只執行這個檔案與 `tests/unit/composables/useWatermarkGuard.test.ts`、`tests/unit/components/BaseVideoPlayerSubtitlePosition.test.ts`、`tests/unit/utils/videoPicture.test.ts`，另 `grep -rln "WATERMARK_CLAMP_SETTLE\|lastClampAt\|clampWatermark" tests` 找出其他相關測試一併執行；eslint 0 錯誤。6J 同時在改實作，若因實作尚未完成而失敗，稍候重跑一次再回報。
+
+合併後：檢查代理重跑 eslint、全部 vitest、`nuxt build`；deep-reviewer 以同一組攻擊、長文字與週期腳本對合併後的元件複驗；code-reviewer 看這一輪的 diff。浮水印提交的 `git add` 另加 `app/app.config.ts`（版本 `20261015003`，6G）與 `CLAUDE.md`（若有更新）。延後（後續項目）：深度審查 F3（洞察很多時列印第一頁幾乎全白，`break-inside: avoid` 改放在 `.insight-card` 與 `.pr-table tr`）、F4（≥ 1024px 列印時雷達圖維持螢幕尺寸，`beforeprint`／`afterprint` 呼叫 `chart.resize()`）、F5（1024–1280px 雷達圖太小）、`StudentAreaPage` 的白底外框造成卡片套卡片、洞察圖示缺 `aria-hidden`、`inspectWatermark` 本來就不檢查 `mix-blend-mode` 等效果。
+
 ### Task 6.3：波 6 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
