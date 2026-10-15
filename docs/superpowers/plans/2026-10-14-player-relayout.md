@@ -1304,6 +1304,20 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
   其他不動。eslint 0 錯誤、警告不增加；維持 CRLF；diff 只有這兩處；以深度審查的腳本（`scratchpad/w6/deep/wm/runattack4.cjs`、`runcycle.cjs`、`runattack2.cjs`，從工作樹的實際元件抽出函式）重跑：R1 在 20 秒內判定 `out-of-bounds`、週期模擬 0 次誤判、V1–V10 結果不變差。
 - [ ] **6K Step 3：** `BaseVideoPlayerWatermarkArea.test.ts` 新增：播放器高度在兩個值之間每秒交替（ResizeObserver）、浮水印在兩種尺寸下都放得進畫面但可放範圍不重疊（每個 tick 都夾回）、浮水印矩形移出播放器（`positionAware` 加偏移）：12 秒（穩定期加 10 秒）內觸發 `out-of-bounds`，且 10 秒前不觸發；單次夾回（既有 (d)）仍在 1.5 秒內略過、之後判定；夾回停止 1.5 秒以上後再出現一次夾回，略過期間重新起算（`clampBurstStartedAt` 歸零）。執行範圍同 Step 2。
 
+**Task 6.9 審查後追加（6J Step 5、6K Step 4）：** code review 指出 `clampBurstStartedAt` 只在 `shouldInspectWatermark` 為真的分支內更新：連續夾回中進入隱藏階段（或保護重新初始化）後沒有任何偵測 tick，舊起點殘留；下一輪顯示後的一次單次夾回不再被略過，transition 中途可能誤判 `out-of-bounds` 而強制登出。改為在夾回當下記錄起點。
+
+- [ ] **6J Step 5：** 在 `clampBurstStartedAt` 宣告之後新增：
+
+  ```ts
+  /** 記錄一次夾回；與上次夾回相隔 1.5 秒以上時，連續夾回從這次重新起算 */
+  const markClamped = (now: number) => {
+    if (now - lastClampAt >= WATERMARK_CLAMP_SETTLE_MS) clampBurstStartedAt = now
+    lastClampAt = now
+  }
+  ```
+
+  （`WATERMARK_CLAMP_SETTLE_MS` 的宣告若在其後，調整順序讓它先宣告。）三個設定 `lastClampAt` 的地方改呼叫 `markClamped`：`measurePlayerHeight` 的 `lastClampAt = Date.now()` → `markClamped(Date.now())`；`showWatermarkPhase` 的 nextTick 內 `lastClampAt = Date.now()` → `markClamped(Date.now())`；`runWatermarkTick` 的 `lastClampAt = now` → `markClamped(now)`。`runWatermarkTick` 刪除 Step 4 加入的兩行（`if (now - lastClampAt >= …) clampBurstStartedAt = 0` 與 `else if (!clampBurstStartedAt) …`），`settling` 的算式不變；`settling` 上方兩行註解合併為一行：`// 夾回後 1.5 秒（位置 transition 期間）只略過超出範圍的判定，其他竄改照常偵測；連續夾回（例如播放器尺寸被反覆改變）超過 10 秒後不再略過`。其他不動。eslint 0 錯誤、48 警告；維持 CRLF；diff 只有這幾處；以同一組腳本重跑 R1、V1–V10 與週期模擬。
+- [ ] **6K Step 4：** 新增：連續夾回進行中（例如已連續 8 秒）進入隱藏階段，隱藏時不再夾回；下一輪顯示後在穩定期內發生一次單次夾回、同時浮水印矩形在播放器外：夾回後 1.5 秒內不觸發，之後才觸發 `out-of-bounds`（修正前會立即觸發）。既有 Task 6.9 的三個案例保留；執行範圍同 Step 2。
 合併後同 Task 6.8：檢查代理重跑 eslint、全部 vitest、`nuxt build`；code-reviewer 看這一輪的 diff。延後（後續項目）：文字寬度超過播放器寬度約 1.25 倍時判定 `out-of-bounds`（HEAD 相同，只在 `check` 很長時發生）、`inspectWatermark` 不檢查 `mix-blend-mode` 等效果、夾回只依尺寸不看實際矩形。
 
 ### Task 6.3：波 6 合併驗證與提交（主代理）
