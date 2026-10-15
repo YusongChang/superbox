@@ -8,8 +8,9 @@ import { useCourseStore } from '~/stores/course'
  * 記錄學員目前選定的班級（CourseSeq）與科目（SubjectString），
  * 供頂部列的「當前課程 / 當前科目」選單與側邊欄「觀看課程」使用。
  *
- * - 唯一的寫入時機：進入看課頁（/courses/:classId/:id）時呼叫 setCurrent。
- * - 頂部列選單切換科目時一律以 router.push(playerPathOf(...)) 導頁，
+ * - 寫入時機有兩處：進入看課頁（/courses/:classId/:id）時由路由同步外掛呼叫 setCurrent；
+ *   在 SUBJECT_SWITCH_STAY_ROUTES 的頁面（觀看紀錄、我的收藏、學習報告）由頂部列選單呼叫 setCurrent。
+ * - 其他頁面的頂部列選單切換科目時以 router.push(playerPathOf(...)) 導頁，
  *   不直接改這裡的狀態，讓網址保持為唯一事實來源。
  * - 班級與科目資料一律來自 courseStore.courses（/course/list），此處不存副本。
  */

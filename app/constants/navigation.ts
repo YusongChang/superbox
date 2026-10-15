@@ -22,7 +22,6 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-    { key: 'my-courses', label: '我的課程', icon: 'pi pi-book', to: '/myCourses', activePrefix: '/myCourses' },
     { key: 'player', label: '觀看課程', icon: 'pi pi-play-circle', to: 'player', activePrefix: '/courses/' },
     { key: 'watch-history', label: '觀看紀錄', icon: 'pi pi-history', to: '/watch-history', activePrefix: '/watch-history' },
     { key: 'favorites', label: '收藏影片', icon: 'pi pi-heart', to: '/favorites', activePrefix: '/favorites' },

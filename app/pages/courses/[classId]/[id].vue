@@ -1015,6 +1015,24 @@ onUnmounted(() => {
   aspect-ratio: 16 / 9;
 }
 
+/*
+ * 桌面（≥ 1024px）且不是劇院模式：影片框不是 16:9（見 PlayerToolArea），播放器改為填滿影片框，
+ * 影片在框內加黑邊。:not(.is-theater) 讓劇院模式沿用上方的 16:9；模擬全螢幕與原生全螢幕
+ * 由開頭的 :not(.fake-fullscreen-mode) 與 :not(.vjs-fullscreen) 排除。
+ */
+@media (min-width: 1024px) {
+  .player-page:not(.fake-fullscreen-mode) > .player-page:not(.is-theater) .video-player-wrapper {
+    :deep(.video-wrapper) {
+      height: 100%;
+    }
+
+    :deep(.video-js.vjs-fluid:not(.vjs-fullscreen)) {
+      height: 100% !important;
+      aspect-ratio: auto;
+    }
+  }
+}
+
 // 劇院模式：影片貼齊版面，不留圓角
 .is-theater .video-player-wrapper {
   --player-radius: 0;

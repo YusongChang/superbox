@@ -97,6 +97,8 @@ import { useCourseCache } from '~/composables/useCourseCache'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 import { useCourseStore } from '~/stores/course'
+import { useAuthStore } from '~/stores/auth'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import type { CachedFavoriteItem, FavoriteListResponse, PaginatorPageEvent } from '~/types'
@@ -118,6 +120,8 @@ const courseCache = useCourseCache()
 const favoriteCache = useFavoriteCache()
 const progressCache = useProgressCache()
 const courseStore = useCourseStore()
+const currentSubjectStore = useCurrentSubjectStore()
+const authStore = useAuthStore()
 const confirm = useConfirm()
 const toast = useToast()
 // 取消收藏進行中的項目識別鍵（以單筆項目為單位，不影響相同影片的其他收藏卡片）
@@ -237,10 +241,27 @@ const fetchFavorites = async (
             payload.end_date = formatDate(end)
         }
 
+        // 已選定科目時只查當前科目；尚未選定時行為不變
+        const hasCurrent = currentSubjectStore.hasCurrent
+        const currentClassId = currentSubjectStore.classId
+        const currentSubjectId = currentSubjectStore.subjectId
+        if (hasCurrent) {
+            payload.subject_string = [currentSubjectId]
+        }
+
         // 關鍵字模糊匹配科目編碼
         if (keyword) {
             const subjectStrings = courseCache.getSubjectStringsByKeyword(keyword)
-            if (subjectStrings.length > 0) {
+            if (hasCurrent) {
+                if (subjectStrings.length > 0 && !subjectStrings.includes(currentSubjectId)) {
+                    // 關鍵字與當前科目沒有交集：不送請求，直接顯示空狀態
+                    // （requestId 已遞增，舊請求的回應會被忽略；finally 會結束載入狀態）
+                    rawResponseData.value = []
+                    totalRecords.value = 0
+                    firstRecordOffset.value = 0
+                    return
+                }
+            } else if (subjectStrings.length > 0) {
                 payload.subject_string = subjectStrings
             }
         }
@@ -253,6 +274,8 @@ const fetchFavorites = async (
         if (response.data.error_code === 0) {
             const list: CachedFavoriteItem[] = response.data.data || []
             rawResponseData.value = list.filter((item: CachedFavoriteItem) => {
+                // 同一個科目代碼可能出現在多個班級，已選定科目時再比對班級
+                if (hasCurrent && String(item.course_seq) !== currentClassId) return false
                 return courseCache.getNames(item.course_seq, item.video_name)
             })
             const filteredCount = list.length - rawResponseData.value.length;
@@ -303,6 +326,15 @@ const onPageChange = (event: PaginatorPageEvent) => {
     currentPage.value = event.page + 1 // Paginator 的 page 是從 0 開始的，API 需要從 1 開始
     fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
 }
+
+// 頂部列切換班級或科目：回到第一頁，以目前的日期與關鍵字重新載入
+watch(() => [currentSubjectStore.classId, currentSubjectStore.subjectId], () => {
+    // 登出時先清 token 再清當前科目；沒有 token 就不請求，避免誤跳出登入狀態已過期
+    if (!authStore.token) return
+    currentPage.value = 1
+    firstRecordOffset.value = 0
+    fetchFavorites(startDate.value, endDate.value, currentKeyword.value)
+})
 
 // 監聽快取同步完成事件
 watch(() => courseCache.isSyncing.value, (syncing: boolean) => {

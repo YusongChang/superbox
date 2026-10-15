@@ -4,6 +4,8 @@ import { shallowMount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SavedCoursesTab from '~/components/student-area/SavedCoursesTab.vue'
 import DateRangeFilter from '~/components/student-area/DateRangeFilter.vue'
+import { useAuthStore } from '~/stores/auth'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
 import type { CachedFavoriteItem } from '~/types'
 
 const RAW_MESSAGE = 'SQLSTATE[23000]: raw backend text'
@@ -30,12 +32,16 @@ vi.mock('primevue/useconfirm', async (importOriginal) => {
 
 // getNames 可由各測試覆寫 (預設為「未過期」)；beforeEach 會還原預設值
 const DEFAULT_NAMES = { courseName: '高中英文 第一冊', lesson: '第1堂', is_expire: 0 }
-const { mockGetNames } = vi.hoisted(() => ({ mockGetNames: vi.fn() }))
+// getSubjectStringsByKeyword 預設回傳 []，可由各測試覆寫；beforeEach 會還原
+const { mockGetNames, mockGetSubjectStrings } = vi.hoisted(() => ({
+  mockGetNames: vi.fn(),
+  mockGetSubjectStrings: vi.fn()
+}))
 vi.mock('~/composables/useCourseCache', () => ({
   useCourseCache: () => ({
     getNames: mockGetNames,
     isSyncing: { value: false },
-    getSubjectStringsByKeyword: () => []
+    getSubjectStringsByKeyword: mockGetSubjectStrings
   })
 }))
 
@@ -55,6 +61,8 @@ vi.mock('~/composables/useProgressCache', () => ({
 beforeEach(() => {
   mockGetNames.mockReset()
   mockGetNames.mockReturnValue(DEFAULT_NAMES)
+  mockGetSubjectStrings.mockReset()
+  mockGetSubjectStrings.mockReturnValue([])
 })
 
 const favoriteItem = {
@@ -1162,5 +1170,305 @@ describe('SavedCoursesTab - 過期科目不顯示「前往課程」按鈕', () =
 
     expect(wrapper.find('.is-expired').exists()).toBe(false)
     expect(wrapper.find('.goto-btn').exists()).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 依頂部列的當前班級／科目篩選
+// ---------------------------------------------------------------------------
+
+describe('SavedCoursesTab - 依頂部列的當前班級與科目篩選', () => {
+  const SUBJECT_X = 'X'
+  const itemOf = (id: number, courseSeq: number, videoName: string, subject = SUBJECT_X) => ({
+    ...makeItem(id, courseSeq, videoName),
+    subject_string: subject
+  })
+
+  // Paginator 以可觀察的替身取代：暴露 first / totalRecords
+  const PaginatorStub = defineComponent({
+    name: 'Paginator',
+    props: { first: Number, rows: Number, totalRecords: Number },
+    emits: ['page', 'update:first'],
+    setup(props) {
+      return () =>
+        h('div', {
+          class: 'paginator-stub',
+          'data-first': String(props.first),
+          'data-total': String(props.totalRecords)
+        })
+    }
+  })
+  const SpinnerStub = defineComponent({
+    name: 'ProgressSpinner',
+    setup() {
+      return () => h('div', { class: 'spinner-stub' })
+    }
+  })
+
+  let errorSpy: ReturnType<typeof vi.spyOn>
+  let wrappers: VueWrapper[]
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    // store 的班級或科目改變時，元件只在已登入（token 非空）時才重新載入
+    useAuthStore().token = 'test-token'
+    mockPost.mockReset()
+    mockToastAdd.mockReset()
+    mockConfirmRequire.mockReset()
+    mockForceRefresh.mockReset()
+    mockForceRefresh.mockResolvedValue(true)
+    mockGetSubjectStrings.mockReset()
+    mockGetSubjectStrings.mockReturnValue([])
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    wrappers = []
+  })
+
+  afterEach(() => {
+    wrappers.forEach((w) => w.unmount())
+    errorSpy.mockRestore()
+  })
+
+  const mountTab = async () => {
+    const wrapper = shallowMount(SavedCoursesTab, {
+      global: {
+        stubs: {
+          Card: CardStub,
+          Button: ButtonStub,
+          Paginator: PaginatorStub,
+          ProgressSpinner: SpinnerStub
+        }
+      }
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    return wrapper
+  }
+
+  const vmOf = (wrapper: VueWrapper) => wrapper.vm as unknown as TabVm
+  const lastPayload = () => mockPost.mock.calls.at(-1)![1] as Record<string, unknown>
+  const emitFilter = async (wrapper: VueWrapper, keyword: string) => {
+    wrapper.findComponent(DateRangeFilter).vm.$emit('filter', null, null, keyword)
+    await flushPromises()
+  }
+
+  it('尚未選定科目：payload 沒有 subject_string，所有班級的收藏都顯示', async () => {
+    mockPost.mockResolvedValue(listOk([ITEM_A, ITEM_B]))
+    const wrapper = await mountTab()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(lastPayload()).not.toHaveProperty('subject_string')
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(2)
+  })
+
+  it('選定班級 1001／科目 X：payload 的 subject_string 為 [X]，course_seq 為 1002 的收藏不顯示', async () => {
+    useCurrentSubjectStore().setCurrent('1001', SUBJECT_X)
+    const a = itemOf(1, 1001, 'VID_A')
+    const b = itemOf(2, 1002, 'VID_B')
+    mockPost.mockResolvedValue(listOk([a, b]))
+    const wrapper = await mountTab()
+
+    expect(lastPayload().subject_string).toEqual([SUBJECT_X])
+    expect(vmOf(wrapper).rawResponseData).toEqual([a])
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(1)
+  })
+
+  it('前端篩掉其他班級的收藏時，總筆數扣掉被濾掉的筆數', async () => {
+    useCurrentSubjectStore().setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(
+      listOk([itemOf(1, 1001, 'VID_A'), itemOf(2, 1002, 'VID_B')], pageOf(1, 20, 5))
+    )
+    const wrapper = await mountTab()
+
+    expect(vmOf(wrapper).totalRecords).toBe(4)
+    expect(wrapper.find('.paginator-stub').attributes('data-total')).toBe('4')
+  })
+
+  it('關鍵字比對到的科目不含 X：不呼叫 API，清單為空、總筆數 0', async () => {
+    useCurrentSubjectStore().setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')], pageOf(1, 20, 1)))
+    const wrapper = await mountTab()
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(1)
+    expect(mockPost).toHaveBeenCalledTimes(1)
+
+    mockGetSubjectStrings.mockReturnValue(['Y', 'Z'])
+    await emitFilter(wrapper, 'kw')
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(0)
+    expect(vmOf(wrapper).totalRecords).toBe(0)
+    expect(vmOf(wrapper).firstRecordOffset).toBe(0)
+    expect(wrapper.text()).toContain('沒有收藏課程')
+    expect(wrapper.find('.spinner-stub').exists()).toBe(false)
+  })
+
+  it('關鍵字比對結果含 X：照常以 [X] 請求', async () => {
+    useCurrentSubjectStore().setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')]))
+    const wrapper = await mountTab()
+
+    mockGetSubjectStrings.mockReturnValue(['Y', SUBJECT_X])
+    await emitFilter(wrapper, 'kw')
+
+    expect(mockPost).toHaveBeenCalledTimes(2)
+    expect(lastPayload().subject_string).toEqual([SUBJECT_X])
+  })
+
+  it('關鍵字沒有比對到任何科目：忽略關鍵字，仍以 [X] 請求', async () => {
+    useCurrentSubjectStore().setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')]))
+    const wrapper = await mountTab()
+
+    await emitFilter(wrapper, 'no-match')
+
+    expect(mockPost).toHaveBeenCalledTimes(2)
+    expect(lastPayload().subject_string).toEqual([SUBJECT_X])
+    expect(wrapper.findAll('.favorite-btn')).toHaveLength(1)
+  })
+
+  it('store 的科目改變後重新請求一次，回到第一頁，payload 帶新科目', async () => {
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')], pageOf(3, 20, 100)))
+    const wrapper = await mountTab()
+    expect(vmOf(wrapper).firstRecordOffset).toBe(40)
+
+    mockPost.mockResolvedValue(listOk([itemOf(9, 1001, 'VID_N', 'NEW')], pageOf(1, 20, 1)))
+    store.setCurrent('1001', 'NEW')
+    await flushPromises()
+
+    expect(mockPost).toHaveBeenCalledTimes(2)
+    expect(lastPayload().subject_string).toEqual(['NEW'])
+    expect(lastPayload().page).toBe(1)
+    expect(vmOf(wrapper).firstRecordOffset).toBe(0)
+  })
+
+  it('store 的班級改變（科目代碼相同）也會重新請求一次並篩出新班級的收藏', async () => {
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    const a = itemOf(1, 1001, 'VID_A')
+    const b = itemOf(2, 1002, 'VID_B')
+    mockPost.mockResolvedValue(listOk([a, b]))
+    const wrapper = await mountTab()
+    expect(vmOf(wrapper).rawResponseData).toEqual([a])
+
+    store.setCurrent('1002', SUBJECT_X)
+    await flushPromises()
+
+    expect(mockPost).toHaveBeenCalledTimes(2)
+    expect(vmOf(wrapper).rawResponseData).toEqual([b])
+  })
+
+  it('以相同的班級與科目再次 setCurrent 時不重新請求', async () => {
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')]))
+    await mountTab()
+
+    store.setCurrent('1001', SUBJECT_X)
+    await flushPromises()
+
+    expect(mockPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('兩個請求先後發出、後發的先回來：畫面顯示後發請求的結果，先發的晚到不覆蓋', async () => {
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    const first = deferred()
+    const second = deferred()
+    mockPost.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const wrapper = await mountTab()
+    expect(wrapper.find('.spinner-stub').exists()).toBe(true)
+
+    store.setCurrent('1001', 'NEW')
+    await flushPromises()
+    expect(mockPost).toHaveBeenCalledTimes(2)
+
+    const fresh = itemOf(2, 1001, 'VID_NEW', 'NEW')
+    second.resolve(listOk([fresh]))
+    await flushPromises()
+    expect(vmOf(wrapper).rawResponseData).toEqual([fresh])
+    expect(vmOf(wrapper).loading).toBe(false)
+
+    first.resolve(listOk([itemOf(1, 1001, 'VID_OLD'), itemOf(3, 1001, 'VID_OLD2')]))
+    await flushPromises()
+
+    expect(vmOf(wrapper).rawResponseData).toEqual([fresh])
+    expect(vmOf(wrapper).loading).toBe(false)
+  })
+
+  it('先發的請求先回來：不改清單，loading 到後發請求完成才變為 false', async () => {
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    const first = deferred()
+    const second = deferred()
+    mockPost.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const wrapper = await mountTab()
+
+    store.setCurrent('1001', 'NEW')
+    await flushPromises()
+
+    first.resolve(listOk([itemOf(1, 1001, 'VID_OLD')]))
+    await flushPromises()
+    expect(vmOf(wrapper).loading).toBe(true)
+    expect(vmOf(wrapper).rawResponseData).toBeNull()
+
+    const fresh = itemOf(2, 1001, 'VID_NEW', 'NEW')
+    second.resolve(listOk([fresh]))
+    await flushPromises()
+    expect(vmOf(wrapper).loading).toBe(false)
+    expect(vmOf(wrapper).rawResponseData).toEqual([fresh])
+  })
+
+  it('登出順序（先把 token 設為 null、再 clear store）：不再發出請求', async () => {
+    const authStore = useAuthStore()
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')]))
+    const wrapper = await mountTab()
+    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(vmOf(wrapper).rawResponseData).toHaveLength(1)
+
+    // 與 auth store 的 logout() 相同的順序：先清 token，再清當前班級與科目
+    authStore.token = null
+    store.clear()
+    await flushPromises()
+
+    // 確認 store 真的被清掉（watch 確實被觸發過），但沒有多出請求
+    expect(store.hasCurrent).toBe(false)
+    expect(mockPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('token 為空時 store 改變也不請求，token 恢復後的下一次改變才照常請求', async () => {
+    const authStore = useAuthStore()
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')]))
+    await mountTab()
+    expect(mockPost).toHaveBeenCalledTimes(1)
+
+    authStore.token = null
+    store.setCurrent('1002', SUBJECT_X)
+    await flushPromises()
+    expect(mockPost).toHaveBeenCalledTimes(1)
+
+    authStore.token = 'test-token'
+    store.setCurrent('1001', SUBJECT_X)
+    await flushPromises()
+    expect(mockPost).toHaveBeenCalledTimes(2)
+  })
+
+  it('token 存在時 clear store 照常重新請求一次，payload 不再帶 subject_string', async () => {
+    const store = useCurrentSubjectStore()
+    store.setCurrent('1001', SUBJECT_X)
+    mockPost.mockResolvedValue(listOk([itemOf(1, 1001, 'VID_A')]))
+    await mountTab()
+    expect(mockPost).toHaveBeenCalledTimes(1)
+
+    store.clear()
+    await flushPromises()
+
+    expect(mockPost).toHaveBeenCalledTimes(2)
+    expect(lastPayload()).not.toHaveProperty('subject_string')
+    expect(lastPayload().page).toBe(1)
   })
 })

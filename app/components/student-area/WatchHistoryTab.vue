@@ -82,6 +82,8 @@ import DateRangeFilter from './DateRangeFilter.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useCourseStore } from '~/stores/course'
+import { useAuthStore } from '~/stores/auth'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
 import type { ApiPlayRecordListItem, ApiPlayRecordListResponse, PaginatorPageEvent } from '~/types'
 
 const startDate = ref<Date | null>(null)
@@ -99,6 +101,11 @@ const firstRecordOffset = ref(0) // 用於綁定 Paginator 的 v-model:first
 const api = useBackendApi()
 const courseCache = useCourseCache()
 const courseStore = useCourseStore()
+const currentSubjectStore = useCurrentSubjectStore()
+const authStore = useAuthStore()
+
+// 請求序號：快速切換科目、翻頁或篩選時，只採用最後一次請求的回應
+let fetchSeq = 0
 
 /**
  * 檢查單筆紀錄是否屬於已過期科目
@@ -155,6 +162,7 @@ const calculateProgress = (now: number, total: number): number => {
 
 // 取得歷史紀錄 API
 const fetchHistory = async (start: Date | null, end: Date | null, keyword: string = '') => {
+    const seq = ++fetchSeq
     loading.value = true
     try {
         interface PlayRecordPayload {
@@ -176,18 +184,37 @@ const fetchHistory = async (start: Date | null, end: Date | null, keyword: strin
             payload.end_date = formatDate(end)
         }
 
+        // 已選定科目時只查當前科目；尚未選定時行為不變
+        const hasCurrent = currentSubjectStore.hasCurrent
+        const currentClassId = currentSubjectStore.classId
+        const currentSubjectId = currentSubjectStore.subjectId
+        if (hasCurrent) {
+            payload.subject_string = [currentSubjectId]
+        }
+
         // 關鍵字模糊匹配科目編碼
         if (keyword) {
             const subjectStrings = courseCache.getSubjectStringsByKeyword(keyword)
-            if (subjectStrings.length > 0) {
+            if (hasCurrent) {
+                if (subjectStrings.length > 0 && !subjectStrings.includes(currentSubjectId)) {
+                    // 關鍵字與當前科目沒有交集：不送請求，直接顯示空狀態
+                    rawResponseData.value = []
+                    totalRecords.value = 0
+                    firstRecordOffset.value = 0
+                    return
+                }
+            } else if (subjectStrings.length > 0) {
                 payload.subject_string = subjectStrings
             }
         }
         const response = await api.post<ApiPlayRecordListResponse>('/play-record/list', payload)
+        if (seq !== fetchSeq) return
 
         if (response.data.error_code === 0) {
             const list: ApiPlayRecordListItem[] = response.data.data || []
             rawResponseData.value = list.filter((item: ApiPlayRecordListItem) => {
+                // 同一個科目代碼可能出現在多個班級，已選定科目時再比對班級
+                if (hasCurrent && String(item.course_seq) !== currentClassId) return false
                 return courseCache.getNames(item.course_seq, item.video_name)
             })
             const filteredCount = list.length - rawResponseData.value.length;
@@ -203,13 +230,14 @@ const fetchHistory = async (start: Date | null, end: Date | null, keyword: strin
             firstRecordOffset.value = 0
         }
     } catch (error: unknown) {
+        if (seq !== fetchSeq) return
         rawResponseData.value = null // 清空資料以顯示空狀態
         totalRecords.value = 0
         firstRecordOffset.value = 0
         // useBackendApi 的 interceptor 會處理全域錯誤提示，這裡只需要避免控制台報錯
         console.error('Failed to fetch watch history:', error)
     } finally {
-        loading.value = false
+        if (seq === fetchSeq) loading.value = false
     }
 }
 
@@ -229,6 +257,15 @@ const onPageChange = (event: PaginatorPageEvent) => {
     currentPage.value = event.page + 1 // Paginator 的 page 是從 0 開始的，API 需要從 1 開始
     fetchHistory(startDate.value, endDate.value, currentKeyword.value)
 }
+
+// 頂部列切換班級或科目：回到第一頁，以目前的日期與關鍵字重新載入
+watch(() => [currentSubjectStore.classId, currentSubjectStore.subjectId], () => {
+    // 登出時先清 token 再清當前科目；沒有 token 就不請求，避免誤跳出登入狀態已過期
+    if (!authStore.token) return
+    currentPage.value = 1
+    firstRecordOffset.value = 0
+    fetchHistory(startDate.value, endDate.value, currentKeyword.value)
+})
 
 // 監聽快取同步完成事件
 watch(() => courseCache.isSyncing.value, (syncing: boolean) => {

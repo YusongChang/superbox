@@ -9,19 +9,6 @@
             </div>
         </div>
 
-        <!-- 班級切換按鈕組 -->
-        <div class="course-selector-buttons max-md:justify-center md:justify-start">
-            <button
-                v-for="course in courseList" :key="course.seq" :class="[
-                'rounded-lg px-6 py-2.5 text-sm font-semibold transition-all',
-                selectedCourseSeq === course.seq
-                    ? 'bg-brand text-white shadow-md hover:shadow-lg'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            ]" @click="selectedCourseSeq = course.seq">
-                {{ course.name }}
-            </button>
-        </div>
-
         <!-- 內容區塊 -->
         <div v-if="isLoading" class="loading-state">
             <ProgressSpinner
@@ -122,10 +109,12 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { useCourseCache } from '~/composables/useCourseCache'
+import { useCurrentSubjectStore } from '~/stores/currentSubject'
 import type { LearningStats, RadarItem, RadarDataResponse, CachedCourseItem } from '~/types'
 
 const authStore = useAuthStore()
 const courseCache = useCourseCache()
+const currentSubjectStore = useCurrentSubjectStore()
 const api = useBackendApi()
 
 const courseList = ref<CachedCourseItem[]>([])
@@ -133,8 +122,18 @@ const courseList = ref<CachedCourseItem[]>([])
 const isLoading = ref(true)
 const radarItems = ref<RadarItem[]>([])
 
-// 選擇的選課序
-const selectedCourseSeq = ref<number | null>(null)
+// 報告的選課序：依頂部列的當前班級；尚未選定或當前班級不在清單內時取第一個班級
+const selectedCourseSeq = computed<number | null>(() => {
+    const firstCourse = courseList.value[0]
+    if (!firstCourse) return null
+    const current = courseList.value.find(
+        (c: CachedCourseItem) => c.seq === Number(currentSubjectStore.classId)
+    )
+    return (current ?? firstCourse).seq
+})
+
+// 請求序號：只採用最後一次請求的回應
+let radarSeq = 0
 
 // 平均PR值
 const avgPrValue = ref<number>(0)
@@ -154,12 +153,14 @@ const fetchRadarData = async () => {
     const studentpid = authStore.user?.studentpid
     if (!selectedCourseSeq.value || !studentpid) return
 
+    const seq = ++radarSeq
     isLoading.value = true
     try {
         const response = await api.post<RadarDataResponse>('/radar/data', {
             studentpid,
             course_seq: selectedCourseSeq.value
         })
+        if (seq !== radarSeq) return
 
         if (response.data.success && response.data.data) {
             avgPrValue.value = Number(Number(response.data.data.avg_pr_value || 0).toFixed(1))
@@ -172,16 +173,17 @@ const fetchRadarData = async () => {
             radarItems.value = []
         }
     } catch (error) {
+        if (seq !== radarSeq) return
         console.error('雷達圖 API error:', error)
         radarItems.value = []
     } finally {
-        isLoading.value = false
+        if (seq === radarSeq) isLoading.value = false
     }
 }
 
-// 監聽選課序變化
-watch(selectedCourseSeq, () => {
-    fetchRadarData()
+// 選課序變成新的非 null 值時請求一次；清單載入後仍為 null 則顯示空狀態
+watch(selectedCourseSeq, (seq: number | null) => {
+    if (seq !== null) fetchRadarData()
 })
 
 const selectedCourseName = computed(() => {
@@ -191,12 +193,7 @@ const selectedCourseName = computed(() => {
 
 const loadCourseList = () => {
     courseList.value = courseCache.getCourseList()
-    const firstCourse = courseList.value[0]
-    if (firstCourse && !selectedCourseSeq.value) {
-        selectedCourseSeq.value = firstCourse.seq
-    } else if (selectedCourseSeq.value) {
-        fetchRadarData()
-    } else {
+    if (selectedCourseSeq.value === null) {
         // 沒有課程資料可載入
         isLoading.value = false
     }
@@ -420,26 +417,6 @@ const radarChartOptions = computed(() => ({
             @media (max-width: 640px) {
                 font-size: 0.8125rem;
             }
-        }
-    }
-
-    .course-selector-buttons {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        margin-bottom: 1.5rem;
-
-        @media (max-width: 640px) {
-            margin-bottom: 1rem;
-            gap: 0.5rem;
-        }
-
-        button {
-            white-space: nowrap;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 2.5rem;
         }
     }
 

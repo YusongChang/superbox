@@ -77,12 +77,19 @@ describe('AppSidebar', () => {
 
   const navLinks = (w: VueWrapper) => w.findAll('[data-testid^="nav-"]')
 
-  it('渲染 8 個導覽項目，順序同 NAV_ITEMS', async () => {
+  it('渲染 7 個導覽項目，順序同 NAV_ITEMS', async () => {
     const { w } = await mountSidebar()
-    expect(navLinks(w)).toHaveLength(8)
+    expect(navLinks(w)).toHaveLength(7)
     expect(navLinks(w).map((l) => l.attributes('data-testid'))).toEqual(
       NAV_ITEMS.map((i) => `nav-${i.key}`),
     )
+  })
+
+  it('沒有「我的課程」項目：沒有 nav-my-courses，也沒有文字為「我的課程」的連結', async () => {
+    const { w } = await mountSidebar()
+    expect(w.find('[data-testid="nav-my-courses"]').exists()).toBe(false)
+    expect(w.findAll('a').filter((a) => a.text().trim() === '我的課程')).toHaveLength(0)
+    expect(w.text()).not.toContain('我的課程')
   })
 
   it('根元素為帶有 aria-label 的 nav', async () => {
@@ -109,7 +116,7 @@ describe('AppSidebar', () => {
     const player = w.find('[data-testid="nav-player"]')
     expect(player.classes()).toContain('is-active')
     expect(player.attributes('aria-current')).toBe('page')
-    expect(w.find('[data-testid="nav-my-courses"]').classes()).not.toContain('is-active')
+    expect(w.find('[data-testid="nav-watch-history"]').classes()).not.toContain('is-active')
   })
 
   it('未選定科目時 nav-player 連到 /myCourses', async () => {
@@ -181,7 +188,7 @@ describe('AppSidebar', () => {
   it('點擊任一導覽項目都會 emit navigate', async () => {
     const { w } = await mountSidebar({ variant: 'drawer' })
     const links = navLinks(w)
-    expect(links).toHaveLength(8)
+    expect(links).toHaveLength(7)
     for (const [index, link] of links.entries()) {
       await link.trigger('click')
       expect(w.emitted('navigate')).toHaveLength(index + 1)

@@ -3,13 +3,13 @@ import {
   NAV_ITEMS,
   STUDENT_AREA_TAB_ROUTES,
   STUDENT_AREA_DEFAULT_ROUTE,
+  DIALOG_LANDING_ROUTE,
   navLabel,
 } from '~/constants/navigation'
 
 describe('NAV_ITEMS', () => {
-  it('key 依序為契約規定的八項', () => {
+  it('key 依序為契約規定的七項', () => {
     expect(NAV_ITEMS.map((i) => i.key)).toEqual([
-      'my-courses',
       'player',
       'watch-history',
       'favorites',
@@ -27,11 +27,22 @@ describe('NAV_ITEMS', () => {
 
   it('除了 player 之外，to 以 / 開頭且等於 activePrefix', () => {
     const others = NAV_ITEMS.filter((i) => i.key !== 'player')
-    expect(others.length).toBe(7)
+    expect(others.length).toBe(6)
     for (const item of others) {
       expect(item.to.startsWith('/')).toBe(true)
       expect(item.to).toBe(item.activePrefix)
     }
+  })
+})
+
+describe('「我的課程」不在導覽中', () => {
+  it('NAV_ITEMS 沒有 to 為 /myCourses 的項目，也沒有 my-courses 這個 key', () => {
+    expect(NAV_ITEMS.map((i) => i.to)).not.toContain('/myCourses')
+    expect(NAV_ITEMS.map((i) => i.key)).not.toContain('my-courses')
+  })
+
+  it('DIALOG_LANDING_ROUTE 仍是 /myCourses（頁面保留，只是不在導覽中）', () => {
+    expect(DIALOG_LANDING_ROUTE).toBe('/myCourses')
   })
 })
 

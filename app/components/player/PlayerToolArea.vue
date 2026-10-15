@@ -220,6 +220,26 @@ const forwardJump = (seconds: number) => {
   aspect-ratio: 16 / 9;
 }
 
+/*
+ * 桌面（≥ 1024px）且不是劇院模式：影片框填滿影片欄寬度，高度延伸到按鈕列底邊貼齊視窗底部
+ * （與右側面板同高：100vh − 頂部列 − 2rem）；影片欄比這個高度窄時，影片框最多是正方形。
+ * 播放器在框內加黑邊（[id].vue 讓播放器填滿影片框）。高度公式的 3.25rem、0.75rem、2rem
+ * 與上方寬度公式相同，修改時一起改。
+ */
+@media (min-width: 1024px) {
+  .player-tool-area:not(.is-tools-hidden) {
+    width: 100%;
+
+    // grid 項目有 aspect-ratio 時 justify-self: normal 等同 start，加上 max-height 會連寬度一起縮小；
+    // stretch 讓寬度維持影片欄寬度，只有高度受 max-height 限制
+    .tool-stage {
+      justify-self: stretch;
+      aspect-ratio: 1 / 1;
+      max-height: calc(100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem);
+    }
+  }
+}
+
 // 按鈕列：第 2 列，三顆等寬；高度與上方寬度公式中的 3.25rem 一致
 .tool-buttons {
   grid-row: 2;

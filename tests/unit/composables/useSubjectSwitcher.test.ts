@@ -1,13 +1,27 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
-import { useSubjectSwitcher } from '~/composables/useSubjectSwitcher'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { useSubjectSwitcher, SUBJECT_SWITCH_STAY_ROUTES } from '~/composables/useSubjectSwitcher'
 import { useCourseStore } from '~/stores/course'
 import { useCurrentSubjectStore } from '~/stores/currentSubject'
 import type { ApiCourse } from '~/types'
 
 // 不替換 useRouter（Nuxt 啟動時的外掛也會用到），改為攔截真實 router 的 push
 const mockPush = vi.fn()
+
+// 只替換 useRoute，由測試直接設定目前路徑（真的導頁會被 auth 中介層轉走）
+mockNuxtImport('useRoute', async () => {
+  const { reactive } = await import('vue')
+  const state = reactive({ path: '/myCourses', fullPath: '/myCourses', params: {} })
+  return () => state
+})
+
+const setRoute = (path: string) => {
+  const route = useRoute()
+  route.path = path
+  route.fullPath = path
+}
 
 const makeSubject = (string: string, name: string, isExpire = 0) => ({
   SubjectID: string,
@@ -35,11 +49,13 @@ describe('useSubjectSwitcher', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mockPush.mockReset()
+    setRoute('/myCourses')
     vi.spyOn(useRouter(), 'push').mockImplementation(mockPush)
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    setRoute('/myCourses')
   })
 
   it('課程為空時，選項皆為空陣列且 selectedSubjectId 為空字串', () => {
@@ -102,7 +118,16 @@ describe('useSubjectSwitcher', () => {
     expect(byValue['SUB-A']!.disabled).toBeFalsy()
   })
 
-  it('selectSubject 對有效科目呼叫 router.push 一次，且不直接改 store', () => {
+  it('SUBJECT_SWITCH_STAY_ROUTES 等於 /watch-history、/favorites 與 /learning-report', () => {
+    expect([...SUBJECT_SWITCH_STAY_ROUTES]).toEqual([
+      '/watch-history',
+      '/favorites',
+      '/learning-report',
+    ])
+  })
+
+  it('selectSubject 對有效科目呼叫 router.push 一次，且不直接改 store（不在留在原頁清單的路由）', () => {
+    setRoute('/myCourses')
     useCourseStore().courses = COURSES
     const subjectStore = useCurrentSubjectStore()
     subjectStore.setCurrent('1001', 'SUB-A')
@@ -113,6 +138,91 @@ describe('useSubjectSwitcher', () => {
 
     expect(mockPush).toHaveBeenCalledTimes(1)
     expect(mockPush).toHaveBeenCalledWith('/courses/1002/SUB-M')
+    expect(subjectStore.classId).toBe('1001')
+    expect(subjectStore.subjectId).toBe('SUB-A')
+  })
+
+  it.each(['/watch-history', '/favorites', '/learning-report'])(
+    '在 %s 選有效科目：不呼叫 router，store 變為選單的班級與該科目',
+    (path) => {
+      setRoute(path)
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      subjectStore.setCurrent('1001', 'SUB-A')
+      const switcher = useSubjectSwitcher()
+      switcher.selectCourse('1002')
+
+      switcher.selectSubject('SUB-M')
+
+      expect(mockPush).not.toHaveBeenCalled()
+      expect(subjectStore.classId).toBe('1002')
+      expect(subjectStore.subjectId).toBe('SUB-M')
+      expect(switcher.selectedSubjectId.value).toBe('SUB-M')
+    },
+  )
+
+  it('在 /watch-history 於同一班級換科目：store 的科目更新、班級不變', () => {
+    setRoute('/watch-history')
+    useCourseStore().courses = [
+      { ...COURSES[0]!, Subject: [makeSubject('SUB-A', '科目 A'), makeSubject('SUB-B', '科目 B')] },
+    ]
+    const subjectStore = useCurrentSubjectStore()
+    subjectStore.setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+
+    switcher.selectSubject('SUB-B')
+
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(subjectStore.classId).toBe('1001')
+    expect(subjectStore.subjectId).toBe('SUB-B')
+  })
+
+  it.each(['SUB-EXP', 'NO-SUCH'])(
+    '在 /watch-history 選過期或不存在的科目 %s：store 不變且不呼叫 router',
+    (subjectId) => {
+      setRoute('/watch-history')
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      subjectStore.setCurrent('1001', 'SUB-A')
+      const switcher = useSubjectSwitcher()
+
+      switcher.selectSubject(subjectId)
+
+      expect(mockPush).not.toHaveBeenCalled()
+      expect(subjectStore.classId).toBe('1001')
+      expect(subjectStore.subjectId).toBe('SUB-A')
+    },
+  )
+
+  it.each(['/my-notes', '/myCourses', '/ai-history', '/courses/1001/SUB-A', '/watch-history-x'])(
+    '在 %s 選有效科目：照舊導向看課頁，store 不變',
+    (path) => {
+      setRoute(path)
+      useCourseStore().courses = COURSES
+      const subjectStore = useCurrentSubjectStore()
+      subjectStore.setCurrent('1001', 'SUB-A')
+      const switcher = useSubjectSwitcher()
+      switcher.selectCourse('1002')
+
+      switcher.selectSubject('SUB-M')
+
+      expect(mockPush).toHaveBeenCalledTimes(1)
+      expect(mockPush).toHaveBeenCalledWith('/courses/1002/SUB-M')
+      expect(subjectStore.classId).toBe('1001')
+      expect(subjectStore.subjectId).toBe('SUB-A')
+    },
+  )
+
+  it('在 /watch-history 只換班級（selectCourse）不寫 store 也不導頁', () => {
+    setRoute('/watch-history')
+    useCourseStore().courses = COURSES
+    const subjectStore = useCurrentSubjectStore()
+    subjectStore.setCurrent('1001', 'SUB-A')
+    const switcher = useSubjectSwitcher()
+
+    switcher.selectCourse('1002')
+
+    expect(mockPush).not.toHaveBeenCalled()
     expect(subjectStore.classId).toBe('1001')
     expect(subjectStore.subjectId).toBe('SUB-A')
   })
