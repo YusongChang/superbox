@@ -1584,7 +1584,7 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 1. `[id].vue`：內層 `.player-page > .player-page` 的 `padding: 1rem` → `0.5rem`（劇院模式的 0 不變）；`.player-layout` 的 `grid-template-columns: minmax(0, 1fr) 380px` → `340px`、`gap: 1.25rem` → `0.75rem`（收合 48px、劇院與 < 1024px 不變）；兩段註解的數字（上下各 1rem、公式中的 2rem、展開 380px）改為新值。
 2. `PlayerToolArea.vue`：`.player-tool-area` 的 `row-gap: 0.75rem` → `0.5rem`；寬度公式與桌面 `.tool-stage` 的 `max-height` 公式中的 `- 3.25rem - 0.75rem - 2rem` 都改為 `- 3.25rem - 0.5rem - 1rem`（`3.25rem` 按鈕列高度不變；劇院模式公式不變）；相關註解的數字一起改。
 3. `PlayerSidePanel.vue`：桌面 sticky 的 `top: 1rem` → `0.5rem`、`width: 380px` → `340px`、`height: calc(100vh - var(--header-h) - 2rem)` → `- 1rem`；註解若有數字一起改。其他不動。
-4. 其他規則、堆疊層限制（`tests/unit/styles/playerStacking.test.ts`）、手機版的其他間距都不動。
+4. 其他規則、堆疊層限制（`tests/unit/styles/playerStacking.test.ts`）、手機版的其他間距都不動。合併量測發現：`.player-layout` 的 `gap` 與 `.player-tool-area` 的 `row-gap` 不在媒體查詢內，所以 < 1024px 時影片與按鈕（12 → 8px）、按鈕與下方卡片（20 → 12px）也一起縮小；與使用者「四周皆縮小」一致，保留。
 
 **驗收：** 三個檔案 eslint 0 錯誤；`node_modules/.bin/vitest run tests/unit/styles/` 通過（11B 同時更新 `playerDesktopFill.test.ts`）。不得執行 `nuxt build`。
 

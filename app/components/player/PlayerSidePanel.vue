@@ -278,11 +278,11 @@ const forwardJump = (seconds: number) => {
   @media (min-width: 1024px) {
     position: sticky;
     // 看課頁的頂部列不固定，捲動前佔用 --header-h；高度計算與 PlayerToolArea 一致
-    top: 1rem;
+    top: 0.5rem;
     align-self: start;
     // 寬度與 [id].vue 的 .player-layout 第二欄一致（收合時 48px）
-    width: 380px;
-    height: calc(100vh - var(--header-h) - 2rem);
+    width: 340px;
+    height: calc(100vh - var(--header-h) - 1rem);
 
     &.is-collapsed {
       width: 48px;

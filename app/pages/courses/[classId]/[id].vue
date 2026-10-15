@@ -931,11 +931,11 @@ onUnmounted(() => {
 
 /*
  * 外層 .player-page 是頁面根元素（模擬全螢幕的 class 掛在這裡），內層才是播放頁本體。
- * padding 只放在內層：上下各 1rem，與 PlayerToolArea 根元素寬度公式中的 2rem 一致，
+ * padding 只放在內層：上下各 0.5rem，與 PlayerToolArea 根元素寬度公式中的 1rem 一致，
  * 兩處必須一起修改。
  */
 .player-page > .player-page {
-  padding: 1rem;
+  padding: 0.5rem;
   transition: padding 0.3s ease;
 
   &.is-theater {
@@ -945,9 +945,9 @@ onUnmounted(() => {
 
 .player-layout {
   display: grid;
-  // 右欄寬度與 PlayerSidePanel 一致：展開 380px、收合 48px
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 1.25rem;
+  // 右欄寬度與 PlayerSidePanel 一致：展開 340px、收合 48px
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 0.75rem;
 
   &.side-collapsed {
     grid-template-columns: minmax(0, 1fr) 48px;

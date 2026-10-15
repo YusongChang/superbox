@@ -195,16 +195,16 @@ const forwardJump = (seconds: number) => {
 .player-tool-area {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  // 父層把本元件拉高時，列高不跟著拉伸（影片與按鈕列的間距維持 0.75rem）
+  // 父層把本元件拉高時，列高不跟著拉伸（影片與按鈕列的間距維持 0.5rem）
   align-content: start;
   align-self: start;
-  row-gap: 0.75rem;
+  row-gap: 0.5rem;
   /*
-   * 影片 16:9，高度不超過「視窗高度 − 頂部列 − 按鈕列 3.25rem − 影片與按鈕列間距 0.75rem
-   * − 頁面上下 padding 共 2rem」；超過時以高度為準縮小並水平置中。
+   * 影片 16:9，高度不超過「視窗高度 − 頂部列 − 按鈕列 3.25rem − 影片與按鈕列間距 0.5rem
+   * − 頁面上下 padding 共 1rem」；超過時以高度為準縮小並水平置中。
    * 頁面 padding 寫在 [id].vue 的 .player-page（內層），兩處必須一起修改。
    */
-  width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem) * 16 / 9));
+  width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem) * 16 / 9));
   margin-inline: auto;
 
   // 劇院模式（按鈕列隱藏、頁面 padding 為 0）：只扣頂部列，影片在視窗內盡量放大
@@ -222,8 +222,8 @@ const forwardJump = (seconds: number) => {
 
 /*
  * 桌面（≥ 1024px）且不是劇院模式：影片框填滿影片欄寬度，高度延伸到按鈕列底邊貼齊視窗底部
- * （與右側面板同高：100vh − 頂部列 − 2rem）；影片欄比這個高度窄時，影片框最多是正方形。
- * 播放器在框內加黑邊（[id].vue 讓播放器填滿影片框）。高度公式的 3.25rem、0.75rem、2rem
+ * （與右側面板同高：100vh − 頂部列 − 1rem）；影片欄比這個高度窄時，影片框最多是正方形。
+ * 播放器在框內加黑邊（[id].vue 讓播放器填滿影片框）。高度公式的 3.25rem、0.5rem、1rem
  * 與上方寬度公式相同，修改時一起改。
  */
 @media (min-width: 1024px) {
@@ -235,7 +235,7 @@ const forwardJump = (seconds: number) => {
     .tool-stage {
       justify-self: stretch;
       aspect-ratio: 1 / 1;
-      max-height: calc(100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem);
+      max-height: calc(100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem);
     }
   }
 }

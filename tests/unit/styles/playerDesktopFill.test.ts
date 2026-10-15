@@ -132,7 +132,13 @@ function parseRules(scss: string): Rule[] {
       const { text, end } = readStatement()
       if (end === '{') {
         if (text.startsWith('@')) {
-          parseBlock(parents, owner, media ? `${media} | ${tidy(text)}` : tidy(text), depth + 1)
+          const inner = media ? `${media} | ${tidy(text)}` : tidy(text)
+          // 規則內的巢狀 @media：裡面的宣告屬於「同一組選擇器在該 @media 下」的另一條規則
+          const scoped: Rule | undefined = owner
+            ? { selectors: owner.selectors, media: inner, declarations: [] }
+            : undefined
+          if (scoped) rules.push(scoped)
+          parseBlock(parents, scoped, inner, depth + 1)
         } else {
           const rule: Rule = { selectors: expandSelectors(parents, text), media, declarations: [] }
           rules.push(rule)
@@ -198,10 +204,10 @@ interface Check {
 
 // ---------- PlayerToolArea.vue ----------
 
-const ROOT_WIDTH = 'min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem) * 16 / 9))'
+const ROOT_WIDTH = 'min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem) * 16 / 9))'
 const HIDDEN_WIDTH = 'min(100%, calc((100vh - var(--header-h)) * 16 / 9))'
 const DESKTOP_AREA = '.player-tool-area:not(.is-tools-hidden)'
-const MAX_HEIGHT = 'calc(100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem)'
+const MAX_HEIGHT = 'calc(100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem)'
 
 /** 從桌面媒體查詢開始往後比對（本檔只有一個 min-width: 1024px 的媒體查詢） */
 const DESKTOP_FROM = '@media \\(min-width: 1024px\\)[\\s\\S]*?'
@@ -233,13 +239,13 @@ const TOOL_AREA_CHECKS: Check[] = [
     mutate: [new RegExp(`(${DESKTOP_FROM}aspect-ratio:\\s*)1 / 1`), (_m, p1) => p1 + '16 / 9'],
   },
   {
-    name: '桌面的 .tool-stage 的 max-height 公式為 100vh − 頂部列 − 3.25rem − 0.75rem − 2rem',
+    name: '桌面的 .tool-stage 的 max-height 公式為 100vh − 頂部列 − 3.25rem − 0.5rem − 1rem',
     path: TOOL_AREA,
     test: (rules) =>
       valuesOf(rules, DESKTOP_MEDIA, exactly(`${DESKTOP_AREA} .tool-stage`), 'max-height').includes(
         MAX_HEIGHT,
       ),
-    mutate: [/(max-height:[^;]*?)2rem\)/, (_m, p1) => p1 + '3rem)'],
+    mutate: [/(max-height:[^;]*?)1rem\)/, (_m, p1) => p1 + '3rem)'],
   },
   {
     name: '桌面 max-height 公式的頂部列高度用 var(--header-h)',
@@ -272,7 +278,13 @@ const TOOL_AREA_CHECKS: Check[] = [
     name: '根元素 .player-tool-area 的寬度公式不變',
     path: TOOL_AREA,
     test: (rules) => valuesOf(rules, '', exactly('.player-tool-area'), 'width').includes(ROOT_WIDTH),
-    mutate: [/(3\.25rem - 0\.75rem - 2rem\) \* )16 \/ 9/, (_m, p1) => p1 + '4 / 3'],
+    mutate: [/(3\.25rem - 0\.5rem - 1rem\) \* )16 \/ 9/, (_m, p1) => p1 + '4 / 3'],
+  },
+  {
+    name: '根元素 .player-tool-area 的 row-gap 為 0.5rem（影片與按鈕列的間距）',
+    path: TOOL_AREA,
+    test: (rules) => valuesOf(rules, '', exactly('.player-tool-area'), 'row-gap').includes('0.5rem'),
+    mutate: [/(\.player-tool-area\s*\{[^}]*row-gap:\s*)0\.5rem/, (_m, p1) => p1 + '0.75rem'],
   },
   {
     name: '.player-tool-area.is-tools-hidden 的寬度公式不變（劇院模式）',
@@ -369,6 +381,60 @@ const PLAYER_PAGE_CHECKS: Check[] = [
     mutate: [new RegExp(`(${DESKTOP_FROM}:deep\\(\\.video-wrapper\\)\\s*\\{\\s*height:\\s*)100%`), (_m, p1) => p1 + '50%'],
   },
   {
+    name: '內層 .player-page 的 padding 為 0.5rem（四邊留白）',
+    path: PLAYER_PAGE,
+    test: (rules) =>
+      valuesOf(rules, '', exactly('.player-page > .player-page'), 'padding').includes('0.5rem'),
+    mutate: [
+      /(\.player-page > \.player-page\s*\{\s*padding:\s*)0\.5rem/,
+      (_m, p1) => p1 + '1rem',
+    ],
+  },
+  {
+    name: '劇院模式的內層 .player-page 仍是 padding: 0',
+    path: PLAYER_PAGE,
+    test: (rules) =>
+      valuesOf(rules, '', exactly('.player-page > .player-page.is-theater'), 'padding').includes('0'),
+    mutate: [/(&\.is-theater\s*\{\s*padding:\s*)0/, (_m, p1) => p1 + '0.5rem'],
+  },
+  {
+    name: '.player-layout 展開時為 minmax(0, 1fr) 340px',
+    path: PLAYER_PAGE,
+    test: (rules) =>
+      valuesOf(rules, '', exactly('.player-layout'), 'grid-template-columns').includes(
+        'minmax(0, 1fr) 340px',
+      ),
+    mutate: [/(grid-template-columns:\s*minmax\(0, 1fr\) )340px/, (_m, p1) => p1 + '380px'],
+  },
+  {
+    name: '.player-layout 的 gap 為 0.75rem（影片欄與右側面板的間距）',
+    path: PLAYER_PAGE,
+    test: (rules) => valuesOf(rules, '', exactly('.player-layout'), 'gap').includes('0.75rem'),
+    mutate: [/(\.player-layout\s*\{[^}]*?gap:\s*)0\.75rem/, (_m, p1) => p1 + '1.25rem'],
+  },
+  {
+    name: '.player-layout.side-collapsed 仍是 minmax(0, 1fr) 48px',
+    path: PLAYER_PAGE,
+    test: (rules) =>
+      valuesOf(rules, '', exactly('.player-layout.side-collapsed'), 'grid-template-columns').includes(
+        'minmax(0, 1fr) 48px',
+      ),
+    mutate: [
+      /(&\.side-collapsed\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\) )48px/,
+      (_m, p1) => p1 + '60px',
+    ],
+  },
+  {
+    name: '劇院模式的 .player-layout 仍是單欄、gap 為 0',
+    path: PLAYER_PAGE,
+    test: (rules) =>
+      valuesOf(rules, '', exactly('.player-layout.theater-mode'), 'gap').includes('0') &&
+      valuesOf(rules, '', exactly('.player-layout.theater-mode'), 'grid-template-columns').includes(
+        'minmax(0, 1fr)',
+      ),
+    mutate: [/(&\.theater-mode\s*\{[^}]*?gap:\s*)0/, (_m, p1) => p1 + '0.75rem'],
+  },
+  {
     name: '原本的 16:9 規則仍是 height: auto !important',
     path: PLAYER_PAGE,
     test: (rules) =>
@@ -397,7 +463,57 @@ const PLAYER_PAGE_CHECKS: Check[] = [
   },
 ]
 
-const ALL_CHECKS = [...TOOL_AREA_CHECKS, ...PLAYER_PAGE_CHECKS]
+// ---------- PlayerSidePanel.vue ----------
+
+const SIDE_PANEL = 'app/components/player/PlayerSidePanel.vue'
+const PANEL = '.player-side-panel'
+
+const SIDE_PANEL_CHECKS: Check[] = [
+  {
+    name: '桌面規則放在 @media (min-width: 1024px) 裡',
+    path: SIDE_PANEL,
+    test: (rules) =>
+      valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'position').length > 0 &&
+      valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'width').length > 0,
+    mutate: [/@media \(min-width: 1024px\)(\s*\{\s*position: sticky)/, (_m, p1) => '@media (min-width: 1025px)' + p1],
+  },
+  {
+    name: '桌面的右側面板為 position: sticky',
+    path: SIDE_PANEL,
+    test: (rules) => valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'position').includes('sticky'),
+    mutate: [/position:\s*sticky/, 'position: static'],
+  },
+  {
+    name: '桌面的右側面板 top 為 0.5rem',
+    path: SIDE_PANEL,
+    test: (rules) => valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'top').includes('0.5rem'),
+    mutate: [/(\n\s*top:\s*)0\.5rem/, (_m, p1) => p1 + '1rem'],
+  },
+  {
+    name: '桌面的右側面板 width 為 340px',
+    path: SIDE_PANEL,
+    test: (rules) => valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'width').includes('340px'),
+    mutate: [/(\n\s*width:\s*)340px/, (_m, p1) => p1 + '380px'],
+  },
+  {
+    name: '桌面的右側面板 height 為 100vh − 頂部列 − 1rem',
+    path: SIDE_PANEL,
+    test: (rules) =>
+      valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'height').includes(
+        'calc(100vh - var(--header-h) - 1rem)',
+      ),
+    mutate: [/(height:\s*calc\(100vh - var\(--header-h\) - )1rem\)/, (_m, p1) => p1 + '2rem)'],
+  },
+  {
+    name: '桌面收合時右側面板 width 仍是 48px',
+    path: SIDE_PANEL,
+    test: (rules) =>
+      valuesOf(rules, DESKTOP_MEDIA, exactly(`${PANEL}.is-collapsed`), 'width').includes('48px'),
+    mutate: [/(&\.is-collapsed\s*\{\s*width:\s*)48px/, (_m, p1) => p1 + '60px'],
+  },
+]
+
+const ALL_CHECKS = [...TOOL_AREA_CHECKS, ...PLAYER_PAGE_CHECKS, ...SIDE_PANEL_CHECKS]
 
 /** 對原始碼套用反例的修改；比對不到就丟錯，免得反例沒有真的改到東西 */
 function mutated(source: string, [pattern, replacement]: Check['mutate']): string {
@@ -427,12 +543,23 @@ describe('播放器桌面影片框填滿（靜態檢查 <style> 原始碼）', (
       expect(rules[0]!.declarations).toEqual([{ prop: 'color', value: 'red' }])
     })
 
+    it('規則內的巢狀 @media，宣告記在該 @media 之下', () => {
+      const rules = parseRules(
+        '.a { top: 1px; @media (min-width: 1024px) { top: 2px; &.b { top: 3px; } } }',
+      )
+      const find = (selector: string, media: string) =>
+        rules.find((r) => r.selectors.includes(selector) && r.media === media)
+      expect(find('.a', '')!.declarations).toEqual([{ prop: 'top', value: '1px' }])
+      expect(find('.a', DESKTOP_MEDIA)!.declarations).toEqual([{ prop: 'top', value: '2px' }])
+      expect(find('.a.b', DESKTOP_MEDIA)!.declarations).toEqual([{ prop: 'top', value: '3px' }])
+    })
+
     it.each(['.a { color: red;', '.a { color: red; } }'])('大括號不成對時丟出錯誤：%j', (scss) => {
       expect(() => parseRules(scss)).toThrow()
     })
   })
 
-  describe.each([TOOL_AREA, PLAYER_PAGE])('%s', (path) => {
+  describe.each([TOOL_AREA, PLAYER_PAGE, SIDE_PANEL])('%s', (path) => {
     const source = sourceOf(path)
     const checks = ALL_CHECKS.filter((check) => check.path === path)
 
