@@ -451,16 +451,20 @@ watch(
 
 /* 標題列 */
 .ai-panel__header {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   flex: none;
   align-items: center;
-  gap: 0.5rem;
+  column-gap: 0.5rem;
+  row-gap: 0.375rem;
   min-width: 0;
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--c-border);
 }
 
 .ai-panel__title {
+  grid-row: 1;
+  grid-column: 1;
   flex: none;
   margin: 0;
   font-size: 1rem;
@@ -471,9 +475,11 @@ watch(
 }
 
 .ai-panel__tag {
-  flex: 0 1 auto;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  justify-self: start;
   min-width: 0;
-  max-width: 12rem;
+  max-width: 100%;
   padding: 0.125rem 0.625rem;
   overflow: hidden;
   border-radius: var(--r-pill);
@@ -492,10 +498,11 @@ watch(
 
 .ai-panel__actions {
   display: flex;
+  grid-row: 1;
+  grid-column: 3;
   flex: none;
   align-items: center;
   gap: 0.25rem;
-  margin-left: auto;
 }
 
 /* 標題列與歷史列共用的按鈕 */
