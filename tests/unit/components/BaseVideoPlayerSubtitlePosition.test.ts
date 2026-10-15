@@ -409,7 +409,7 @@ const MOBILE = '@media (max-width: 640px)'
 /** 契約要求的三條字幕 bottom 規則（key 為「at 規則 | 選擇器」） */
 const EXPECTED_BOTTOMS: Record<string, string> = {
   [` | ${OVERLAY}`]: 'max(10%, calc(var(--subtitle-picture-bottom, 0px) + 12px))',
-  [`${MOBILE} | ${OVERLAY}`]: 'max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important',
+  [`${MOBILE} | ${OVERLAY}`]: 'max(76px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important',
   [` | ${INACTIVE}`]: 'calc(var(--subtitle-picture-bottom, 0px) + 12px) !important'
 }
 
@@ -449,7 +449,7 @@ const GOOD_CSS = `
 @media (max-width: 640px) {
   .settings-menu-container { bottom: 80px !important; }
   .custom-subtitle-overlay {
-    bottom: max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;
+    bottom: max(76px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;
   }
 }
 .video-js.vjs-has-started.vjs-user-inactive.vjs-playing .custom-subtitle-overlay {
@@ -479,8 +479,8 @@ describe('BaseVideoPlayer - 字幕 bottom 規則（靜態檢查 <style> 原始�
       expect(subtitleBottomProblems(bad)).not.toEqual([])
     })
 
-    it('抓得到：手機規則 bottom 還原為 54px !important', () => {
-      const bad = GOOD_CSS.replace('bottom: max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;', 'bottom: 54px !important;')
+    it('抓得到：手機規則 bottom 退回 54px（未含 76px 下限）', () => {
+      const bad = GOOD_CSS.replace('bottom: max(76px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;', 'bottom: max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;')
       expect(bad).not.toBe(GOOD_CSS)
       expect(subtitleBottomProblems(bad)).not.toEqual([])
     })
@@ -504,7 +504,7 @@ describe('BaseVideoPlayer - 字幕 bottom 規則（靜態檢查 <style> 原始�
     })
 
     it('抓得到：變數名稱拼錯', () => {
-      const bad = GOOD_CSS.replace('max(54px, calc(var(--subtitle-picture-bottom,', 'max(54px, calc(var(--subtitle-picture-bottm,')
+      const bad = GOOD_CSS.replace('max(76px, calc(var(--subtitle-picture-bottom,', 'max(76px, calc(var(--subtitle-picture-bottm,')
       expect(bad).not.toBe(GOOD_CSS)
       expect(subtitleBottomProblems(bad)).not.toEqual([])
     })

@@ -521,6 +521,7 @@ import {
 } from '~/composables/useWatermarkGuard'
 import { getSettingsMenuMaxHeight } from '~/utils/settingsMenu'
 import { getPictureBottomInset } from '~/utils/subtitlePosition'
+import { getPictureBox, pictureBoxToPercent, type PictureBox } from '~/utils/videoPicture'
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -583,6 +584,15 @@ const measurePlayerHeight = () => {
       video?.videoWidth ?? 0,
       video?.videoHeight ?? 0,
     )
+    // 浮水印可放置的範圍：影片實際畫面（播放器的百分比），顯示中的浮水印立即夾回
+    watermarkArea = pictureBoxToPercent(
+      getPictureBox(width, height, video?.videoWidth ?? 0, video?.videoHeight ?? 0),
+      width,
+      height,
+    )
+    if (isProtectionActive && watermarkVisible.value && clampWatermarkPosition()) {
+      markClamped(Date.now())
+    }
   }
 }
 const scaledSubtitleFontSize = computed(() => {
@@ -1136,9 +1146,18 @@ const WATCHDOG_CONFIRM_MS = 5000 // 可疑狀態持續超過此時間即判定�
 
 // 偵測狀態（刻意使用非響應式變數，避免被 Vue DevTools 修改）
 let watermarkContainer: HTMLElement | null = null
-/** 上次夾回位置的時間；top/left 的 CSS transition 為 1s，故 1500ms 內不偵測 */
+let watermarkArea: PictureBox = { left: 0, top: 0, width: 100, height: 100 } // 浮水印可放置的範圍（播放器的百分比）：影片實際畫面
+/** 上次夾回位置的時間；top/left 的 CSS transition 為 1s，故 1500ms 內不判定超出範圍 */
 let lastClampAt = 0
+/** 連續夾回開始的時間；連續夾回超過 WATERMARK_CLAMP_BURST_MAX_MS 後不再略過超出範圍的判定 */
+let clampBurstStartedAt = 0
+const WATERMARK_CLAMP_BURST_MAX_MS = 10000
 const WATERMARK_CLAMP_SETTLE_MS = 1500
+/** 記錄一次夾回；與上次夾回相隔 1.5 秒以上時，連續夾回從這次重新起算 */
+const markClamped = (now: number) => {
+  if (now - lastClampAt >= WATERMARK_CLAMP_SETTLE_MS) clampBurstStartedAt = now
+  lastClampAt = now
+}
 let isUnmounted = false
 let watermarkExpectation: WatermarkExpectation | null = null
 let isProtectionActive = false
@@ -1719,25 +1738,30 @@ const cleanUpWatermarkProtection = () => {
 
 /**
  * 隨機更新浮水印位置
- * 產生一組不超出容器範圍的 top / left 百分比
+ * 在影片實際畫面（watermarkArea）內產生 top / left 百分比（相對於播放器）
  */
 const updateWatermarkPosition = () => {
   // 預留 15% 邊距避免貼邊或遮擋控制列
-  const maxTop = 80 // 最大 top 百分比 (留底部空間給控制列)
-  const maxLeft = 80 // 最大 left 百分比 (留右側空間給浮水印寬度)
+  const maxTop = 80 // 畫面內最大 top 百分比 (留底部空間給控制列)
+  const maxLeft = 80 // 畫面內最大 left 百分比 (留右側空間給浮水印寬度)
   const minOffset = 2 // 最小偏移百分比
 
   const randomTop = Math.floor(Math.random() * (maxTop - minOffset)) + minOffset
   const randomLeft = Math.floor(Math.random() * (maxLeft - minOffset)) + minOffset
 
+  // randomTop / randomLeft 是畫面內的百分比位置，換算成播放器的百分比
+  const top = watermarkArea.top + (watermarkArea.height * randomTop) / 100
+  const left = watermarkArea.left + (watermarkArea.width * randomLeft) / 100
+
   watermarkPosition.value = {
-    top: `${randomTop}%`,
-    left: `${randomLeft}%`
+    top: `${Math.round(top * 10) / 10}%`,
+    left: `${Math.round(left * 10) / 10}%`
   }
 }
 
 /**
- * 把浮水印位置夾回容器內（窄螢幕下 80% 的 left 可能讓文字溢出）
+ * 把浮水印位置夾回影片實際畫面內（窄螢幕下 80% 的 left 可能讓文字溢出）
+ * 浮水印放不進畫面的軸改用整個播放器（與修改前相同），避免可放範圍縮成一點而反覆夾回
  * 有調整位置時回傳 true
  */
 const clampWatermarkPosition = (): boolean => {
@@ -1749,29 +1773,45 @@ const clampWatermarkPosition = (): boolean => {
   const nRect = el.getBoundingClientRect()
   const nw = nRect.right - nRect.left
   const nh = nRect.bottom - nRect.top
-  const maxLeftPct = Math.max(0, ((cRect.width - nw) / cRect.width) * 100)
-  const maxTopPct = Math.max(0, ((cRect.height - nh) / cRect.height) * 100)
+  const nwPct = (nw / cRect.width) * 100
+  const nhPct = (nh / cRect.height) * 100
+  const fitsX = nwPct <= watermarkArea.width
+  const fitsY = nhPct <= watermarkArea.height
+  // 放得進畫面的軸限於畫面內；放不進的軸改用整個播放器（與修改前相同），避免範圍縮成一點而反覆夾回
+  const minLeftPct = fitsX ? watermarkArea.left : 0
+  const minTopPct = fitsY ? watermarkArea.top : 0
+  const maxLeftPct = fitsX
+    ? watermarkArea.left + watermarkArea.width - nwPct
+    : Math.max(0, 100 - nwPct)
+  const maxTopPct = fitsY
+    ? watermarkArea.top + watermarkArea.height - nhPct
+    : Math.max(0, 100 - nhPct)
   const curLeft = parseFloat(watermarkPosition.value.left)
   const curTop = parseFloat(watermarkPosition.value.top)
   let left = watermarkPosition.value.left
   let top = watermarkPosition.value.top
   let changed = false
   if (curLeft > maxLeftPct) {
-    left = `${Math.floor(maxLeftPct)}%`
+    left = `${Math.floor(maxLeftPct * 10) / 10}%`
+    changed = true
+  } else if (curLeft < minLeftPct) {
+    left = `${Math.round(minLeftPct * 10) / 10}%`
     changed = true
   }
   if (curTop > maxTopPct) {
-    top = `${Math.floor(maxTopPct)}%`
+    top = `${Math.floor(maxTopPct * 10) / 10}%`
+    changed = true
+  } else if (curTop < minTopPct) {
+    top = `${Math.round(minTopPct * 10) / 10}%`
     changed = true
   }
   if (changed) watermarkPosition.value = { top, left }
   return changed
 }
 
-/** 目前時程下是否應該執行偵測：應顯示、迴圈顯示後已穩定、且不在位置 transition 期間 */
+/** 目前時程下是否應該執行偵測：應顯示、且迴圈顯示後已穩定 */
 const shouldInspectWatermark = (now: number): boolean => {
   if (!isProtectionReady || shownByGuardAt === 0) return false
-  if (now - lastClampAt < WATERMARK_CLAMP_SETTLE_MS) return false
   const phase = expectedWatermarkState(cycleStartedAt, now, WATERMARK_SHOW_MS, currentHideMs, WATERMARK_GRACE_MS)
   return phase === 'visible' && now - shownByGuardAt >= WATERMARK_SETTLE_MS
 }
@@ -1784,7 +1824,7 @@ const showWatermarkPhase = (now: number) => {
   watermarkVisible.value = true
   shownByGuardAt = now
   nextTick(() => {
-    if (clampWatermarkPosition()) lastClampAt = Date.now()
+    if (clampWatermarkPosition()) markClamped(Date.now())
   })
 
   watermarkColor.value = WATERMARK_COLOR_HIGHLIGHT
@@ -1803,12 +1843,16 @@ const runWatermarkTick = () => {
   if (!isProtectionActive || !watermarkContainer || !watermarkExpectation) return
   const now = Date.now()
 
-  // 1. 偵測前先把位置夾回容器內；本次有調整時略過偵測直到 transition 結束
-  if (clampWatermarkPosition()) lastClampAt = now
+  // 1. 偵測前先把位置夾回容器內
+  if (clampWatermarkPosition()) markClamped(now)
 
   if (shouldInspectWatermark(now)) {
     const reason = inspectWatermark(watermarkEl.value, watermarkContainer, watermarkExpectation)
-    if (reason) {
+    // 夾回後 1.5 秒（位置 transition 期間）只略過超出範圍的判定，其他竄改照常偵測；連續夾回（例如播放器尺寸被反覆改變）超過 10 秒後不再略過
+    const settling =
+      now - lastClampAt < WATERMARK_CLAMP_SETTLE_MS &&
+      now - clampBurstStartedAt < WATERMARK_CLAMP_BURST_MAX_MS
+    if (reason && !(reason === 'out-of-bounds' && settling)) {
       handleTamperingDetected(reason)
       return
     }
@@ -2487,9 +2531,9 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
     width: 190px !important;
   }
 
-  /* 10. 字幕定位：位於進度條 (34px~46px) 上方，完全不遮擋時間軸 */
+  /* 10. 字幕定位：位於控制列（進度列與按鈕列各 34px，共 68px）上方 8px，不遮擋時間軸 */
   .custom-subtitle-overlay {
-    bottom: max(54px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;
+    bottom: max(76px, calc(var(--subtitle-picture-bottom, 0px) + 12px)) !important;
   }
 }
 
