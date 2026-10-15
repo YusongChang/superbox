@@ -900,7 +900,36 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
 - [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
 - [ ] **Step 3：** code-reviewer（sonnet）審查合併後的 diff；deep-reviewer（opus）在 headless Chrome 量測 Task 5.2 Step 3 的尺寸，加上模擬全螢幕 390×844、原生全螢幕不受影響、工具面板蓋滿影片框、字幕縮放（`BaseVideoPlayer.vue` 既有的 ResizeObserver）在較高的播放器下是否正常、波 4 的設定選單上限在桌面不生效；並審查 Task 5.3 的 store 寫入例外與過期回應處理。
 - [ ] **Step 4：** Task 5.6 完成後，確認沒有秘密與 `.env` 值，再提交：`git add app/constants/navigation.ts app/components/player/PlayerToolArea.vue "app/pages/courses/[classId]/[id].vue" app/composables/useSubjectSwitcher.ts app/components/student-area/WatchHistoryTab.vue app/components/student-area/DiagnosisTab.vue app/components/student-area/SavedCoursesTab.vue app/stores/currentSubject.ts tests/unit/constants/navigation.test.ts tests/unit/components/AppSidebar.test.ts tests/unit/styles/playerDesktopFill.test.ts tests/unit/composables/useSubjectSwitcher.test.ts tests/unit/components/WatchHistoryTab.test.ts tests/unit/components/DiagnosisTab.test.ts tests/unit/components/SavedCoursesTab.test.ts CLAUDE.md`，提交訊息 `feat: fill the desktop video frame, drop 我的課程 and follow the top-bar subject on three student pages`。
-- [ ] **Step 5：** 推送分支；依部署流程把 `20261015002`（波 4、波 5）部署到 `.96`。
+- [ ] **Step 5：** 推送分支。使用者 2026-10-15 指示：部署 `.96` 改由使用者決定，全部完成後提醒使用者部署 `20261015002`（波 4、波 5），不自行部署。
+
+### Task 5.8：波 5 修正輪（合併驗證後加入，使用者 2026-10-15 核准）
+
+code-reviewer 的 F1（medium）、F3、F4、F5 一起修；F2（尾斜線）不修，F6（三頁篩選邏輯重複）留待之後的重構。deep-reviewer 若再提出需要修的項目，另行加入本節。
+
+**單元 5E（implementer / sonnet）**
+
+**Files:**
+- Modify: `app/components/student-area/WatchHistoryTab.vue`（只改 `<script>`）
+- Modify: `app/components/student-area/SavedCoursesTab.vue`（只改 `<script>`）
+
+- [ ] **Step 1（F1）：** 登出時 `logout()` 先把 `token` 設為 `null`，再呼叫 `useCurrentSubjectStore().clear()`；Task 5.3 新增的「store 的班級或科目改變時重新載入」watch 因此會發出沒有 Authorization 的請求，後端回 401，登出遮罩期間跳出「登入狀態已過期」對話框。兩個元件的這個 watch 回呼開頭加上：`useAuthStore().token` 為空時直接 return（不重新載入、不改分頁）。`useAuthStore` 在 setup 頂層取得一次。其他請求路徑（onMounted、篩選、翻頁、取消收藏後的重新拉取、`isSyncing` 的 watch）不變。`DiagnosisTab.vue` 不改：登出時 `user` 先清空，`fetchRadarData` 因為沒有 `studentpid` 已經不送請求。
+- [ ] **Step 2：** `node_modules/.bin/eslint` 兩個檔案 0 錯誤、警告不增加。不得執行 vitest 或 `nuxt build`。
+
+**單元 5F（test-writer / sonnet）**
+
+**Files:**
+- Modify: `tests/unit/components/WatchHistoryTab.test.ts`
+- Modify: `tests/unit/components/SavedCoursesTab.test.ts`
+- Modify: `tests/unit/components/DiagnosisTab.test.ts`
+- Modify: `tests/unit/styles/playerDesktopFill.test.ts`
+
+- [ ] **Step 1（F1）：** `WatchHistoryTab.test.ts` 與 `SavedCoursesTab.test.ts` 各加一個案例：已選定科目、清單已載入，將 auth store 的 `token` 設為 `null` 後呼叫 `useCurrentSubjectStore().clear()`（模擬登出順序），不再發出請求；以及 token 存在時 store 改變照常重新請求（既有案例若未設定 token，改為在 `beforeEach` 設定一個測試用 token，例如 `'test-token'`）。
+- [ ] **Step 2（F3）：** `DiagnosisTab.test.ts` 加一個案例：`isSyncing` 替身改為可變的 `ref(true)`、`getCourseList` 先回傳空陣列；掛載後不請求；之後改回傳班級清單並把 `isSyncing` 設為 false，`/radar/data` 恰好請求 1 次，`course_seq` 為預期的班級。
+- [ ] **Step 3（F4）：** `DiagnosisTab.test.ts` 刪除 `expect(wrapper.findAll('button')).toHaveLength(0)`，改為斷言頁面文字不含清單中任何班級名稱以外的按鈕文字：具體為 `expect(wrapper.text()).not.toContain(<清單中第二個班級的名稱>)`（第二個班級不是目前報告的班級，只會出現在被移除的按鈕組中）；測試名稱一併調整。
+- [ ] **Step 4（F5）：** `playerDesktopFill.test.ts` 的反例中，`$1` 後面緊接數字的替換字串（如 `'$190%'`）全部改用函式形式，例如 `(_m, p1) => p1 + '90%'`；每個反例仍須讓檢查器失敗。
+- [ ] **Step 5：** 只執行這四個檔案：`node_modules/.bin/vitest run <檔案…>`；`node_modules/.bin/eslint` 四個檔案 0 錯誤。不得執行 `nuxt build`。5E 同時在改實作檔，若 F1 案例因實作尚未完成而失敗，稍候重跑一次再回報。
+
+- [ ] **Step 6（主代理）：** 合併驗證同 Task 5.7 Step 1–3（檢查代理重跑 eslint、全部 vitest、單獨 `nuxt build`；code-reviewer 審查修正輪的 diff），通過後接 Task 5.6、5.7 Step 4–5。
 
 ---
 
