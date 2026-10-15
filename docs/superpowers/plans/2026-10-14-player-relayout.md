@@ -1534,6 +1534,43 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 
 ---
 
+## 波 11：看課頁影片放大、四周留白減半（使用者追加，2026-10-16）
+
+使用者附原型截圖要求「觀看課程中間的影片區放大，左右上下皆要縮小」，選定「留白減半＋右側面板 340px」：頁面四邊 1rem → 0.5rem、影片欄與右側面板間距 1.25rem → 0.75rem、影片與按鈕列間距 0.75rem → 0.5rem、右側面板 380px → 340px（1366×768 側欄展開時影片約 754×424 → 818×460）。使用者自己改的 `BaseVideoPlayer.vue`（封鎖播放器右鍵選單、`controlslist="nodownload"`、`disablepictureinpicture`，未提交）依使用者指示一起納入這一波的合併驗證與提交；快照在 scratchpad `w11/`。這一波不改版本號、不部署。
+
+### Task 11.1：留白與面板寬度（單元 11A，ui-tweaks／sonnet）
+
+**Files:**
+- Modify: `app/pages/courses/[classId]/[id].vue`（2 空格縮排、**CRLF**）
+- Modify: `app/components/player/PlayerToolArea.vue`（2 空格縮排、LF）
+- Modify: `app/components/player/PlayerSidePanel.vue`（2 空格縮排、LF）
+
+**契約（凍結）：**
+1. `[id].vue`：內層 `.player-page > .player-page` 的 `padding: 1rem` → `0.5rem`（劇院模式的 0 不變）；`.player-layout` 的 `grid-template-columns: minmax(0, 1fr) 380px` → `340px`、`gap: 1.25rem` → `0.75rem`（收合 48px、劇院與 < 1024px 不變）；兩段註解的數字（上下各 1rem、公式中的 2rem、展開 380px）改為新值。
+2. `PlayerToolArea.vue`：`.player-tool-area` 的 `row-gap: 0.75rem` → `0.5rem`；寬度公式與桌面 `.tool-stage` 的 `max-height` 公式中的 `- 3.25rem - 0.75rem - 2rem` 都改為 `- 3.25rem - 0.5rem - 1rem`（`3.25rem` 按鈕列高度不變；劇院模式公式不變）；相關註解的數字一起改。
+3. `PlayerSidePanel.vue`：桌面 sticky 的 `top: 1rem` → `0.5rem`、`width: 380px` → `340px`、`height: calc(100vh - var(--header-h) - 2rem)` → `- 1rem`；註解若有數字一起改。其他不動。
+4. 其他規則、堆疊層限制（`tests/unit/styles/playerStacking.test.ts`）、手機版的其他間距都不動。
+
+**驗收：** 三個檔案 eslint 0 錯誤；`node_modules/.bin/vitest run tests/unit/styles/` 通過（11B 同時更新 `playerDesktopFill.test.ts`）。不得執行 `nuxt build`。
+
+**不在範圍內：** `BaseVideoPlayer.vue`（使用者自己的修改，不得動）、側邊欄 rail 寬度、頂部列、`app/layouts/default.vue`、版本號、CLAUDE.md。
+
+### Task 11.2：測試（單元 11B，test-writer／sonnet）
+
+**Files:** Modify: `tests/unit/styles/playerDesktopFill.test.ts`（LF）
+
+依 Task 11.1 的契約更新常數 `ROOT_WIDTH`、`MAX_HEIGHT` 與相關案例名稱、反例的替換規則（原本針對 `2rem`、`0.75rem` 的 regex 改為新值，每個反例仍須讓檢查器失敗）。新增檢查：`[id].vue` 內層 `.player-page` padding 為 `0.5rem`、`.player-layout` 為 `minmax(0, 1fr) 340px` 與 `gap: 0.75rem`、`PlayerSidePanel.vue` 桌面 `width: 340px`、`top: 0.5rem`、`height: calc(100vh - var(--header-h) - 1rem)`、`PlayerToolArea.vue` 的 `row-gap: 0.5rem`（比照檔案內既有讀 SFC 樣式的做法）。既有案例的意圖不變。驗收：這個檔案 eslint 0 錯誤、`vitest run tests/unit/styles/` 通過。不得執行 `nuxt build`。
+
+### Task 11.3：波 11 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** `git status`：上述四個檔案加上使用者的 `BaseVideoPlayer.vue`；`BaseVideoPlayer.vue` 與快照相同。
+- [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
+- [ ] **Step 3：** 主代理核對契約；code-reviewer（sonnet）審查合併後的 diff（含 `BaseVideoPlayer.vue`）。以 headless Chrome 量測 1920×1080、1366×768、1024×768 影片框與影片大小、按鈕列底邊與右側面板底邊對齊、劇院模式與 390 寬不變。
+- [ ] **Step 4：** 主代理以 node 腳本更新 `CLAUDE.md`（CRLF）：右欄 340px、按鈕列距視窗底部 0.5rem、side panel sticky `top: 0.5rem`（兩處）。
+- [ ] **Step 5：** 確認沒有秘密與 `.env` 值後提交兩個提交：先 `git add app/components/player/BaseVideoPlayer.vue`，訊息 `feat: block the player context menu, downloads and picture-in-picture`；再 `git add` 上述四個檔案與 `CLAUDE.md`，訊息 `style: halve the player page spacing and narrow the side panel to 340px`。推送分支。不改版本號、不部署。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -1563,6 +1600,7 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 | P21 | 學習報告列印預覽：洞察很多時第一頁接著標頭卡印出洞察，單張洞察卡與 PR 表的列不被切開；從學習診斷列印時雷達圖置中、比螢幕上大或一樣大，關閉列印預覽後畫面上的雷達圖恢復原狀 | 1920×1080、1024×768 | 7 |
 | P23 | 學習報告頁在頂部列只選另一個班級（不選科目）：報告與標頭班級換成該班級；再選科目仍留在頁面；到觀看紀錄頁只選班級不影響清單；進入任一看課頁後頂部列班級回到該課的班級；重新整理後報告回到當前科目的班級 | 1366 | 9 |
 | P24 | 從主網域登入後直接進觀看課程的第一個科目（不經過課程列表）；側邊欄「觀看課程」與頂部列顯示該科目；已登入時在網址列直接輸入分站 `/` 與 `/login`（整頁重新載入）進看課頁，且是剛才看的科目；帶 `return_to` 時仍回原頁；課程列表 `/myCourses` 仍可直接開啟 | 1366、390 | 10 |
+| P25 | 看課頁四周留白變小、影片變大；按鈕列底邊與右側面板底邊對齊並距視窗底部約 8px；右側面板 340px 時課堂名稱、進度與字幕、教材分頁仍可讀；收合、劇院模式、模擬全螢幕與手機版正常；播放器上按右鍵不出現瀏覽器選單（字幕回報表單內仍可貼上），沒有下載與子母畫面選項 | 1920×1080、1366×768、1024×768、390×844 | 11 |
 
 ## 標準格式
 
