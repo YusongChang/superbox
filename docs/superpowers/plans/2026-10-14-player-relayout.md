@@ -1412,6 +1412,71 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 
 ---
 
+## 波 9：學習報告依頂部列選中的班級（使用者追加，2026-10-15）
+
+使用者附截圖：頂部列班級選「超函115年高考(三級)…」、科目未選，學習報告仍顯示另一個班級（116年高考(三級)勞工行政年度班），要求「學習報告一樣依最上方的班級篩選」。同時詢問的問答紀錄依頂部列篩選，使用者決定先不改。這一波不改版本號、不部署（下次部署的版本為 `20261015005`）。F5（波 8）的量測結果回來、使用者確認做法後另行進行，不與這一波重疊。
+
+**原因：** 頂部列的班級選單只改 `useSubjectSwitcher` 內部的區域 ref `selectedClassId`（`selectCourse` 不寫 store），要選了科目才 `setCurrent`；`DiagnosisTab` 讀的是 `currentSubjectStore.classId`，所以只選班級時報告不變。
+
+**做法：** 把頂部列選中的班級移到 `useCurrentSubjectStore`（不持久化），學習報告改讀它。只選班級不改 `classId`／`subjectId`，所以觀看紀錄、收藏影片與側邊欄「觀看課程」的行為不變。
+
+### Task 9.1：選中班級移到 store（單元 9A，implementer／sonnet）
+
+**Files:**
+- Modify: `app/stores/currentSubject.ts`（4 空格縮排、LF）
+- Modify: `app/composables/useSubjectSwitcher.ts`（2 空格縮排、LF）
+
+**契約（凍結）：**
+
+1. `useCurrentSubjectStore` 新增：
+   - `selectedClassId: Ref<string>`：頂部列班級選單目前選中的班級（CourseSeq 字串）。初始值為 `classId` 的值。**不持久化**：`persist.pick` 維持 `['classId', 'subjectId']`。
+   - `selectClass(newClassId: string | number): void`：只設 `selectedClassId = String(newClassId)`，不動 `classId`／`subjectId`。
+   - `setCurrent` 與 `clear` 同時把 `selectedClassId` 設為新的 `classId`（`clear` 為 `''`）。這修正了原本「選了別的班級但沒選科目，再進入同一班級的看課頁時，選單仍停在別的班級」的情況（`classId` 沒變、舊的 watch 不會觸發）。
+   - 以 `watch(classId, (v) => { selectedClassId.value = v }, { flush: 'sync' })` 讓持久化還原（外掛直接改 state，不經 `setCurrent`）與其他直接改 `classId` 的情況也同步。
+   - 檔頭的契約註解補一句：`selectedClassId` 是頂部列選中的班級，只選班級時不改 `classId`／`subjectId`；學習報告依它決定班級。
+   - 回傳物件加入 `selectedClassId` 與 `selectClass`。其他（`hasCurrent`、`playerPath`、`currentCourse`…）不變。
+2. `useSubjectSwitcher`：
+   - 拿掉區域 `ref` 與同步用的 `watch`；`selectedClassId` 改為 `computed<string>({ get: () => store.selectedClassId, set: (v) => store.selectClass(v) })`，回傳的名稱與型別用法不變（元件仍以 `selectedClassId` 的 `.value` 讀取）。
+   - `selectCourse(classId)` 改為呼叫 `currentSubjectStore.selectClass(classId)`。
+   - `selectSubject`、`selectedSubjectId`、`subjectOptions`、`SUBJECT_SWITCH_STAY_ROUTES` 的內容不變（`selectSubject` 仍以 `selectedClassId.value` 為班級）。
+   - `selectedClassId` 那行註解改為說明它存在 store、跨頁保留，只選班級不改當前科目。
+
+**驗收：** 兩個檔案 `node_modules/.bin/eslint` 0 錯誤；`node_modules/.bin/vitest run tests/unit/stores/currentSubject.test.ts tests/unit/composables/useSubjectSwitcher.test.ts tests/unit/components/SubjectSwitcher.test.ts tests/unit/components/AppTopbar.test.ts` 全部通過（9C 的新案例可能同時加入）。不得執行 `nuxt build`。
+
+**不在範圍內：** `DiagnosisTab.vue`、`SubjectSwitcher.vue`、`AiHistoryTab.vue`（使用者決定先不改）、`WatchHistoryTab`／`SavedCoursesTab`、`plugins/current-subject.client.ts`、`stores/auth.ts` 的登出（已呼叫 `clear`）、版本號。
+
+### Task 9.2：學習報告改讀選中的班級（單元 9B，implementer／sonnet）
+
+**Files:**
+- Modify: `app/components/student-area/DiagnosisTab.vue`（4 空格縮排、LF）
+
+**契約（凍結）：** `selectedCourseSeq` 改以 `currentSubjectStore.selectedClassId` 找班級（取代 `currentSubjectStore.classId`）；找不到時（空字串、不在清單內）仍取第一個班級。註解改為「依頂部列選中的班級（只選班級、未選科目時也算）」。既有的 `watch(selectedCourseSeq, …)` 與請求序號不變，所以切換班級時會重新載入、舊回應作廢。其他不動。
+
+**驗收：** `node_modules/.bin/eslint app/components/student-area/DiagnosisTab.vue` 0 錯誤；`node_modules/.bin/vitest run tests/unit/components/DiagnosisTab.test.ts` 全部通過（9D 的新案例可能同時加入；既有案例若以 `classId` 設定班級，經 `setCurrent` 設定者仍會通過，直接改 `classId` 者因 sync watch 也會通過）。不得執行 `nuxt build`。
+
+**不在範圍內：** `@media`、`.learning-grid` 與雷達圖尺寸（F5，波 8）、列印、其他元件。
+
+### Task 9.3：測試（單元 9C 與 9D，test-writer／sonnet，並行）
+
+**9C** 只改 `tests/unit/stores/currentSubject.test.ts`（LF）與 `tests/unit/composables/useSubjectSwitcher.test.ts`（CRLF，保持 CRLF）：
+1. store：初始 `selectedClassId` 等於 `classId`；`selectClass('1002')` 只改 `selectedClassId`，`classId`、`subjectId`、`hasCurrent`、`playerPath` 不變；`setCurrent` 後 `selectedClassId` 等於新班級（含新舊 `classId` 相同、但先 `selectClass` 到別班的情況）；`clear` 後為 `''`；直接以 `store.classId = 'x'`（或 `$patch`）改 `classId` 時同步；持久化只含 `classId` 與 `subjectId`（若既有測試有檢查 persist 設定的方式，比照；沒有就檢查 localStorage 寫入的內容不含 `selectedClassId`）。
+2. switcher：`selectCourse('1002')` 後 store 的 `selectedClassId` 為 `'1002'`、`classId` 不變；兩個 `useSubjectSwitcher()` 實例共用同一個選中班級；`selectSubject` 在 stay 頁面以選中班級呼叫 `setCurrent`、其他頁面以選中班級導頁（既有案例應已涵蓋，確認仍通過）。
+- 既有案例不刪；若某個既有案例依賴「選中班級是區域狀態」而失敗，回報而不是改寫斷言。
+
+**9D** 只改 `tests/unit/components/DiagnosisTab.test.ts`（LF）：新增案例：已 `setCurrent` 為班級 A 時報告為 A；之後只 `selectClass(B)`（不選科目）→ 以 B 的選課序重新請求 `/radar/data`，標頭班級名稱為 B；`selectClass` 到不在清單內的值 → 回到第一個班級。既有案例不刪不改。
+
+驗收：各自檔案 eslint 0 錯誤；各自的測試檔全部通過。不得執行 `nuxt build`。
+
+### Task 9.4：波 9 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** `git status` 與 diff：只有上述六個檔案，各自只被一個單元修改。
+- [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
+- [ ] **Step 3：** 主代理核對契約；code-reviewer（sonnet）審查合併後的 diff；改了 store 契約、跨兩個模組，另由 deep-reviewer（opus）審查（SSR 與持久化還原、與看課頁路由同步外掛的互動）。
+- [ ] **Step 4：** 主代理以 node 腳本更新 `CLAUDE.md`（CRLF）：`useCurrentSubjectStore` 有不持久化的 `selectedClassId`（頂部列選中的班級），學習報告依它決定班級；只選班級不改當前科目。
+- [ ] **Step 5：** 確認沒有秘密與 `.env` 值後提交：`git add` 上述檔案與 `CLAUDE.md`，提交訊息 `fix: make the learning report follow the class picked in the top bar`。推送分支。不改版本號、不部署。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -1439,6 +1504,7 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 | P19 | 桌面播放 16:9 與 4:3 影片數分鐘，浮水印每次換位置都在影片畫面上，不在黑邊 | 1920×1080、1366×768 | 6 |
 | P20 | 手機播放時點一下顯示控制列，字幕在控制列上方、不蓋住進度條 | 390×844 | 6 |
 | P21 | 學習報告列印預覽：洞察很多時第一頁接著標頭卡印出洞察，單張洞察卡與 PR 表的列不被切開；從學習診斷列印時雷達圖置中、比螢幕上大或一樣大，關閉列印預覽後畫面上的雷達圖恢復原狀 | 1920×1080、1024×768 | 7 |
+| P23 | 學習報告頁在頂部列只選另一個班級（不選科目）：報告與標頭班級換成該班級；再選科目仍留在頁面；到觀看紀錄頁只選班級不影響清單；進入任一看課頁後頂部列班級回到該課的班級；重新整理後報告回到當前科目的班級 | 1366 | 9 |
 
 ## 標準格式
 
