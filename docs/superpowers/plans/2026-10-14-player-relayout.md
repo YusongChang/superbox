@@ -1382,6 +1382,16 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
   6. 列印樣式（讀 SFC 原始碼的 `@media print` 區塊，以字串或簡單解析檢查，比照 `tests/unit/styles/` 讀樣式的做法）：`.report-card` 的規則沒有 `break-inside: avoid`；`.report-hero`、`.insight-card`、`.pr-table tr`、`.radar-chart` 有 `break-inside: avoid`；`.radar-chart canvas` 有 `max-width: 100% !important` 與 `height: auto !important`。
 - 既有案例不刪不改。只執行這個檔案：`node_modules/.bin/vitest run tests/unit/components/DiagnosisTab.test.ts`；`node_modules/.bin/eslint` 這個檔案 0 錯誤。不得執行 `nuxt build`。
 
+### Task 7.4：afterprint 不對已銷毀的實例呼叫 resize（code review 低 1，使用者 2026-10-15 要求修正；單元 7C implementer／sonnet、7D test-writer／sonnet，並行）
+
+**問題：** `beforeprint` 與 `afterprint` 之間 PrimeVue 若重建 Chart.js 實例（例如 `radarChartOptions` 或 `radarChartData` 改變），`printResizedChart` 指向已 `destroy()` 的實例（`ctx` 與 `canvas` 為 null），`afterprint` 對它呼叫 `resize()` 會在事件處理中拋出 TypeError，而且記錄不會被清掉。
+
+**契約（凍結，7C 只改 `app/components/student-area/DiagnosisTab.vue` 的 `handleAfterPrint`）：** 先把 `printResizedChart` 取到區域變數並立即設為 `null`，再只有在該實例的 `ctx` 為真時呼叫不帶參數的 `resize()`。已銷毀的實例不呼叫；新建立的實例不必處理（它依容器尺寸建立）。註解說明這個情況。其他不動。
+
+**測試（7D，只改 `tests/unit/components/DiagnosisTab.test.ts` 的 `describe('列印時的雷達圖尺寸')`）：** 新增案例：學習診斷分頁觸發 `beforeprint`（實例 A 被 `resize(600, 420)`），之後把 A 的 `ctx` 設為 `null` 模擬銷毀、`getChart` 改回傳新實例 B，觸發 `afterprint`：A 與 B 的 `resize` 都沒有在 `afterprint` 時被呼叫、不拋錯；再觸發一次 `afterprint` 仍不呼叫。既有案例不刪不改。
+
+驗收同 Task 7.1／7.2（各自的檔案 eslint 0 錯誤、`DiagnosisTab.test.ts` 全部通過、不執行 `nuxt build`）；合併驗證併入 Task 7.3。
+
 ### Task 7.3：波 7 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** `git status` 與 diff：只有上述兩個檔案，各自只被一個單元修改。
