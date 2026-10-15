@@ -1128,15 +1128,12 @@ const radarChartOptions = computed(() => ({
     }
 }
 
-// 學習診斷：≥ 1024px 兩欄，以下單欄
+// 學習診斷：格線放得下兩個 ≥ 512px 的欄（雷達圖容器 ≥ 470px，半徑達上限）時兩欄，否則單欄；列印（A4 直、橫）都是單欄
+// 512 = 雷達圖半徑達上限時的容器寬度 + 卡片邊框與內距 42px；改 .radar-chart 高度、圖表選項或卡片內距時要重算
 .learning-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 512px), 1fr));
     gap: 1.25rem;
-
-    @media (min-width: 1024px) {
-        grid-template-columns: 1fr 1fr;
-    }
 
     @media (max-width: 640px) {
         gap: 1rem;
@@ -1304,6 +1301,11 @@ const radarChartOptions = computed(() => ({
         // 卡片為 flex column 時，Chromium 的分頁切割會丟失不可斷開的內容（「即將推出」區塊在 PDF 中消失）；
         // 列印為單欄，本文不需要 flex: 1，改回 block 即可
         display: block;
+    }
+
+    .learning-grid {
+        // 列印一律單欄：橫式 A4 無邊界時寬度可能放得下兩個 512px 的欄
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .report-card__header {

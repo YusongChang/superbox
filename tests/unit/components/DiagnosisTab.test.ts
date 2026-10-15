@@ -1683,4 +1683,91 @@ describe('DiagnosisTab - 學習報告新版面', () => {
       expect(wrapper.text()).not.toContain('您的整體學習進度與數據概覽')
     })
   })
+
+  describe('學習診斷格線', () => {
+    const sfc = readFileSync(
+      resolve(process.cwd(), 'app/components/student-area/DiagnosisTab.vue'),
+      'utf-8'
+    )
+    const styleStart = sfc.indexOf('<style')
+    // 去掉註解，空白壓成單一空格，方便比對
+    const css = sfc
+      .slice(styleStart)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/\s+/g, ' ')
+
+    /** 從 open（'{' 的位置）以大括號配對取出內部文字 */
+    const blockAt = (open: number): string => {
+      let depth = 0
+      for (let i = open; i < css.length; i++) {
+        if (css[i] === '{') depth++
+        else if (css[i] === '}') {
+          depth--
+          if (depth === 0) return css.slice(open + 1, i)
+        }
+      }
+      throw new Error('樣式區塊沒有結尾')
+    }
+
+    /** 選擇器以 .learning-grid 結尾（含巢狀的 SCSS 區塊）的所有規則內容 */
+    const gridBlocks = (): string[] => {
+      const blocks: string[] = []
+      for (const m of css.matchAll(/\.learning-grid\s*\{/g)) {
+        blocks.push(blockAt(m.index! + m[0].length - 1))
+      }
+      return blocks
+    }
+
+    it('樣式裡找得到 .learning-grid 規則', () => {
+      expect(styleStart).toBeGreaterThanOrEqual(0)
+      expect(gridBlocks().length).toBeGreaterThan(0)
+    })
+
+    it('.learning-grid 的欄數依自身寬度自動換欄：repeat(auto-fit, minmax(min(100%, 512px), 1fr))', () => {
+      expect(
+        gridBlocks().some((b) =>
+          /grid-template-columns:\s*repeat\(\s*auto-fit\s*,\s*minmax\(\s*min\(\s*100%\s*,\s*512px\s*\)\s*,\s*1fr\s*\)\s*\)/.test(
+            b
+          )
+        )
+      ).toBe(true)
+    })
+
+    it('沒有任何 .learning-grid 規則把欄數設為 1fr 1fr', () => {
+      const blocks = gridBlocks()
+      expect(blocks.length).toBeGreaterThan(0)
+      for (const b of blocks) {
+        expect(b).not.toMatch(/grid-template-columns:\s*1fr\s+1fr\b/)
+      }
+    })
+
+    it('列印時 .learning-grid 為單欄：@media print 內設 grid-template-columns: minmax(0, 1fr)', () => {
+      const printBlocks = [...css.matchAll(/@media[^{]*print[^{]*\{/g)]
+      expect(printBlocks.length).toBeGreaterThan(0)
+      // blockAt 以整份 css 的位置計算，所以巢狀搜尋時要加上 print 區塊的起點
+      const found = printBlocks.some((pm) => {
+        const start = pm.index! + pm[0].length
+        const body = blockAt(start - 1)
+        return [...body.matchAll(/\.learning-grid\s*\{/g)].some((m) =>
+          /grid-template-columns:\s*minmax\(\s*0\s*,\s*1fr\s*\)/.test(
+            blockAt(start + m.index! + m[0].length - 1)
+          )
+        )
+      })
+      expect(found).toBe(true)
+    })
+
+    it('沒有 min-width: 1024px 的媒體查詢改 .learning-grid 的欄數', () => {
+      // 巢狀在 .learning-grid 裡面
+      for (const b of gridBlocks()) {
+        expect(b).not.toMatch(/min-width:\s*1024px/)
+      }
+      // 或包在 min-width: 1024px 的媒體查詢裡面
+      for (const m of css.matchAll(/@media[^{]*min-width:\s*1024px[^{]*\{/g)) {
+        const body = blockAt(m.index! + m[0].length - 1)
+        expect(body).not.toContain('.learning-grid')
+      }
+    })
+  })
 })
