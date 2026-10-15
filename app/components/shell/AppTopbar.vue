@@ -76,10 +76,6 @@
         />
       </button>
 
-      <span v-if="authStore.user?.name" data-testid="topbar-user" class="topbar-user">{{
-        userGreeting
-      }}</span>
-
       <button
         type="button"
         data-testid="topbar-logout"
@@ -106,7 +102,7 @@ import { useAuthStore } from '~/stores/auth'
 import { useUiStore } from '~/stores/ui'
 
 /**
- * 頂部列：選單按鈕、品牌、科目選單、AI助教（看課頁）、測速、通知、公告、學員稱呼與登出
+ * 頂部列：選單按鈕、品牌、科目選單、AI助教（看課頁）、測速、通知、公告與登出
  */
 withDefaults(
   defineProps<{
@@ -121,12 +117,6 @@ const uiStore = useUiStore()
 const route = useRoute()
 const { hasUnread, backgroundInit: notificationBackgroundInit } = useNotificationCache()
 const { hasAnyUnread, backgroundInit: announcementBackgroundInit } = useAnnouncementCache()
-
-/** 學員稱呼：姓名末兩字 */
-const userGreeting = computed(() => {
-  const name = authStore.user?.name ?? ''
-  return `${name.slice(-2)} 您好`
-})
 
 /** 看課頁（/courses/…）才顯示 AI助教 按鈕 */
 const isPlayerRoute = computed(() => route.path.startsWith('/courses/'))
@@ -285,15 +275,6 @@ onMounted(() => {
   }
 }
 
-.topbar-user {
-  flex-shrink: 0;
-  margin: 0 0.25rem 0 0.5rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--c-text-2);
-  white-space: nowrap;
-}
-
 /* 登出：外層是 40px 高的點擊區，內層才是看得到的按鈕 */
 .topbar-logout {
   display: flex;
@@ -350,10 +331,9 @@ onMounted(() => {
     gap: 0;
   }
 
-  /* 手機：隱藏品牌文字與稱呼，把寬度留給科目選單 */
+  /* 手機：隱藏品牌文字，把寬度留給科目選單 */
   .topbar-title,
   .topbar-ai__text,
-  .topbar-user,
   .topbar-logout__text {
     display: none;
   }

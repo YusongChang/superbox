@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import DefaultLayout from '~/layouts/default.vue'
 import { useUiStore } from '~/stores/ui'
+import { useAuthStore } from '~/stores/auth'
 
 // 外殼元件換成最小替身：無論版面以自動匯入或明確匯入引用，都會套用到同一個檔案
 vi.mock('~/components/shell/AppTopbar.vue', async () => {
@@ -60,7 +61,17 @@ const DrawerStub = defineComponent({
   name: 'Drawer',
   props: { visible: Boolean, header: String, position: String, blockScroll: Boolean },
   setup(props, { slots }) {
-    return () => h('div', { 'data-testid': 'drawer-stub', 'data-visible': String(props.visible), 'data-block-scroll': String(props.blockScroll) }, slots.default?.())
+    return () =>
+      h(
+        'div',
+        {
+          'data-testid': 'drawer-stub',
+          'data-visible': String(props.visible),
+          'data-block-scroll': String(props.blockScroll),
+          'data-header': props.header,
+        },
+        slots.default?.(),
+      )
   },
 })
 
@@ -85,9 +96,10 @@ describe('layouts/default', () => {
   let listeners: Array<(e: { matches: boolean }) => void>
   const theater = () => useState<boolean>('theater-mode', () => false)
 
-  const mountLayout = async () => {
+  const mountLayout = async (setup?: () => void) => {
     const pinia = createPinia()
     setActivePinia(pinia)
+    setup?.()
     const w = mount(DefaultLayout, {
       slots: { default: '<p data-testid="slot-content">內容</p>' },
       attachTo: document.body,
@@ -207,6 +219,19 @@ describe('layouts/default', () => {
   it('抽屜使用 block-scroll', async () => {
     const { w } = await mountLayout()
     expect(w.find('[data-testid="drawer-stub"]').attributes('data-block-scroll')).toBe('true')
+  })
+
+  it('已登入「王小明」時抽屜標題為「小明 您好」', async () => {
+    const { w } = await mountLayout(() =>
+      useAuthStore().setUser({ studentpid: '1', name: '王小明', depcode: '001', branch: 'Main' }),
+    )
+    expect(w.find('[data-testid="drawer-stub"]').attributes('data-header')).toBe('小明 您好')
+  })
+
+  it('未登入時抽屜標題為「功能選單」', async () => {
+    const { w } = await mountLayout()
+    expect(useAuthStore().user).toBeNull()
+    expect(w.find('[data-testid="drawer-stub"]').attributes('data-header')).toBe('功能選單')
   })
 
   it('抽屜從開啟變為關閉後，焦點回到 topbar-menu', async () => {

@@ -6,7 +6,7 @@
     :class="[`is-${variant}`, { 'is-collapsed': isCollapsed, 'is-ready': isReady }]"
   >
     <div v-if="variant === 'rail'" class="app-sidebar__head">
-      <span class="app-sidebar__head-text">功能選單</span>
+      <span data-testid="sidebar-greeting" class="app-sidebar__head-text">{{ headText }}</span>
       <button
         type="button"
         data-testid="sidebar-toggle"
@@ -45,6 +45,7 @@
 
 <script setup lang="ts">
 import { NAV_ITEMS, type NavItem } from '~/constants/navigation'
+import { useAuthStore } from '~/stores/auth'
 import { useCurrentSubjectStore } from '~/stores/currentSubject'
 import { useUiStore } from '~/stores/ui'
 
@@ -67,6 +68,7 @@ const emit = defineEmits<{
 
 const route = useRoute()
 const uiStore = useUiStore()
+const authStore = useAuthStore()
 const currentSubjectStore = useCurrentSubjectStore()
 
 /**
@@ -102,6 +104,9 @@ onBeforeUnmount(() => {
 const isCollapsed = computed(
   () => props.variant === 'rail' && isMounted.value && uiStore.isSidebarCollapsed,
 )
+
+/** 頭部文字：學員稱呼；沒有姓名時顯示「功能選單」 */
+const headText = computed(() => formatGreeting(authStore.user?.name) || '功能選單')
 
 const toggleLabel = computed(() => (isCollapsed.value ? '展開選單' : '收合選單'))
 
@@ -163,7 +168,9 @@ const isActive = (item: NavItem) => route.path.startsWith(item.activePrefix)
   font-weight: 600;
   letter-spacing: 0.08em;
   white-space: nowrap;
+  min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-sidebar__toggle {

@@ -140,7 +140,7 @@ describe('AppTopbar', () => {
     expect(w.find('[data-testid="announcements-unread"]').exists()).toBe(true)
   })
 
-  it('user.name 為「王小明」時 topbar-user 顯示「小明 您好」', async () => {
+  it('問候語已移到側欄：即使 user.name 有值也不渲染 topbar-user', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     useAuthStore().setUser({ studentpid: '1', name: '王小明', depcode: '001', branch: 'Main' })
@@ -148,16 +148,9 @@ describe('AppTopbar', () => {
       global: { plugins: [pinia], stubs: { SubjectSwitcher: true, SpeedTest: true, ClientOnly: true } },
     })
     await flushPromises()
-    const user = wrapper.find('[data-testid="topbar-user"]')
-    expect(user.exists()).toBe(true)
-    expect(user.text()).toBe('小明 您好')
-  })
-
-  it('user 為 null 時不渲染 topbar-user', async () => {
-    const w = await mountTopbar()
-    expect(useAuthStore().user).toBeNull()
-    expect(w.find('[data-testid="app-topbar"]').exists()).toBe(true)
-    expect(w.find('[data-testid="topbar-user"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="app-topbar"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="topbar-user"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('您好')
   })
 
   it('點擊 topbar-logout 呼叫 logoutWithRedirect 一次', async () => {

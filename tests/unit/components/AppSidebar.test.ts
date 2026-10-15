@@ -7,6 +7,7 @@ import AppSidebar from '~/components/shell/AppSidebar.vue'
 import { NAV_ITEMS } from '~/constants/navigation'
 import { useUiStore } from '~/stores/ui'
 import { useCurrentSubjectStore } from '~/stores/currentSubject'
+import { useAuthStore } from '~/stores/auth'
 
 // NuxtLink 以單純的 <a> 取代：class、aria-*、data-testid 與 click 由 Vue 自動穿透到根節點
 // （click 先擋掉預設行為，避免 happy-dom 真的去導頁）
@@ -202,6 +203,34 @@ describe('AppSidebar', () => {
     expect(ui.isSidebarCollapsed).toBe(true)
     expect(w.find('[data-testid="sidebar-toggle"]').exists()).toBe(false)
     expect(w.find('[data-testid="app-sidebar"]').classes()).not.toContain('is-collapsed')
+  })
+
+  describe('問候語', () => {
+    const setName = (name: string) => () =>
+      useAuthStore().setUser({ studentpid: '1', name, depcode: '001', branch: 'Main' })
+
+    it('rail 版：user.name 為「王小明」時 sidebar-greeting 顯示「小明 您好」', async () => {
+      const { w } = await mountSidebar({ variant: 'rail' }, setName('王小明'))
+      const greeting = w.find('[data-testid="sidebar-greeting"]')
+      expect(greeting.exists()).toBe(true)
+      expect(greeting.text()).toBe('小明 您好')
+    })
+
+    it('rail 版：沒有 user 時 sidebar-greeting 顯示「功能選單」', async () => {
+      const { w } = await mountSidebar({ variant: 'rail' })
+      expect(useAuthStore().user).toBeNull()
+      expect(w.find('[data-testid="sidebar-greeting"]').text()).toBe('功能選單')
+    })
+
+    it('rail 版：user.name 為空字串時 sidebar-greeting 顯示「功能選單」', async () => {
+      const { w } = await mountSidebar({ variant: 'rail' }, setName(''))
+      expect(w.find('[data-testid="sidebar-greeting"]').text()).toBe('功能選單')
+    })
+
+    it('drawer 版沒有 sidebar-greeting', async () => {
+      const { w } = await mountSidebar({ variant: 'drawer' }, setName('王小明'))
+      expect(w.find('[data-testid="sidebar-greeting"]').exists()).toBe(false)
+    })
   })
 
   it('點擊任一導覽項目都會 emit navigate', async () => {

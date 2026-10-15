@@ -30,7 +30,7 @@
     <!-- 抽屜選單：手機與劇院模式共用 -->
     <Drawer
       v-model:visible="uiStore.isMobileNavOpen"
-      header="功能選單"
+      :header="menuHeader"
       position="left"
       block-scroll
       class="shell-drawer"
@@ -52,6 +52,7 @@ import AppSidebar from '~/components/shell/AppSidebar.vue'
 import AppTopbar from '~/components/shell/AppTopbar.vue'
 import NotificationsDialog from '~/components/shell/NotificationsDialog.vue'
 import { useDialogQuery } from '~/composables/useDialogQuery'
+import { useAuthStore } from '~/stores/auth'
 import { useUiStore } from '~/stores/ui'
 
 /**
@@ -65,6 +66,10 @@ import { useUiStore } from '~/stores/ui'
 const config = useAppConfig()
 const route = useRoute()
 const uiStore = useUiStore()
+const authStore = useAuthStore()
+
+/** 抽屜標題：學員稱呼；沒有姓名時顯示「功能選單」 */
+const menuHeader = computed(() => formatGreeting(authStore.user?.name) || '功能選單')
 
 /** 劇院模式狀態（跨頁面共享）：主要內容滿版、隱藏側邊欄與頁尾 */
 const isTheaterMode = useState<boolean>('theater-mode', () => false)
