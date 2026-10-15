@@ -1278,6 +1278,34 @@ const resetReportData = () => {
 
 合併後：檢查代理重跑 eslint、全部 vitest、`nuxt build`；deep-reviewer 以同一組攻擊、長文字與週期腳本對合併後的元件複驗；code-reviewer 看這一輪的 diff。浮水印提交的 `git add` 另加 `app/app.config.ts`（版本 `20261015003`，6G）與 `CLAUDE.md`（若有更新）。延後（後續項目）：深度審查 F3（洞察很多時列印第一頁幾乎全白，`break-inside: avoid` 改放在 `.insight-card` 與 `.pr-table tr`）、F4（≥ 1024px 列印時雷達圖維持螢幕尺寸，`beforeprint`／`afterprint` 呼叫 `chart.resize()`）、F5（1024–1280px 雷達圖太小）、`StudentAreaPage` 的白底外框造成卡片套卡片、洞察圖示缺 `aria-hidden`、`inspectWatermark` 本來就不檢查 `mix-blend-mode` 等效果。
 
+### Task 6.9：連續夾回時「超出範圍」最多略過 10 秒（Task 6.8 複驗的 R1；6J、6K 續做）
+
+Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查實測重現）：浮水印在兩種播放器尺寸下都放得進畫面、但兩邊的可放範圍不重疊時（例如 `.tool-stage` 的 `max-height` 以 CSS 動畫在 500px 與 754px 間切換、浮水印以 `scale` 調到約 388px 高），每次尺寸切換都要夾回，`settling` 一直為真，再以 `transform: translateY(-5000px)` 把浮水印移出播放器，「超出範圍」永遠不判定（HEAD 第 7 秒判定；現在 21 秒未判定）。其他判定照常。code review 另指出可放範圍小於 0.1% 時上限 `floor` 與下限 `round` 會來回夾，同樣讓 `settling` 一直為真；本 Task 一併涵蓋。
+
+- [ ] **6J Step 4：** 在 `lastClampAt` 宣告附近新增：
+
+  ```ts
+  /** 連續夾回開始的時間；連續夾回超過 WATERMARK_CLAMP_BURST_MAX_MS 後不再略過超出範圍的判定 */
+  let clampBurstStartedAt = 0
+  const WATERMARK_CLAMP_BURST_MAX_MS = 10000
+  ```
+
+  `runWatermarkTick` 中 `settling` 改為：
+
+  ```ts
+  // 夾回後 1.5 秒內為 transition 期間；連續夾回（例如播放器尺寸被反覆改變）超過 10 秒則不再略過
+  if (now - lastClampAt >= WATERMARK_CLAMP_SETTLE_MS) clampBurstStartedAt = 0
+  else if (!clampBurstStartedAt) clampBurstStartedAt = lastClampAt
+  const settling =
+    now - lastClampAt < WATERMARK_CLAMP_SETTLE_MS &&
+    now - clampBurstStartedAt < WATERMARK_CLAMP_BURST_MAX_MS
+  ```
+
+  其他不動。eslint 0 錯誤、警告不增加；維持 CRLF；diff 只有這兩處；以深度審查的腳本（`scratchpad/w6/deep/wm/runattack4.cjs`、`runcycle.cjs`、`runattack2.cjs`，從工作樹的實際元件抽出函式）重跑：R1 在 20 秒內判定 `out-of-bounds`、週期模擬 0 次誤判、V1–V10 結果不變差。
+- [ ] **6K Step 3：** `BaseVideoPlayerWatermarkArea.test.ts` 新增：播放器高度在兩個值之間每秒交替（ResizeObserver）、浮水印在兩種尺寸下都放得進畫面但可放範圍不重疊（每個 tick 都夾回）、浮水印矩形移出播放器（`positionAware` 加偏移）：12 秒（穩定期加 10 秒）內觸發 `out-of-bounds`，且 10 秒前不觸發；單次夾回（既有 (d)）仍在 1.5 秒內略過、之後判定；夾回停止 1.5 秒以上後再出現一次夾回，略過期間重新起算（`clampBurstStartedAt` 歸零）。執行範圍同 Step 2。
+
+合併後同 Task 6.8：檢查代理重跑 eslint、全部 vitest、`nuxt build`；code-reviewer 看這一輪的 diff。延後（後續項目）：文字寬度超過播放器寬度約 1.25 倍時判定 `out-of-bounds`（HEAD 相同，只在 `check` 很長時發生）、`inspectWatermark` 不檢查 `mix-blend-mode` 等效果、夾回只依尺寸不看實際矩形。
+
 ### Task 6.3：波 6 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
