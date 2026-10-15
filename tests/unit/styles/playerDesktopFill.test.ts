@@ -199,15 +199,18 @@ interface Check {
   path: string
   test: (rules: Rule[]) => boolean
   /** 一定要在原始碼中比對得到，否則反例沒有意義 */
-  mutate: [pattern: RegExp, replacement: string | ((match: string, p1: string) => string)]
+  mutate: [
+    pattern: RegExp,
+    replacement: string | ((match: string, p1: string, p2: string) => string),
+  ]
 }
 
 // ---------- PlayerToolArea.vue ----------
 
-const ROOT_WIDTH = 'min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem) * 16 / 9))'
+const ROOT_WIDTH = 'min(100%, calc((100vh - var(--header-h) - 2.5rem - 0.5rem - 1rem) * 16 / 9))'
 const HIDDEN_WIDTH = 'min(100%, calc((100vh - var(--header-h)) * 16 / 9))'
 const DESKTOP_AREA = '.player-tool-area:not(.is-tools-hidden)'
-const MAX_HEIGHT = 'calc(100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem)'
+const MAX_HEIGHT = 'calc(100vh - var(--header-h) - 2.5rem - 0.5rem - 1rem)'
 
 /** 從桌面媒體查詢開始往後比對（本檔只有一個 min-width: 1024px 的媒體查詢） */
 const DESKTOP_FROM = '@media \\(min-width: 1024px\\)[\\s\\S]*?'
@@ -239,7 +242,7 @@ const TOOL_AREA_CHECKS: Check[] = [
     mutate: [new RegExp(`(${DESKTOP_FROM}aspect-ratio:\\s*)1 / 1`), (_m, p1) => p1 + '16 / 9'],
   },
   {
-    name: '桌面的 .tool-stage 的 max-height 公式為 100vh − 頂部列 − 3.25rem − 0.5rem − 1rem',
+    name: '桌面的 .tool-stage 的 max-height 公式為 100vh − 頂部列 − 2.5rem − 0.5rem − 1rem',
     path: TOOL_AREA,
     test: (rules) =>
       valuesOf(rules, DESKTOP_MEDIA, exactly(`${DESKTOP_AREA} .tool-stage`), 'max-height').includes(
@@ -278,7 +281,51 @@ const TOOL_AREA_CHECKS: Check[] = [
     name: '根元素 .player-tool-area 的寬度公式不變',
     path: TOOL_AREA,
     test: (rules) => valuesOf(rules, '', exactly('.player-tool-area'), 'width').includes(ROOT_WIDTH),
-    mutate: [/(3\.25rem - 0\.5rem - 1rem\) \* )16 \/ 9/, (_m, p1) => p1 + '4 / 3'],
+    mutate: [/(2\.5rem - 0\.5rem - 1rem\) \* )16 \/ 9/, (_m, p1) => p1 + '4 / 3'],
+  },
+  {
+    name: '根元素 .player-tool-area 的寬度公式扣掉的按鈕列高度為 2.5rem',
+    path: TOOL_AREA,
+    test: (rules) => valuesOf(rules, '', exactly('.player-tool-area'), 'width').includes(ROOT_WIDTH),
+    mutate: [/(var\(--header-h\) - )2\.5rem( - 0\.5rem - 1rem\) \* 16 \/ 9)/, (_m, a, b) => a + '3.25rem' + b],
+  },
+  {
+    name: '.tool-buttons（按鈕列）的 height 為 2.5rem',
+    path: TOOL_AREA,
+    test: (rules) => valuesOf(rules, '', exactly('.tool-buttons'), 'height').includes('2.5rem'),
+    // 行首的 .tool-buttons 才是基本規則；媒體查詢內的規則有縮排，不會被比對到
+    mutate: [/(\n\.tool-buttons\s*\{[^}]*?height:\s*)2\.5rem/, (_m, p1) => p1 + '3.25rem'],
+  },
+  {
+    name: '手機（< 1024px）的 .tool-buttons（按鈕列）height 為 3.25rem',
+    path: TOOL_AREA,
+    test: (rules) =>
+      valuesOf(rules, '@media (max-width: 1023px)', exactly('.tool-buttons'), 'height').includes(
+        '3.25rem',
+      ),
+    mutate: [
+      /(@media \(max-width: 1023px\)[\s\S]*?\.tool-buttons\s*\{[^}]*?height:\s*)3\.25rem/,
+      (_m, p1) => p1 + '2.5rem',
+    ],
+  },
+  {
+    name: '基本的 .tool-btn 字級為 0.9375rem（15px）',
+    path: TOOL_AREA,
+    test: (rules) =>
+      valuesOf(rules, '', exactly('.tool-btn'), 'font-size').includes('0.9375rem'),
+    mutate: [/(\n\.tool-btn\s*\{[^}]*?font-size:\s*)0\.9375rem/, (_m, p1) => p1 + '1rem'],
+  },
+  {
+    name: '手機（< 1024px）的 .tool-btn 字級仍是 0.9375rem',
+    path: TOOL_AREA,
+    test: (rules) =>
+      valuesOf(rules, '@media (max-width: 1023px)', exactly('.tool-btn'), 'font-size').includes(
+        '0.9375rem',
+      ),
+    mutate: [
+      /(@media \(max-width: 1023px\)[\s\S]*?\.tool-btn\s*\{[^}]*?font-size:\s*)0\.9375rem/,
+      (_m, p1) => p1 + '0.875rem',
+    ],
   },
   {
     name: '根元素 .player-tool-area 的 row-gap 為 0.5rem（影片與按鈕列的間距）',
@@ -398,13 +445,13 @@ const PLAYER_PAGE_CHECKS: Check[] = [
     mutate: [/(&\.is-theater\s*\{\s*padding:\s*)0/, (_m, p1) => p1 + '0.5rem'],
   },
   {
-    name: '.player-layout 展開時為 minmax(0, 1fr) 340px',
+    name: '.player-layout 展開時為 minmax(0, 1fr) 300px',
     path: PLAYER_PAGE,
     test: (rules) =>
       valuesOf(rules, '', exactly('.player-layout'), 'grid-template-columns').includes(
-        'minmax(0, 1fr) 340px',
+        'minmax(0, 1fr) 300px',
       ),
-    mutate: [/(grid-template-columns:\s*minmax\(0, 1fr\) )340px/, (_m, p1) => p1 + '380px'],
+    mutate: [/(grid-template-columns:\s*minmax\(0, 1fr\) )300px/, (_m, p1) => p1 + '380px'],
   },
   {
     name: '.player-layout 的 gap 為 0.75rem（影片欄與右側面板的間距）',
@@ -490,10 +537,10 @@ const SIDE_PANEL_CHECKS: Check[] = [
     mutate: [/(\n\s*top:\s*)0\.5rem/, (_m, p1) => p1 + '1rem'],
   },
   {
-    name: '桌面的右側面板 width 為 340px',
+    name: '桌面的右側面板 width 為 300px',
     path: SIDE_PANEL,
-    test: (rules) => valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'width').includes('340px'),
-    mutate: [/(\n\s*width:\s*)340px/, (_m, p1) => p1 + '380px'],
+    test: (rules) => valuesOf(rules, DESKTOP_MEDIA, exactly(PANEL), 'width').includes('300px'),
+    mutate: [/(\n\s*width:\s*)300px/, (_m, p1) => p1 + '380px'],
   },
   {
     name: '桌面的右側面板 height 為 100vh − 頂部列 − 1rem',

@@ -945,8 +945,8 @@ onUnmounted(() => {
 
 .player-layout {
   display: grid;
-  // 右欄寬度與 PlayerSidePanel 一致：展開 340px、收合 48px
-  grid-template-columns: minmax(0, 1fr) 340px;
+  // 右欄寬度與 PlayerSidePanel 一致：展開 300px、收合 48px
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: 0.75rem;
 
   &.side-collapsed {

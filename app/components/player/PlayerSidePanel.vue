@@ -281,7 +281,7 @@ const forwardJump = (seconds: number) => {
     top: 0.5rem;
     align-self: start;
     // 寬度與 [id].vue 的 .player-layout 第二欄一致（收合時 48px）
-    width: 340px;
+    width: 300px;
     height: calc(100vh - var(--header-h) - 1rem);
 
     &.is-collapsed {

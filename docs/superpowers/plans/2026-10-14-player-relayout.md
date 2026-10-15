@@ -1606,6 +1606,43 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 
 ---
 
+## 波 12：右側面板與影片下方按鈕縮小（使用者追加，2026-10-16）
+
+使用者附截圖要求「右側的面板與影片下方的按鈕都縮小一點」。選定：右側面板 340px → 300px、按鈕列高度 3.25rem → 2.5rem、`.tool-btn` 字級 1rem → 0.9375rem（15px）。< 1024px 的規則不變。這一波不改版本號、不部署。
+
+### Task 12.1：面板寬度、按鈕列高度與字級（單元 12A，ui-tweaks／sonnet）
+
+**Files:**
+- Modify: `app/pages/courses/[classId]/[id].vue`（2 空格縮排、**CRLF**）
+- Modify: `app/components/player/PlayerToolArea.vue`（2 空格縮排、LF）
+- Modify: `app/components/player/PlayerSidePanel.vue`（2 空格縮排、LF）
+
+**契約（凍結）：**
+1. `[id].vue`：`.player-layout` 的 `grid-template-columns: minmax(0, 1fr) 340px` → `300px`；註解中的「展開 340px」改為 300px。收合 48px、劇院與 < 1024px 不變。
+2. `PlayerToolArea.vue`：寬度公式與桌面 `.tool-stage` 的 `max-height` 公式中的 `- 3.25rem` 改為 `- 2.5rem`，其餘 `- 0.5rem - 1rem` 不變；`.tool-buttons` 的 `height` 改為 `2.5rem`；`.tool-btn` 的 `font-size` 改為 `0.9375rem`（< 1024px 的規則不變）。相關註解的數字一起改。
+3. `PlayerSidePanel.vue`：桌面 `width: 340px` → `300px`。其他不動。
+4. 其他規則、堆疊層限制（`tests/unit/styles/playerStacking.test.ts`）與手機版間距都不動。
+5. `CLAUDE.md`（CRLF）：「右欄 340px」改為 300px，「按鈕列高度（3.25rem）」改為 2.5rem。由主代理以 Edit 直接更改，不經派發。
+
+**驗收：** 三個源碼檔 eslint 0 錯誤；`node_modules/.bin/vitest run tests/unit/styles/` 通過。不得執行 `nuxt build`。
+
+**不在範圍內：** `BaseVideoPlayer.vue`、側邊欄 rail 寬度、頂部列、`app/layouts/default.vue`、版本號、部署。
+
+### Task 12.2：測試（單元 12B，test-writer／sonnet）
+
+**Files:** Modify: `tests/unit/styles/playerDesktopFill.test.ts`（LF）
+
+依 Task 12.1 的契約更新 `playerDesktopFill.test.ts` 中與 340px、3.25rem、`.tool-btn` 字級有關的斷言、常數與反例的替換規則；每個反例仍須讓檢查器失敗。既有案例的意圖不變。驗收：這個檔案 eslint 0 錯誤、`vitest run tests/unit/styles/` 通過。不得執行 `nuxt build`。
+
+### Task 12.3：波 12 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** `git status`：上述三個源碼檔、測試檔、`CLAUDE.md` 與本計畫文件，沒有其他檔案。
+- [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、`vitest run tests/unit/styles/`，再單獨執行 `nuxt build`。
+- [ ] **Step 3：** 主代理核對契約；以 headless Chrome 量測 1920×1080、1366×768、1024×768 的右側面板寬度（300px）、按鈕列高度（2.5rem）與底邊對齊，390 寬不變。
+- [ ] **Step 4：** 確認沒有秘密與 `.env` 值後提交並推送分支。不改版本號、不部署。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -1637,6 +1674,7 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 | P23 | 學習報告頁在頂部列只選另一個班級（不選科目）：報告與標頭班級換成該班級；再選科目仍留在頁面；到觀看紀錄頁只選班級不影響清單；進入任一看課頁後頂部列班級回到該課的班級；重新整理後報告回到當前科目的班級 | 1366 | 9 |
 | P24 | 從主網域登入後直接進觀看課程的第一個科目（不經過課程列表）；側邊欄「觀看課程」與頂部列顯示該科目；已登入時在網址列直接輸入分站 `/` 與 `/login`（整頁重新載入）進看課頁，且是剛才看的科目；帶 `return_to` 時仍回原頁；課程列表 `/myCourses` 仍可直接開啟 | 1366、390 | 10 |
 | P25 | 看課頁四周留白變小、影片變大；按鈕列底邊與右側面板底邊對齊並距視窗底部約 8px；右側面板 340px 時課堂名稱、進度與字幕、教材分頁仍可讀；收合、劇院模式、模擬全螢幕與手機版正常；播放器上按右鍵不出現瀏覽器選單（字幕回報表單內仍可貼上），沒有下載與子母畫面選項 | 1920×1080、1366×768、1024×768、390×844 | 11 |
+| P26 | 右側面板 300px 時課堂名稱、進度與字幕、教材分頁仍可讀；按鈕列變矮、影片變大；按鈕列底邊仍與右側面板底邊對齊；收合、劇院模式、模擬全螢幕與手機版正常 | 1920×1080、1366×768、1024×768、390×844 | 12 |
 
 ## 標準格式
 

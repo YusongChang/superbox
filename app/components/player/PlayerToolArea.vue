@@ -200,11 +200,11 @@ const forwardJump = (seconds: number) => {
   align-self: start;
   row-gap: 0.5rem;
   /*
-   * 影片 16:9，高度不超過「視窗高度 − 頂部列 − 按鈕列 3.25rem − 影片與按鈕列間距 0.5rem
+   * 影片 16:9，高度不超過「視窗高度 − 頂部列 − 按鈕列 2.5rem − 影片與按鈕列間距 0.5rem
    * − 頁面上下 padding 共 1rem」；超過時以高度為準縮小並水平置中。
    * 頁面 padding 寫在 [id].vue 的 .player-page（內層），兩處必須一起修改。
    */
-  width: min(100%, calc((100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem) * 16 / 9));
+  width: min(100%, calc((100vh - var(--header-h) - 2.5rem - 0.5rem - 1rem) * 16 / 9));
   margin-inline: auto;
 
   // 劇院模式（按鈕列隱藏、頁面 padding 為 0）：只扣頂部列，影片在視窗內盡量放大
@@ -223,7 +223,7 @@ const forwardJump = (seconds: number) => {
 /*
  * 桌面（≥ 1024px）且不是劇院模式：影片框填滿影片欄寬度，高度延伸到按鈕列底邊貼齊視窗底部
  * （與右側面板同高：100vh − 頂部列 − 1rem）；影片欄比這個高度窄時，影片框最多是正方形。
- * 播放器在框內加黑邊（[id].vue 讓播放器填滿影片框）。高度公式的 3.25rem、0.5rem、1rem
+ * 播放器在框內加黑邊（[id].vue 讓播放器填滿影片框）。高度公式的 2.5rem、0.5rem、1rem
  * 與上方寬度公式相同，修改時一起改。
  */
 @media (min-width: 1024px) {
@@ -235,19 +235,19 @@ const forwardJump = (seconds: number) => {
     .tool-stage {
       justify-self: stretch;
       aspect-ratio: 1 / 1;
-      max-height: calc(100vh - var(--header-h) - 3.25rem - 0.5rem - 1rem);
+      max-height: calc(100vh - var(--header-h) - 2.5rem - 0.5rem - 1rem);
     }
   }
 }
 
-// 按鈕列：第 2 列，三顆等寬；高度與上方寬度公式中的 3.25rem 一致
+// 按鈕列：第 2 列，三顆等寬；高度與上方寬度公式中的 2.5rem 一致
 .tool-buttons {
   grid-row: 2;
   grid-column: 1;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
-  height: 3.25rem;
+  height: 2.5rem;
 }
 
 .tool-btn {
@@ -261,7 +261,7 @@ const forwardJump = (seconds: number) => {
   border-radius: var(--r-xl);
   background-color: var(--c-surface);
   color: var(--c-text-2);
-  font-size: 1rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.3;
   text-align: center;
@@ -368,6 +368,11 @@ const forwardJump = (seconds: number) => {
   .player-tool-area,
   .player-tool-area.is-tools-hidden {
     width: 100%;
+  }
+
+  // 手機與平板維持 3.25rem，符合觸控目標大小；2.5rem 只用於桌面
+  .tool-buttons {
+    height: 3.25rem;
   }
 
   .tool-btn {
