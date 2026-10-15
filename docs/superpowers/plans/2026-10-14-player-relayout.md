@@ -771,7 +771,10 @@ git commit -m "fix: cap the player settings menu height so its header stays on s
   .player-tool-area:not(.is-tools-hidden) {
     width: 100%;
 
+    // grid 項目有 aspect-ratio 時 justify-self: normal 等同 start，加上 max-height 會連寬度一起縮小；
+    // stretch 讓寬度維持影片欄寬度，只有高度受 max-height 限制
     .tool-stage {
+      justify-self: stretch;
       aspect-ratio: 1 / 1;
       max-height: calc(100vh - var(--header-h) - 3.25rem - 0.75rem - 2rem);
     }
@@ -853,7 +856,7 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
 
 - [ ] **Step 1：** `navigation.test.ts`：預期的 key 清單拿掉 `'my-courses'`，`player` 以外的項目數由 7 改為 6；加一個案例：`NAV_ITEMS` 沒有 `to: '/myCourses'` 的項目，且 `DIALOG_LANDING_ROUTE` 仍是 `'/myCourses'`。
 - [ ] **Step 2：** `AppSidebar.test.ts`：導覽項目數由 8 改為 7（測試名稱一起改）；原本用 `nav-my-courses` 驗證「不是目前頁面」的斷言改用另一個非目前頁面的項目，斷言強度不變；加一個案例：側邊欄沒有 `nav-my-courses`，也沒有文字為「我的課程」的連結。
-- [ ] **Step 3：** `playerDesktopFill.test.ts`：讀取兩個 SFC 的 `<style>`（沿用 `playerStacking.test.ts` 的讀檔與編譯方式），檢查：`PlayerToolArea.vue` 有 `@media (min-width: 1024px)` 規則，`.player-tool-area:not(.is-tools-hidden)` 為 `width: 100%`，其中的 `.tool-stage` 為 `aspect-ratio: 1 / 1` 與上述 `max-height` 公式；媒體查詢外的 `.tool-stage` 仍是 `aspect-ratio: 16 / 9`，根元素的寬度公式與 `.is-tools-hidden` 的寬度公式不變。`[id].vue` 有 `@media (min-width: 1024px)` 規則，選擇器含 `:not(.fake-fullscreen-mode)`、`:not(.is-theater)` 與 `:not(.vjs-fullscreen)`，宣告為 `height: 100% !important` 與 `aspect-ratio: auto`，`.video-wrapper` 為 `height: 100%`；原本的 16:9 規則仍在。每個檢查要有一個「改掉就會失敗」的反例（對字串做最小修改後檢查器回報失敗）。
+- [ ] **Step 3：** `playerDesktopFill.test.ts`：讀取兩個 SFC 的 `<style>`（沿用 `playerStacking.test.ts` 的讀檔與編譯方式），檢查：`PlayerToolArea.vue` 有 `@media (min-width: 1024px)` 規則，`.player-tool-area:not(.is-tools-hidden)` 為 `width: 100%`，其中的 `.tool-stage` 為 `justify-self: stretch`、`aspect-ratio: 1 / 1` 與上述 `max-height` 公式（`justify-self: stretch` 是合併前由 5A 量測發現後加入的修正：缺少它時 1920×1080 的影片框只有 936×936）；媒體查詢外的 `.tool-stage` 仍是 `aspect-ratio: 16 / 9`，根元素的寬度公式與 `.is-tools-hidden` 的寬度公式不變。`[id].vue` 有 `@media (min-width: 1024px)` 規則，選擇器含 `:not(.fake-fullscreen-mode)`、`:not(.is-theater)` 與 `:not(.vjs-fullscreen)`，宣告為 `height: 100% !important` 與 `aspect-ratio: auto`，`.video-wrapper` 為 `height: 100%`；原本的 16:9 規則仍在。每個檢查要有一個「改掉就會失敗」的反例（對字串做最小修改後檢查器回報失敗）。
 - [ ] **Step 4：** 只執行這三個檔案與 `tests/unit/styles/playerStacking.test.ts`：`node_modules/.bin/vitest run <檔案…>`；`node_modules/.bin/eslint` 三個檔案 0 錯誤。不得執行 `nuxt build`。5A、5B 同時在改實作檔，測試執行時若實作尚未完成，回報哪些案例因此失敗。
 
 ### Task 5.5：觀看紀錄篩選測試（單元 5D，test-writer / sonnet）
