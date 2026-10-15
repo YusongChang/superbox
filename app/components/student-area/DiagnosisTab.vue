@@ -318,10 +318,14 @@ const handleResize = () => {
 onMounted(() => {
     loadCourseList()
     window.addEventListener('resize', handleResize)
+    window.addEventListener('beforeprint', handleBeforePrint)
+    window.addEventListener('afterprint', handleAfterPrint)
 })
 
 onUnmounted(() => {
     window.removeEventListener('resize', handleResize)
+    window.removeEventListener('beforeprint', handleBeforePrint)
+    window.removeEventListener('afterprint', handleAfterPrint)
 })
 
 type ReportTab = 'diagnosis' | 'learning' | 'gap'
@@ -379,13 +383,41 @@ interface RadarChartInstance {
     /** 取不到 canvas 的繪圖環境時為 null（例如測試環境），此時實例未初始化 */
     ctx: unknown
     stop: () => void
-    resize: () => void
+    resize: (width?: number, height?: number) => void
     reset: () => void
     update: () => void
 }
 
 /** PrimeVue Chart 元件；以 getChart() 取得 Chart.js 實例 */
 const radarChartRef = ref<{ getChart?: () => RadarChartInstance | null } | null>(null)
+
+// 列印時的畫布尺寸；高度與螢幕上的容器相同，寬度大於列印內容欄時由列印 CSS 縮小
+const RADAR_PRINT_WIDTH = 600
+const RADAR_PRINT_HEIGHT = 420
+
+// beforeprint 時調整過尺寸的雷達圖實例；afterprint 時還原
+let printResizedChart: RadarChartInstance | null = null
+
+// Chart.js 不會在列印時自動重排。beforeprint 觸發時版面仍是螢幕版面（實測容器仍為 313／591px），
+// 此時呼叫不帶參數的 resize() 量到的還是螢幕尺寸而沒有效果，所以改用明確尺寸。
+// 只處理目前可見的學習診斷分頁：其他分頁的雷達圖不會被印出，且在 display: none 的容器內 resize 會量到 0
+function handleBeforePrint() {
+    if (activeTab.value !== 'learning') return
+    const chart = radarChartRef.value?.getChart?.()
+    if (!chart?.ctx) return
+    chart.stop()
+    chart.resize(RADAR_PRINT_WIDTH, RADAR_PRINT_HEIGHT)
+    printResizedChart = chart
+}
+
+// 列印結束：只還原 beforeprint 時調整過的實例，回到容器尺寸。
+// 若列印期間 PrimeVue 因選項或資料變更重建了圖表，舊實例已被銷毀（ctx 為 null），
+// 直接略過；新實例會自行依容器尺寸排版。無論如何都先清掉記錄
+function handleAfterPrint() {
+    const chart = printResizedChart
+    printResizedChart = null
+    if (chart?.ctx) chart.resize()
+}
 
 // 已在可見狀態下重新排版過的實例（資料或設定變更時 PrimeVue 會重建實例）
 const revealedCharts = new WeakSet<RadarChartInstance>()
@@ -1249,6 +1281,8 @@ const radarChartOptions = computed(() => ({
 }
 
 // ===== 列印：不印列印卡與分頁列；其他面板已由 v-show 隱藏 =====
+// 卡片可以跨頁（整張不跨頁會讓高卡片被推到下一頁，留下近乎空白的頁面），
+// 但單張洞察卡、表格列與雷達圖不跨頁
 @media print {
     .diagnosis-tab {
         -webkit-print-color-adjust: exact;
@@ -1260,10 +1294,34 @@ const radarChartOptions = computed(() => ({
         display: none;
     }
 
-    .report-hero,
-    .report-card {
+    .report-hero {
         box-shadow: none;
         break-inside: avoid;
+    }
+
+    .report-card {
+        box-shadow: none;
+        // 卡片為 flex column 時，Chromium 的分頁切割會丟失不可斷開的內容（「即將推出」區塊在 PDF 中消失）；
+        // 列印為單欄，本文不需要 flex: 1，改回 block 即可
+        display: block;
+    }
+
+    .report-card__header {
+        break-after: avoid;
+    }
+
+    .insight-card,
+    .pr-table tr,
+    .radar-chart,
+    .coming-soon {
+        break-inside: avoid;
+    }
+
+    .radar-chart :deep(canvas) {
+        // 畫布在子元件 Chart 內，需用 :deep；Chart.js 在畫布上設了 inline 寬高，所以要 !important
+        max-width: 100% !important;
+        height: auto !important;
+        margin: 0 auto;
     }
 
     .report-stats {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent, getCurrentInstance, h, onMounted, onUnmounted } from 'vue'
 import { shallowMount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -1289,6 +1291,300 @@ describe('DiagnosisTab - 學習報告新版面', () => {
         addSpy.mockRestore()
         removeSpy.mockRestore()
       }
+    })
+  })
+
+  describe('列印時的雷達圖尺寸', () => {
+    type FakeChart = {
+      ctx: unknown
+      stop: ReturnType<typeof vi.fn>
+      resize: ReturnType<typeof vi.fn>
+      reset: ReturnType<typeof vi.fn>
+      update: ReturnType<typeof vi.fn>
+    }
+    const makeChart = (ctx: unknown = {}): FakeChart => ({
+      ctx,
+      stop: vi.fn(),
+      resize: vi.fn(),
+      reset: vi.fn(),
+      update: vi.fn()
+    })
+    // 有 getChart 的 Chart 替身：render function 的替身要用 expose 才會暴露給 ref
+    const chartStubWith = (chart: FakeChart) =>
+      defineComponent({
+        name: 'Chart',
+        props: {
+          type: { type: String, default: '' },
+          data: { type: Object, default: () => ({}) },
+          options: { type: Object, default: () => ({}) }
+        },
+        setup(_, { expose }) {
+          expose({ getChart: () => chart })
+          return () => h('canvas', { 'data-testid': 'chart-stub' })
+        }
+      })
+    // getChart 每次都讀 holder.current，測試中可以換成另一個實例（模擬 PrimeVue 重建）
+    const chartStubFrom = (holder: { current: FakeChart }) =>
+      defineComponent({
+        name: 'Chart',
+        props: {
+          type: { type: String, default: '' },
+          data: { type: Object, default: () => ({}) },
+          options: { type: Object, default: () => ({}) }
+        },
+        setup(_, { expose }) {
+          expose({ getChart: () => holder.current })
+          return () => h('canvas', { 'data-testid': 'chart-stub' })
+        }
+      })
+    const mountWithChart = async (
+      chart: FakeChart,
+      stub: ReturnType<typeof chartStubWith> = chartStubWith(chart)
+    ) => {
+      mockPost.mockResolvedValue(reportOk([reportItem()]))
+      const wrapper = shallowMount(DiagnosisTab, {
+        attachTo: document.body,
+        global: { stubs: { Card: FullCardStub, Tag: TagStub, Chart: stub } }
+      })
+      wrappers.push(wrapper)
+      await flushPromises()
+      return wrapper
+    }
+    const fire = (type: 'beforeprint' | 'afterprint') => window.dispatchEvent(new Event(type))
+
+    it('學習診斷分頁：beforeprint 先 stop() 再 resize(600, 420) 恰好一次；afterprint 以無參數 resize() 一次', async () => {
+      const chart = makeChart()
+      const wrapper = await mountWithChart(chart)
+      await tabBtn(wrapper, 'learning').trigger('click')
+      await flushPromises()
+      // 第一次顯示時 revealedCharts 的那次 resize 不算
+      chart.resize.mockClear()
+      chart.stop.mockClear()
+
+      fire('beforeprint')
+
+      expect(chart.stop).toHaveBeenCalledTimes(1)
+      expect(chart.resize).toHaveBeenCalledTimes(1)
+      expect(chart.resize).toHaveBeenCalledWith(600, 420)
+      expect(chart.stop.mock.invocationCallOrder[0]).toBeLessThan(
+        chart.resize.mock.invocationCallOrder[0]!
+      )
+
+      chart.resize.mockClear()
+      fire('afterprint')
+
+      expect(chart.resize).toHaveBeenCalledTimes(1)
+      expect(chart.resize.mock.calls[0]).toEqual([])
+    })
+
+    it.each(['diagnosis', 'gap'] as const)('%s 分頁：列印前後都不呼叫 resize 與 stop', async (key) => {
+      const chart = makeChart()
+      const wrapper = await mountWithChart(chart)
+      if (key !== 'diagnosis') {
+        await tabBtn(wrapper, key).trigger('click')
+        await flushPromises()
+      }
+      chart.resize.mockClear()
+      chart.stop.mockClear()
+
+      fire('beforeprint')
+      fire('afterprint')
+
+      expect(chart.stop).not.toHaveBeenCalled()
+      expect(chart.resize).not.toHaveBeenCalled()
+    })
+
+    it('先到學習診斷再離開，已不在學習診斷分頁時列印不調整', async () => {
+      const chart = makeChart()
+      const wrapper = await mountWithChart(chart)
+      await tabBtn(wrapper, 'learning').trigger('click')
+      await tabBtn(wrapper, 'gap').trigger('click')
+      await flushPromises()
+      chart.resize.mockClear()
+      chart.stop.mockClear()
+
+      fire('beforeprint')
+      fire('afterprint')
+
+      expect(chart.stop).not.toHaveBeenCalled()
+      expect(chart.resize).not.toHaveBeenCalled()
+    })
+
+    it('實例的 ctx 為 null：兩個事件都不呼叫 resize、不拋錯', async () => {
+      const chart = makeChart(null)
+      const wrapper = await mountWithChart(chart)
+      await tabBtn(wrapper, 'learning').trigger('click')
+      await flushPromises()
+      chart.resize.mockClear()
+
+      expect(() => {
+        fire('beforeprint')
+        fire('afterprint')
+      }).not.toThrow()
+
+      expect(chart.stop).not.toHaveBeenCalled()
+      expect(chart.resize).not.toHaveBeenCalled()
+    })
+
+    it('沒有 beforeprint 直接 afterprint：不呼叫 resize', async () => {
+      const chart = makeChart()
+      const wrapper = await mountWithChart(chart)
+      await tabBtn(wrapper, 'learning').trigger('click')
+      await flushPromises()
+      chart.resize.mockClear()
+
+      fire('afterprint')
+
+      expect(chart.resize).not.toHaveBeenCalled()
+    })
+
+    it('afterprint 之後記錄已清掉：再一次 afterprint 不會重複 resize', async () => {
+      const chart = makeChart()
+      const wrapper = await mountWithChart(chart)
+      await tabBtn(wrapper, 'learning').trigger('click')
+      await flushPromises()
+      chart.resize.mockClear()
+
+      fire('beforeprint')
+      fire('afterprint')
+      chart.resize.mockClear()
+      fire('afterprint')
+
+      expect(chart.resize).not.toHaveBeenCalled()
+    })
+
+    it('列印期間實例被銷毀並重建：afterprint 不對已銷毀的 A 或新的 B 呼叫 resize、不拋錯，記錄已清掉', async () => {
+      const chartA = makeChart()
+      const chartB = makeChart()
+      const holder = { current: chartA }
+      const wrapper = await mountWithChart(chartA, chartStubFrom(holder))
+      await tabBtn(wrapper, 'learning').trigger('click')
+      await flushPromises()
+      chartA.resize.mockClear()
+      chartB.resize.mockClear()
+
+      fire('beforeprint')
+      expect(chartA.resize).toHaveBeenCalledTimes(1)
+      expect(chartA.resize).toHaveBeenCalledWith(600, 420)
+
+      // 模擬 PrimeVue 重建：A 已 destroy()（ctx 為 null），getChart 改回傳新實例 B
+      chartA.ctx = null
+      holder.current = chartB
+      chartA.resize.mockClear()
+
+      expect(() => fire('afterprint')).not.toThrow()
+      expect(chartA.resize).not.toHaveBeenCalled()
+      expect(chartB.resize).not.toHaveBeenCalled()
+
+      // 記錄已立即清掉：再一次 afterprint 仍不呼叫
+      expect(() => fire('afterprint')).not.toThrow()
+      expect(chartA.resize).not.toHaveBeenCalled()
+      expect(chartB.resize).not.toHaveBeenCalled()
+    })
+
+    it('卸載後以同一個函式移除 beforeprint 與 afterprint，再觸發事件不呼叫 resize', async () => {
+      const addSpy = vi.spyOn(window, 'addEventListener')
+      const removeSpy = vi.spyOn(window, 'removeEventListener')
+      try {
+        const chart = makeChart()
+        const wrapper = await mountWithChart(chart)
+        await tabBtn(wrapper, 'learning').trigger('click')
+        await flushPromises()
+
+        for (const type of ['beforeprint', 'afterprint']) {
+          const added = addSpy.mock.calls.filter((c) => c[0] === type).map((c) => c[1])
+          expect(added.length).toBeGreaterThanOrEqual(1)
+          expect(removeSpy.mock.calls.filter((c) => c[0] === type)).toHaveLength(0)
+        }
+
+        wrapper.unmount()
+        wrappers.splice(wrappers.indexOf(wrapper), 1)
+
+        for (const type of ['beforeprint', 'afterprint']) {
+          const added = addSpy.mock.calls.filter((c) => c[0] === type).map((c) => c[1])
+          const removed = removeSpy.mock.calls.filter((c) => c[0] === type).map((c) => c[1])
+          expect(removed.length).toBeGreaterThanOrEqual(1)
+          expect(added.every((fn) => removed.includes(fn))).toBe(true)
+          expect(removed.every((fn) => added.includes(fn))).toBe(true)
+        }
+
+        chart.resize.mockClear()
+        chart.stop.mockClear()
+        fire('beforeprint')
+        fire('afterprint')
+        expect(chart.stop).not.toHaveBeenCalled()
+        expect(chart.resize).not.toHaveBeenCalled()
+      } finally {
+        addSpy.mockRestore()
+        removeSpy.mockRestore()
+      }
+    })
+
+    describe('@media print 樣式', () => {
+      const source = readFileSync(
+        resolve(process.cwd(), 'app/components/student-area/DiagnosisTab.vue'),
+        'utf-8'
+      )
+
+      /** 以大括號配對取出 @media print { … } 內部文字 */
+      const printBlock = (): string => {
+        const start = source.indexOf('@media print')
+        expect(start).toBeGreaterThanOrEqual(0)
+        const open = source.indexOf('{', start)
+        let depth = 0
+        for (let i = open; i < source.length; i++) {
+          if (source[i] === '{') depth++
+          else if (source[i] === '}') {
+            depth--
+            if (depth === 0) return source.slice(open + 1, i)
+          }
+        }
+        throw new Error('@media print 區塊沒有結尾')
+      }
+
+      /** 回傳選擇器完全相符的所有規則內容（選擇器清單以逗號拆開） */
+      const bodiesOf = (selector: string): string[] => {
+        const bodies: string[] = []
+        const css = printBlock()
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/^\s*\/\/.*$/gm, '')
+        for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+          const selectors = m[1]!.split(',').map((s) => s.replace(/\s+/g, ' ').trim())
+          if (selectors.includes(selector)) bodies.push(m[2]!.replace(/\s+/g, ' '))
+        }
+        return bodies
+      }
+      const avoidsBreak = (bodies: string[]) =>
+        bodies.some((b) => /break-inside:\s*avoid\b/.test(b))
+
+      it('.report-card 的規則沒有 break-inside: avoid（卡片可以跨頁）', () => {
+        expect(printBlock()).toMatch(/\.report-card\b/)
+        expect(avoidsBreak(bodiesOf('.report-card'))).toBe(false)
+      })
+
+      it('.report-card 的列印規則有 display: block 且仍沒有 break-inside: avoid', () => {
+        const bodies = bodiesOf('.report-card')
+        expect(bodies.length).toBeGreaterThan(0)
+        // flex 欄的卡片在 Chromium 跨頁切割時內容會消失，列印時改回 block
+        expect(bodies.some((b) => /(^|[\s;])display:\s*block\b/.test(b))).toBe(true)
+        expect(avoidsBreak(bodies)).toBe(false)
+      })
+
+      it.each(['.report-hero', '.insight-card', '.pr-table tr', '.radar-chart'])(
+        '%s 有 break-inside: avoid',
+        (selector) => {
+          const bodies = bodiesOf(selector)
+          expect(bodies.length).toBeGreaterThan(0)
+          expect(avoidsBreak(bodies)).toBe(true)
+        }
+      )
+
+      it('雷達圖畫布最寬 100% 且高度 auto，皆為 !important', () => {
+        const bodies = [...bodiesOf('.radar-chart canvas'), ...bodiesOf('.radar-chart :deep(canvas)')]
+        expect(bodies.length).toBeGreaterThan(0)
+        expect(bodies.some((b) => /max-width:\s*100%\s*!important/.test(b))).toBe(true)
+        expect(bodies.some((b) => /height:\s*auto\s*!important/.test(b))).toBe(true)
+      })
     })
   })
 
