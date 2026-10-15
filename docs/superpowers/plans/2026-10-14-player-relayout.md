@@ -1229,6 +1229,10 @@ const resetReportData = () => {
 - [ ] **6I Step 1：** 新增案例：班級 A 成功（12／5／7、`avg_pr_value` 65.4）後切到班級 B，B 的請求失敗（reject）時三張統計卡為「0 堂」、`report-pr-total` 不再是 A 的值（顯示空狀態，分頁列不在）；B 的回應為 `success: false` 時同樣歸零；B 失敗後再切回 A 成功時數字恢復。auth store 有 user 但沒有 `studentpid`、有班級時：不請求 `/radar/data`、沒有 `.loading-state`、有 `.empty-state`、標頭卡仍在。分頁按鈕上按 Alt+←、Ctrl+Home、Meta+→ 時 `activeTab` 不變、事件沒有被 `preventDefault`（`event.defaultPrevented` 為 false）；不帶修飾鍵的 ← 仍切換且被 `preventDefault`。卸載元件後 `window.removeEventListener` 以 `'resize'` 被呼叫，且與 `addEventListener` 收到的是同一個函式。既有案例不刪、斷言強度不降低。
 - [ ] **6I Step 2：** 只執行 `DiagnosisTab.test.ts`；eslint 0 錯誤。6H 同時在改實作，若因實作尚未完成而失敗，稍候重跑一次再回報。
 
+**修正輪 code review 後追加（6H Step 5、6I Step 3）：** 審查認為實作符合契約，另指出請求進行中標頭卡仍顯示上一個班級的數字（標籤已是新班級），與第 1 項同類；以及測試缺口。
+
+- [ ] **6H Step 5：** `fetchRadarData` 在 `isLoading.value = true` 之後呼叫 `resetReportData()`（載入中 template 以 `v-else-if` 移除雷達圖，所以先清空不會讓雷達圖多重建）。其他不動；eslint 0 錯誤 0 警告；維持 LF。
+- [ ] **6I Step 3：** 新增：(a) A 成功後切到 B，B 的請求以 `defer()` 掛著時，三張統計卡為「0 堂」、有 `.loading-state`，B 回來後顯示 B 的數字；(b) A 的請求掛著時把 auth store 的 user 換成沒有 `studentpid`、切到 B，再讓 A 成功回來：統計卡與 `report-pr-total` 都不是 A 的值、沒有 `.loading-state`（驗證 `radarSeq++`）；(c) A 成功後移除 `studentpid` 再切到 B：三張卡為「0 堂」、有 `.empty-state`。加強：resize 案例改為取得 `addEventListener` 收到的 resize handler，斷言 `removeEventListener` 的 resize 呼叫中有同一個 handler；`success: false` 案例 spy `console.warn`（mockImplementation 靜音）並斷言被呼叫，afterEach 或 finally 還原；新增 Shift+← 仍切換分頁且被 `preventDefault` 的案例。只執行 `DiagnosisTab.test.ts`。
 合併後由檢查代理重跑 eslint、全部 vitest 與 `nuxt build`，code-reviewer 再看一次這一輪的 diff。這兩個檔案的修改併入學習報告那個提交。延後：`videoPicture.ts` 與 `subtitlePosition.ts` 的畫面計算重複（日後讓 `getPictureBottomInset` 改用 `getPictureBox`）。
 
 ### Task 6.3：波 6 合併驗證與提交（主代理）
