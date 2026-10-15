@@ -1,7 +1,14 @@
 <template>
-  <div class="video-wrapper">
+  <div class="video-wrapper" @contextmenu="handlePlayerContextMenu">
     <div data-vjs-player class="relative-container">
-      <video ref="videoPlayer" class="video-js vjs-big-play-centered vjs-fluid" playsinline webkit-playsinline />
+      <video
+        ref="videoPlayer"
+        class="video-js vjs-big-play-centered vjs-fluid"
+        playsinline
+        webkit-playsinline
+        controlslist="nodownload"
+        disablepictureinpicture
+      />
 
       <!-- Custom Overlays - Teleported into Video.js player for Fullscreen compatibility -->
       <Teleport v-if="isPlayerReady" to=".video-js">
@@ -554,6 +561,19 @@ const emit = defineEmits([
 ])
 
 const videoPlayer = ref<HTMLVideoElement | null>(null)
+
+// 封鎖播放器上的右鍵選單（避免原生「下載」「子母畫面」等選項）；
+// 輸入欄位（字幕回報表單、字體大小滑桿等）需保留原生選單以便貼上
+const handlePlayerContextMenu = (event: MouseEvent) => {
+  const target = event.target
+  if (
+    target instanceof Element &&
+    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+  ) {
+    return
+  }
+  event.preventDefault()
+}
 let player: Player | null = null
 const isPlayerReady = ref(false)
 const subtitleFontSize = ref(22) // 字幕 font size
@@ -1988,6 +2008,11 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 .video-wrapper {
   width: 100%;
   max-width: 100%;
+}
+
+/* iOS 長按影片時不顯示系統選單（儲存、分享影片）；搭配上方的右鍵攔截 */
+.video-wrapper :deep(video) {
+  -webkit-touch-callout: none;
 }
 
 .relative-container {
