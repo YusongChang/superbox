@@ -734,6 +734,7 @@ git commit -m "fix: cap the player settings menu height so its header stays on s
 2. 拿掉側邊欄第一個項目「我的課程」。桌面側邊欄與手機抽屜都讀 `NAV_ITEMS`，一起消失；`/myCourses` 頁面保留（登入後的落地頁、觀看課程的備援路徑、舊公告與通知網址的轉址目的地都不變）。
 3. 「觀看紀錄的課程依最上方的決定」（附截圖，箭頭指向頂部列的當前課程與當前科目選單）。使用者選擇：只列出頂部列當前班級與當前科目的紀錄；在觀看紀錄頁切換科目時留在觀看紀錄頁（只更新當前科目並重新載入），其他頁面維持跳到看課頁。
 4. 學習報告頁「紅框處移除，一樣依最上方的 selection 決定」（附截圖，紅框是 `DiagnosisTab.vue` 頂端的班級切換按鈕組）：拿掉班級按鈕，報告的班級改由頂部列的當前班級決定；在學習報告頁切換科目時同樣留在原頁。
+5. 「收藏影片也一樣，依上方 selection 決定」（波 5 進行中追加）：收藏影片頁與觀看紀錄相同，只列出當前班級與科目的收藏，在收藏影片頁切換科目時留在原頁。由 5B、5D 在同一波完成。
 
 單元分配（每個檔案只屬於一個單元，同一波最多 4 個寫入代理）：5A（ui-tweaks / sonnet）做 Task 5.1 與 5.2；5B（implementer / sonnet）做 Task 5.3；5C、5D（test-writer / sonnet）做 Task 5.4、5.5；CLAUDE.md（Task 5.6）在合併驗證通過後另派。
 
@@ -809,6 +810,7 @@ git commit -m "fix: cap the player settings menu height so its header stays on s
 - Modify: `app/composables/useSubjectSwitcher.ts`
 - Modify: `app/components/student-area/WatchHistoryTab.vue`（只改 `<script>`）
 - Modify: `app/components/student-area/DiagnosisTab.vue`
+- Modify: `app/components/student-area/SavedCoursesTab.vue`（只改 `<script>`）
 - Modify: `app/stores/currentSubject.ts`（只改檔頭註解）
 
 **凍結的契約：**
@@ -817,7 +819,7 @@ git commit -m "fix: cap the player settings menu height so its header stays on s
 
 ```ts
 /** 在這些頁面切換科目時留在原頁，只更新當前科目（不導向看課頁） */
-export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', '/learning-report']
+export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', '/favorites', '/learning-report']
 ```
 
 - `selectSubject(subjectId)`：科目不存在或已過期時不動作（不變）；目前路由的 `path` 在 `SUBJECT_SWITCH_STAY_ROUTES` 內時呼叫 `useCurrentSubjectStore().setCurrent(selectedClassId.value, subjectId)`，不呼叫 router；否則照舊 `router.push(playerPathOf(...))`。路由以 `useRoute()` 在 composable 開頭取得。`selectCourse` 不變（只改選單的班級，不寫 store）。檔頭註解改為說明這個例外。
@@ -836,10 +838,11 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
   - 每次 `selectedCourseSeq` 變成新的非 `null` 值時呼叫一次 `fetchRadarData()`，同一個值不重複請求；清單載入後為 `null` 時 `isLoading` 設為 false（現行的空狀態）。`loadCourseList` 與 `isSyncing` 的 watch 依此調整，其餘行為不變。
   - 過期的回應：`fetchRadarData` 用遞增序號，回應（成功或失敗）時序號不是最新的就直接 return，不改資料與 `isLoading`。
   - 雷達圖、洞察、統計數字與 PDF 相關程式不動。
-- 接受的限制：頂部列只切換「當前課程」而尚未選科目時，store 不變，報告與觀看紀錄要等選了科目才更新（`selectCourse` 不寫 store 的既有契約）。
+- `SavedCoursesTab.vue`：與 `WatchHistoryTab.vue` 相同的規則（`hasCurrent` 時 `subject_string` 為 `[subjectId]`、關鍵字沒有交集時不送請求並清空、前端再要求 `course_seq` 相同並沿用 `filteredCount`、store 的班級或科目改變時回到第一頁重新載入）。過期回應沿用既有的 `latestFetchRequestId`，不另加序號；取消收藏、重新拉取與確認視窗的流程不變。
+- 接受的限制：頂部列只切換「當前課程」而尚未選科目時，store 不變，報告、觀看紀錄與收藏影片要等選了科目才更新（`selectCourse` 不寫 store 的既有契約）。
 
-- [ ] **Step 1：** 依上述契約修改四個檔案；維持各檔的行尾與縮排慣例（`WatchHistoryTab.vue` 與 `DiagnosisTab.vue` 是 4 空格縮排）。
-- [ ] **Step 2：** `node_modules/.bin/eslint` 四個檔案 0 錯誤、警告不增加。不得執行 vitest 或 `nuxt build`。
+- [ ] **Step 1：** 依上述契約修改五個檔案；維持各檔的行尾與縮排慣例（`WatchHistoryTab.vue`、`SavedCoursesTab.vue` 與 `DiagnosisTab.vue` 是 4 空格縮排）。
+- [ ] **Step 2：** `node_modules/.bin/eslint` 五個檔案 0 錯誤、警告不增加。不得執行 vitest 或 `nuxt build`。
 
 ### Task 5.4：導覽與影片框測試（單元 5C，test-writer / sonnet）
 
@@ -859,8 +862,9 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
 - Modify: `tests/unit/composables/useSubjectSwitcher.test.ts`
 - Modify: `tests/unit/components/WatchHistoryTab.test.ts`
 - Create: `tests/unit/components/DiagnosisTab.test.ts`
+- Modify: `tests/unit/components/SavedCoursesTab.test.ts`
 
-- [ ] **Step 1：** `useSubjectSwitcher.test.ts`：既有案例不刪；「selectSubject 對有效科目呼叫 router.push 一次，且不直接改 store」限定為不在 `SUBJECT_SWITCH_STAY_ROUTES` 的路由。新增：`SUBJECT_SWITCH_STAY_ROUTES` 等於 `['/watch-history', '/learning-report']`；在 `/watch-history` 與 `/learning-report` 選有效科目時不呼叫 router、store 的 `classId` 與 `subjectId` 變為選單的班級與該科目；在 `/watch-history` 選過期或不存在的科目時 store 不變、router 不呼叫；`/favorites` 等其他頁面照舊導頁。
+- [ ] **Step 1：** `useSubjectSwitcher.test.ts`：既有案例不刪；「selectSubject 對有效科目呼叫 router.push 一次，且不直接改 store」限定為不在 `SUBJECT_SWITCH_STAY_ROUTES` 的路由。新增：`SUBJECT_SWITCH_STAY_ROUTES` 等於 `['/watch-history', '/favorites', '/learning-report']`；在這三個頁面選有效科目時不呼叫 router、store 的 `classId` 與 `subjectId` 變為選單的班級與該科目；在 `/watch-history` 選過期或不存在的科目時 store 不變、router 不呼叫；`/my-notes` 等其他頁面照舊導頁。
 - [ ] **Step 2：** `WatchHistoryTab.test.ts`：既有案例不刪。新增：
   - 尚未選定科目時 payload 沒有 `subject_string`，所有班級的紀錄都顯示（與現在相同）。
   - 選定 班級 1001／科目 X 時，payload 的 `subject_string` 為 `['X']`；回應中 `course_seq` 為 1002 的紀錄不顯示。
@@ -868,8 +872,9 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
   - store 的科目改變後重新請求一次、回到第一頁，payload 帶新科目。
   - 兩個請求先後發出、先發的較晚回來時，畫面顯示後發請求的結果，`loading` 在後發請求完成時才變為 false。
   - `getSubjectStringsByKeyword` 目前在 mock 中寫死為 `[]`，改為可由各測試覆寫（`beforeEach` 還原）。
+- [ ] **Step 2a：** `SavedCoursesTab.test.ts`：既有案例不刪，新增與 Step 2 的觀看紀錄相同的篩選案例（未選定、選定班級與科目、關鍵字交集三種、store 改變後重新請求並回到第一頁）；先發的請求較晚回來時顯示後發請求的結果。
 - [ ] **Step 2b：** 新檔 `tests/unit/components/DiagnosisTab.test.ts`（Files 加上這個檔案）：沒有班級按鈕（`.course-selector-buttons` 不存在）；store 的 `classId` 是清單中的班級時以該 `course_seq` 請求 `/radar/data`；store 尚未選定或班級不在清單內時以清單第一個班級請求；store 的班級改變時重新請求一次，班級不變（只換科目）時不重複請求；清單為空時不請求且不顯示載入中；先發的請求較晚回來時畫面顯示後發請求的結果。`/radar/data` 以 `vi.mock('~/composables/useBackendApi', …)` 替身，`useCourseCache` 依 `WatchHistoryTab.test.ts` 的方式替身。
-- [ ] **Step 3：** 只執行這三個檔案：`node_modules/.bin/vitest run <檔案…>`；`node_modules/.bin/eslint` 三個檔案 0 錯誤。不得執行 `nuxt build`。5B 同時在改實作檔，若實作尚未完成，回報哪些案例因此失敗。
+- [ ] **Step 3：** 只執行這四個檔案：`node_modules/.bin/vitest run <檔案…>`；`node_modules/.bin/eslint` 四個檔案 0 錯誤。不得執行 `nuxt build`。5B 同時在改實作檔，若實作尚未完成，回報哪些案例因此失敗。
 
 ### Task 5.6：更新 CLAUDE.md（docs-writer / haiku，合併驗證通過後）
 
@@ -882,7 +887,7 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
 
 - [ ] **Step 2：** 「App shell」一節中，句子 `The top-bar subject switcher and the sidebar's 觀看課程 link read that store; switching subject navigates to the player route and does not write the store directly.` 改為：
 
-  The top-bar subject switcher and the sidebar's 觀看課程 link read that store. Switching subject navigates to the player route and does not write the store directly, except on the pages in `SUBJECT_SWITCH_STAY_ROUTES` (`app/composables/useSubjectSwitcher.ts`, currently `/watch-history` and `/learning-report`), where it calls `setCurrent` and stays on the page. `WatchHistoryTab` lists only the current class and subject's records once a subject is chosen, and reloads when it changes. `DiagnosisTab` has no class buttons of its own: it reports on the current class, or on the first class when none is chosen.
+  The top-bar subject switcher and the sidebar's 觀看課程 link read that store. Switching subject navigates to the player route and does not write the store directly, except on the pages in `SUBJECT_SWITCH_STAY_ROUTES` (`app/composables/useSubjectSwitcher.ts`, currently `/watch-history`, `/favorites` and `/learning-report`), where it calls `setCurrent` and stays on the page. `WatchHistoryTab` and `SavedCoursesTab` list only the current class and subject's records once a subject is chosen, and reloads when it changes. `DiagnosisTab` has no class buttons of its own: it reports on the current class, or on the first class when none is chosen.
 
 - [ ] **Step 3：** 其他文字不動；CLAUDE.md 維持 CRLF。
 
@@ -891,7 +896,7 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
 - [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
 - [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
 - [ ] **Step 3：** code-reviewer（sonnet）審查合併後的 diff；deep-reviewer（opus）在 headless Chrome 量測 Task 5.2 Step 3 的尺寸，加上模擬全螢幕 390×844、原生全螢幕不受影響、工具面板蓋滿影片框、字幕縮放（`BaseVideoPlayer.vue` 既有的 ResizeObserver）在較高的播放器下是否正常、波 4 的設定選單上限在桌面不生效；並審查 Task 5.3 的 store 寫入例外與過期回應處理。
-- [ ] **Step 4：** Task 5.6 完成後，確認沒有秘密與 `.env` 值，再提交：`git add app/constants/navigation.ts app/components/player/PlayerToolArea.vue "app/pages/courses/[classId]/[id].vue" app/composables/useSubjectSwitcher.ts app/components/student-area/WatchHistoryTab.vue app/components/student-area/DiagnosisTab.vue app/stores/currentSubject.ts tests/unit/constants/navigation.test.ts tests/unit/components/AppSidebar.test.ts tests/unit/styles/playerDesktopFill.test.ts tests/unit/composables/useSubjectSwitcher.test.ts tests/unit/components/WatchHistoryTab.test.ts tests/unit/components/DiagnosisTab.test.ts CLAUDE.md`，提交訊息 `feat: fill the desktop video frame, drop 我的課程 and follow the top-bar subject on two student pages`。
+- [ ] **Step 4：** Task 5.6 完成後，確認沒有秘密與 `.env` 值，再提交：`git add app/constants/navigation.ts app/components/player/PlayerToolArea.vue "app/pages/courses/[classId]/[id].vue" app/composables/useSubjectSwitcher.ts app/components/student-area/WatchHistoryTab.vue app/components/student-area/DiagnosisTab.vue app/components/student-area/SavedCoursesTab.vue app/stores/currentSubject.ts tests/unit/constants/navigation.test.ts tests/unit/components/AppSidebar.test.ts tests/unit/styles/playerDesktopFill.test.ts tests/unit/composables/useSubjectSwitcher.test.ts tests/unit/components/WatchHistoryTab.test.ts tests/unit/components/DiagnosisTab.test.ts tests/unit/components/SavedCoursesTab.test.ts CLAUDE.md`，提交訊息 `feat: fill the desktop video frame, drop 我的課程 and follow the top-bar subject on three student pages`。
 - [ ] **Step 5：** 推送分支；依部署流程把 `20261015002`（波 4、波 5）部署到 `.96`。
 
 ---
@@ -917,6 +922,7 @@ export const SUBJECT_SWITCH_STAY_ROUTES: readonly string[] = ['/watch-history', 
 | P13 | 側邊欄與手機抽屜沒有「我的課程」；登入後仍落在課程列表；尚未選科目時「觀看課程」仍回到課程列表 | 1366、390 | 5 |
 | P14 | 觀看紀錄：頂部列選定科目後只列出該班級該科目的紀錄；在觀看紀錄頁切換科目時留在頁面並重新載入；關鍵字、日期與分頁仍可用；在其他頁面切換科目照舊跳到看課頁 | 1366 | 5 |
 | P15 | 學習報告：沒有班級按鈕；報告與 Tag 顯示頂部列的當前班級；在學習報告頁切換到另一班級的科目時留在頁面、報告換成該班級；尚未選科目時顯示第一個班級 | 1366、390 | 5 |
+| P16 | 收藏影片：與 P14 相同（只列出當前班級與科目的收藏、在收藏影片頁切換科目時留在頁面）；取消收藏後清單仍只有當前科目 | 1366 | 5 |
 
 ## 標準格式
 
