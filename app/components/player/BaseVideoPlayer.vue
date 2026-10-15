@@ -13,7 +13,13 @@
 
         <!-- Settings Menu Overlay -->
         <Transition name="settings-fade">
-          <div v-if="isSettingsOpen" class="settings-menu-container" @click.stop>
+          <div
+            v-if="isSettingsOpen"
+            ref="settingsMenuRef"
+            class="settings-menu-container"
+            :style="settingsMenuStyle"
+            @click.stop
+          >
             <!-- Main Menu -->
             <div v-if="currentMenu === 'main'" class="settings-menu">
               <!-- Quality Item -->
@@ -513,6 +519,7 @@ import {
   type WatermarkExpectation,
   type WatermarkTamperReason,
 } from '~/composables/useWatermarkGuard'
+import { getSettingsMenuMaxHeight } from '~/utils/settingsMenu'
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -1018,6 +1025,56 @@ watch(isSettingsOpen, (open: boolean) => {
     }
   }
 })
+
+// 設定選單的高度上限：小螢幕上選單比影片高，標題列不得跑出畫面上方
+const settingsMenuRef = ref<HTMLElement | null>(null)
+const settingsMenuMaxHeight = ref<number | null>(null)
+const settingsMenuStyle = computed(() => {
+  const maxHeight = settingsMenuMaxHeight.value
+  return maxHeight === null ? undefined : { maxHeight: `${maxHeight}px` }
+})
+let settingsMenuResizeObserver: ResizeObserver | null = null
+
+// 只量播放器的矩形與選單的 CSS bottom，不量選單本身的矩形（開啟動畫有 transform）
+const updateSettingsMenuMaxHeight = () => {
+  const menuEl = settingsMenuRef.value
+  const playerEl = menuEl?.closest('.video-js')
+  if (!menuEl || !playerEl) return
+  const offset = parseFloat(getComputedStyle(menuEl).bottom) || 0
+  settingsMenuMaxHeight.value = getSettingsMenuMaxHeight(
+    playerEl.getBoundingClientRect().bottom,
+    offset,
+  )
+}
+
+const stopTrackingSettingsMenu = () => {
+  window.removeEventListener('scroll', updateSettingsMenuMaxHeight)
+  window.removeEventListener('resize', updateSettingsMenuMaxHeight)
+  settingsMenuResizeObserver?.disconnect()
+  settingsMenuResizeObserver = null
+  settingsMenuMaxHeight.value = null
+}
+
+watch(isSettingsOpen, async (open: boolean) => {
+  if (!open) {
+    stopTrackingSettingsMenu()
+    return
+  }
+  await nextTick()
+  // 開啟後同一個 tick 內關閉或卸載時，不再加上監聽
+  if (!isSettingsOpen.value || isUnmounted) return
+  updateSettingsMenuMaxHeight()
+  window.addEventListener('scroll', updateSettingsMenuMaxHeight, { passive: true })
+  window.addEventListener('resize', updateSettingsMenuMaxHeight)
+  const playerEl = settingsMenuRef.value?.closest('.video-js')
+  if (playerEl && typeof ResizeObserver !== 'undefined') {
+    settingsMenuResizeObserver?.disconnect()
+    settingsMenuResizeObserver = new ResizeObserver(updateSettingsMenuMaxHeight)
+    settingsMenuResizeObserver.observe(playerEl)
+  }
+})
+
+onUnmounted(stopTrackingSettingsMenu)
 
 // 合併判斷：原生全螢幕或模擬全螢幕
 const isAnyFullscreen = computed(() => isNativeFullscreen.value || !!props.isFakeFullscreen)
@@ -2102,6 +2159,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 /* ============================
    設定選單（毛玻璃風格）
    ============================ */
+/* 高度上限由 script 依選單底邊到視窗頂端的距離設定，超出時在 .settings-menu 內捲動 */
 .settings-menu-container {
   position: absolute;
   bottom: 50px;
@@ -2118,6 +2176,8 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6);
   user-select: none;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
   pointer-events: auto;
 }
 
@@ -2125,6 +2185,11 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
   display: flex;
   flex-direction: column;
   padding: 6px 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
 .settings-header {
@@ -2407,8 +2472,6 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
     bottom: 80px !important;
     right: 6px !important;
     width: 190px !important;
-    max-height: 50vh !important;
-    overflow-y: auto !important;
   }
 
   /* 10. 字幕定位：位於進度條 (34px~46px) 上方，完全不遮擋時間軸 */
