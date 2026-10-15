@@ -1094,6 +1094,34 @@ template（由上到下；`data-testid` 與文字是凍結的）：
 - [ ] **Step 2：** `defaultPrint.test.ts`：讀取 `app/layouts/default.vue` 的 `<style>`（沿用 `playerStacking.test.ts` 或 `playerDesktopFill.test.ts` 的解析方式），確認 `@media print` 內 `.shell-rail`、`.app-topbar`、`.layout-footer` 為 `display: none`、`.layout-main` 取消 max-width；`@media print` 外的規則沒有 `display: none` 套在這三個類別上；每項檢查附反例（替換字串一律用函式形式）。
 - [ ] **Step 3：** 只執行 `DiagnosisTab.test.ts`、`defaultPrint.test.ts` 與 `tests/unit/styles/playerStacking.test.ts`；eslint 兩個檔案 0 錯誤。不得執行 `nuxt build`。6A 同時在改實作檔，若因實作尚未完成而失敗，稍候重跑一次再回報。
 
+### Task 6.4：拿掉側邊欄「測驗紀錄」「我的筆記」（使用者 2026-10-15 在波 6 進行中追加，單元 6C、6D 與 6A、6B 並行）
+
+使用者：「測驗紀錄跟我的筆記也拿掉」。與波 5 的「我的課程」相同：只從導覽拿掉（桌面側邊欄與手機抽屜都讀 `NAV_ITEMS`），`/quiz-history`、`/my-notes` 兩個頁面保留，舊網址 `/student-area?tab=quiz-history|my-notes` 照舊轉到這兩頁（`STUDENT_AREA_TAB_ROUTES` 不變）。兩頁原本以 `navLabel('quiz-history')`、`navLabel('my-notes')` 取標題，項目拿掉後會變成空字串，所以改為固定文字。
+
+**單元 6C（ui-tweaks / sonnet）**
+
+**Files:**
+- Modify: `app/constants/navigation.ts`
+- Modify: `app/pages/quiz-history.vue`
+- Modify: `app/pages/my-notes.vue`
+
+- [ ] **Step 1：** `NAV_ITEMS` 刪除 `quiz-history` 與 `my-notes` 兩行，其餘（包含 `STUDENT_AREA_TAB_ROUTES`、`STUDENT_AREA_DEFAULT_ROUTE`、`navLabel` 與檔頭註解）不動。修改後 `NAV_ITEMS` 的 key 依序為 `player`、`watch-history`、`favorites`、`ai-history`、`learning-report`。
+- [ ] **Step 2：** `quiz-history.vue` 的 `:title="navLabel('quiz-history')"` 改為 `title="測驗紀錄"`，`my-notes.vue` 改為 `title="我的筆記"`，並刪除不再使用的 `navLabel` 匯入；`definePageMeta`（`middleware: 'auth'`）與其他內容不動。
+- [ ] **Step 3：** `grep -rn "navLabel('quiz-history')\|navLabel('my-notes')" app` 沒有結果；`node_modules/.bin/eslint` 三個檔案 0 錯誤；維持各檔行尾。不得執行 vitest 或 `nuxt build`。
+
+**單元 6D（test-writer / sonnet）**
+
+**Files:**
+- Modify: `tests/unit/constants/navigation.test.ts`
+- Modify: `tests/unit/components/AppSidebar.test.ts`
+
+- [ ] **Step 1：** `navigation.test.ts`：key 清單改為上述五項（測試名稱一併改）；`player` 以外的項目數由 6 改為 4；「STUDENT_AREA_TAB_ROUTES 的每個值都是某個導覽項目的 to」改為「每個值都是導覽項目的 to，或是導覽外保留的頁面 `/quiz-history`、`/my-notes`」，並加斷言這兩個值不在 `NAV_ITEMS` 中、`STUDENT_AREA_TAB_ROUTES['quiz-history']` 與 `['my-notes']` 仍是這兩個路徑；新增 describe「測驗紀錄、我的筆記不在導覽中」：沒有這兩個 key、沒有這兩個 `to`。
+- [ ] **Step 2：** `AppSidebar.test.ts`：導覽項目數由 7 改為 5（測試名稱一併改）；「路由為 /my-notes 時只有 nav-my-notes 有 is-active」改用另一個仍在導覽中的項目（例如 `/ai-history` 與 `nav-ai-history`），斷言強度不變；新增：路由為 `/my-notes` 或 `/quiz-history` 時沒有任何項目有 `is-active` 或 `aria-current`；側邊欄沒有 `nav-quiz-history`、`nav-my-notes`，文字不含「測驗紀錄」「我的筆記」。
+- [ ] **Step 3：** 新增 `tests/unit/pages/studentPageTitles.test.ts`（Files 加上這個檔案）：讀取 `app/pages/quiz-history.vue` 與 `my-notes.vue` 原始碼，確認 `title="測驗紀錄"`、`title="我的筆記"`，且不含 `navLabel(`；附反例。
+- [ ] **Step 4：** 只執行這三個檔案與 `tests/unit/pages/legacyRedirectPages.test.ts`、`tests/unit/utils/legacyRoutes.test.ts`；eslint 0 錯誤。不得執行 `nuxt build`。6C 同時在改實作檔，若因實作尚未完成而失敗，稍候重跑一次再回報。
+
+Task 6.3 的合併驗證涵蓋 Task 6.4；提交時 `git add` 另加 `app/constants/navigation.ts app/pages/quiz-history.vue app/pages/my-notes.vue tests/unit/constants/navigation.test.ts tests/unit/components/AppSidebar.test.ts tests/unit/pages/studentPageTitles.test.ts`，提交訊息改為 `feat: redesign the learning report and drop 測驗紀錄 and 我的筆記 from the nav`。手動檢查 P18：側邊欄與手機抽屜只剩觀看課程、觀看紀錄、收藏影片、問答紀錄、學習報告；直接開 `/quiz-history`、`/my-notes` 與舊網址 `/student-area?tab=my-notes` 仍可用且標題正確。
+
 ### Task 6.3：波 6 合併驗證與提交（主代理）
 
 - [ ] **Step 1：** 檢查 `git status` 與 diff：每個檔案只被一個單元修改，且都在該單元的 Files 內。
