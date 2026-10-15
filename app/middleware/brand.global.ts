@@ -3,6 +3,7 @@
  * 處理品牌識別、URL 參數清理、子網域存取控制
  */
 import { useAuthStore } from '~/stores/auth'
+import { resolveLandingPath } from '~/utils/landingPath'
 
 // Circuit Breaker 常數
 const REDIRECT_COUNTER_KEY = 'auth_redirect_count'
@@ -142,7 +143,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
                 if (returnToParam) {
                     return navigateTo(returnToParam, { replace: true })
                 }
-                return navigateTo('/myCourses', { replace: true })
+                // 沒有 return_to：進入觀看課程（記得的科目或第一個未過期科目，沒有則課程列表）
+                return navigateTo(await resolveLandingPath(), { replace: true })
             }
         }
     }
@@ -151,9 +153,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     if (isShardDomain) {
         // 子網域禁止訪問 /login
         if (to.path === '/login') {
-            // 若已登入，導向 myCourses
+            // 若已登入，導向根路徑，由根路徑的處理決定落點
             if (authStore.isAuthenticated) {
-                return navigateTo('/myCourses', { replace: true })
+                return navigateTo('/', { replace: true })
             }
 
             // 未登入，使用安全重導向主網域登入頁
@@ -179,7 +181,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
             // 2. 如果沒有帶 Token，才檢查是否已登入
             if (authStore.isAuthenticated) {
-                return navigateTo('/myCourses', { replace: true })  // 已登入 → 導向 myCourses
+                // 已登入 → 用戶端導向觀看課程；伺服器端不請求課程清單，先渲染載入畫面，
+                // Nuxt 會在用戶端初次載入時再執行一次中介層
+                if (import.meta.client) {
+                    return navigateTo(await resolveLandingPath(), { replace: true })
+                }
+                return
             }
 
             // 3. 什麼都沒有，就導回主站登入
@@ -217,7 +224,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
         // 純本機環境 (localhost / 127.0.0.1) 的根路徑重定向
         if (isLocalhost && to.path === '/') {
             if (authStore.isAuthenticated) {
-                return navigateTo('/myCourses', { replace: true })
+                // 已登入 → 用戶端導向觀看課程；伺服器端直接放行，由用戶端再執行一次
+                if (import.meta.client) {
+                    return navigateTo(await resolveLandingPath(), { replace: true })
+                }
+                return
             }
             return navigateTo('/login', { replace: true })
         }
