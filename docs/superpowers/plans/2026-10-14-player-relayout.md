@@ -1477,6 +1477,63 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 
 ---
 
+## 波 10：登入後先進觀看課程（使用者追加，2026-10-15）
+
+使用者要求「登入後第一頁先進首頁：觀看課程，預設為第一個科目」。確認的決定：這台電腦記得當前科目（例如登入逾時後重新登入）且該科目仍存在、未過期時進該科目，否則進第一個班級的第一個未過期科目；已登入時直接開分站根路徑（`/`）也一樣。這一波不改版本號、不部署。波 9 提交後才開始。
+
+**現況：** `app/middleware/brand.global.ts` 在分站以網址的 token 登入成功後（沒有 `return_to` 時）、已登入時開 `/`、已登入時開分站的 `/login`，以及本機已登入時開 `/`，都導向 `/myCourses`。中介層在測試環境直接 return（`import.meta.test`），無法以單元測試涵蓋，所以決定目的地的邏輯抽成可測的函式。
+
+### Task 10.1：登入後的目的地（單元 10A，implementer／sonnet）
+
+**Files:**
+- Create: `app/utils/landingPath.ts`（2 空格縮排、LF）
+- Modify: `app/middleware/brand.global.ts`（4 空格縮排；換行格式維持原檔）
+
+**契約（凍結）：**
+
+1. `app/utils/landingPath.ts` 匯出：
+   - `LANDING_FALLBACK = '/myCourses'`。
+   - `async function resolveLandingPath(): Promise<string>`：
+     1. `courseStore.hasFetched` 為 false 時 `await courseStore.fetchCourses()`（它本身不拋錯；仍以 try/catch 包住，任何例外都回傳 `LANDING_FALLBACK`）。
+     2. `courseStore.error` 有值或 `courses` 為空 → `LANDING_FALLBACK`。
+     3. `currentSubjectStore.hasCurrent` 且 `currentSubjectStore.currentSubject` 不為 null 且其 `is_expire !== 1` → `playerPathOf(classId, subjectId)`。
+     4. 否則依 `courseStore.courses` 的順序、各班級 `Subject` 的順序，取第一個 `is_expire !== 1` 的科目 → `playerPathOf(CourseSeq, SubjectString)`。
+     5. 都沒有 → `LANDING_FALLBACK`。
+   - 不寫入 `currentSubjectStore`（進入看課頁後由 `plugins/current-subject.client.ts` 記錄）。中文註解說明上述順序。
+2. `brand.global.ts`：
+   - token 登入成功、清掉網址參數後：有 `return_to` 時照舊；否則 `return navigateTo(await resolveLandingPath(), { replace: true })`。
+   - 分站已登入時開 `/login`：改導向 `'/'`（`replace: true`），由下一條處理。
+   - 分站與本機已登入時開 `/`：`import.meta.client` 時 `return navigateTo(await resolveLandingPath(), { replace: true })`；伺服器端直接 `return`（讓 `pages/index.vue` 的載入畫面先渲染，課程清單只在用戶端請求；Nuxt 會在用戶端初次載入時再執行一次中介層）。
+   - 相關註解（「導向 myCourses」）改為新的說明。其他分支（未登入、主網域、第 7 站、`ch` 參數、重導計數）不動。
+
+**驗收：** `node_modules/.bin/eslint app/utils/landingPath.ts app/middleware/brand.global.ts` 0 錯誤；`node_modules/.bin/vitest run tests/unit/utils/landingPath.test.ts`（10B 同時撰寫）通過。不得執行 `nuxt build`。
+
+**不在範圍內：** `DIALOG_LANDING_ROUTE` 與彈窗的網址（仍為 `/myCourses`）、看課頁內導回 `/myCourses` 的情況、`currentSubjectStore.playerPath`、`pages/index.vue`、`pages/myCourses.vue`、`stores/auth.ts`、版本號。
+
+### Task 10.2：目的地的測試（單元 10B，test-writer／sonnet）
+
+**Files:** Create: `tests/unit/utils/landingPath.test.ts`（LF）
+
+依 Task 10.1 的契約，以真的 Pinia（`setActivePinia(createPinia())`）與 `vi.mock('~/composables/useBackendApi', …)` 或直接設定 `courseStore.courses`／`hasFetched`／`error`（並 spy `fetchCourses`）：
+1. 尚未載入時會呼叫一次 `fetchCourses`；已載入時不呼叫。
+2. 記得的科目有效 → 該科目的看課頁。
+3. 記得的科目已過期、或不在清單內 → 第一個未過期科目。
+4. 沒有記得的科目 → 第一個班級的第一個未過期科目；第一個班級的科目全部過期時取下一個班級的。
+5. 全部過期、清單為空、`error` 有值、`fetchCourses` 拋錯 → `/myCourses`。
+6. 呼叫後 `currentSubjectStore` 的 `classId`／`subjectId` 不變。
+
+驗收：這個檔案 eslint 0 錯誤、全部通過。不得執行 `nuxt build`。
+
+### Task 10.3：波 10 合併驗證與提交（主代理）
+
+- [ ] **Step 1：** `git status` 與 diff：只有上述三個檔案。
+- [ ] **Step 2：** 檢查代理（sonnet，不得做 git 寫入）依序執行 eslint、全部 vitest，再單獨執行 `nuxt build`。
+- [ ] **Step 3：** 主代理核對契約；code-reviewer（sonnet）審查 diff；改到登入流程的中介層，另由 deep-reviewer（opus）審查（伺服器與用戶端各執行一次中介層、重導計數、`return_to`、課程清單載入失敗、主網域與 POC 不受影響）。
+- [ ] **Step 4：** 主代理以 node 腳本更新 `CLAUDE.md`（CRLF）登入流程第 4 步與「Pages」中 `/myCourses` 的說明。
+- [ ] **Step 5：** 確認沒有秘密與 `.env` 值後提交：`git add app/utils/landingPath.ts app/middleware/brand.global.ts tests/unit/utils/landingPath.test.ts CLAUDE.md`，提交訊息 `feat: land on the player for the current or first subject after login`。推送分支。不改版本號、不部署。
+
+---
+
 ## 手動檢查
 
 手動檢查由使用者在自己的瀏覽器執行；每一波提交後由主代理告知該檢查哪幾項。開發伺服器以 `node_modules/.bin/nuxt dev` 啟動（`superbox3.localhost:3000`），不可與 vitest 或 `nuxt build` 同時執行。
@@ -1505,6 +1562,7 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 | P20 | 手機播放時點一下顯示控制列，字幕在控制列上方、不蓋住進度條 | 390×844 | 6 |
 | P21 | 學習報告列印預覽：洞察很多時第一頁接著標頭卡印出洞察，單張洞察卡與 PR 表的列不被切開；從學習診斷列印時雷達圖置中、比螢幕上大或一樣大，關閉列印預覽後畫面上的雷達圖恢復原狀 | 1920×1080、1024×768 | 7 |
 | P23 | 學習報告頁在頂部列只選另一個班級（不選科目）：報告與標頭班級換成該班級；再選科目仍留在頁面；到觀看紀錄頁只選班級不影響清單；進入任一看課頁後頂部列班級回到該課的班級；重新整理後報告回到當前科目的班級 | 1366 | 9 |
+| P24 | 從主網域登入後直接進觀看課程的第一個科目（不經過課程列表）；側邊欄「觀看課程」與頂部列顯示該科目；已登入時開分站 `/` 與 `/login` 同樣進看課頁；帶 `return_to` 時仍回原頁；課程列表 `/myCourses` 仍可直接開啟 | 1366、390 | 10 |
 
 ## 標準格式
 
