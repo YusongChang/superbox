@@ -1,5 +1,5 @@
 export default defineAppConfig({
-    version: '20261015005',
+    version: '20261016001',
 
     /**
      * API 環境設定
