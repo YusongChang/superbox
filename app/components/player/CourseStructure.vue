@@ -33,7 +33,7 @@
           </div>
           <div class="info">
             <div class="unit-title-row">
-              <h3 class="unit-title">{{ video.CourName }}</h3>
+              <h3 class="unit-title" data-testid="unit-title">{{ video.CourName }}</h3>
               <button
                 class="favorite-btn"
                 :disabled="loading"
@@ -46,9 +46,10 @@
             <div class="unit-meta">
               <i class="pi pi-clock" />
               {{ Math.round(Number(video.VideoLength) || 0) }}分鐘
+              <span class="unit-meta-sep" aria-hidden="true">·</span>
+              <span class="unit-progress" data-testid="unit-progress">進度 {{ video.progress }}%</span>
             </div>
           </div>
-          <div class="unit-progress">進度 : {{ video.progress }}%</div>
         </li>
       </ul>
 
@@ -101,6 +102,7 @@ const handleNavigate = (videoFile: string) => {
     background: transparent;
     border: none;
     padding: 0.25rem;
+    flex-shrink: 0;
     cursor: pointer;
     color: var(--c-danger);
     transition: all 0.2s;
@@ -249,6 +251,7 @@ const handleNavigate = (videoFile: string) => {
 
   .info {
     flex: 1;
+    min-width: 0;
 
     .unit-title-row {
       display: flex;
@@ -261,6 +264,9 @@ const handleNavigate = (videoFile: string) => {
         font-weight: 500;
         color: var(--c-text);
         margin: 0;
+        // 中文僅在空白處換行，避免「第02堂」被拆開；極長無空白字串仍可斷行
+        word-break: keep-all;
+        overflow-wrap: anywhere;
       }
     }
 
@@ -270,17 +276,19 @@ const handleNavigate = (videoFile: string) => {
       display: flex;
       align-items: center;
       gap: 0.25rem;
+      flex-wrap: wrap;
 
       i {
         font-size: 0.75rem;
       }
     }
-  }
 
-  .unit-progress {
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--c-text-2);
+    .unit-progress {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--c-text-2);
+      white-space: nowrap;
+    }
   }
 }
 
