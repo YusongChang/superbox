@@ -696,7 +696,7 @@ export function getSettingsMenuMaxHeight(playerBottom: number, menuBottomOffset:
 
 8px 的保留距離是刻意的選擇：390×844 的主選單高 185px、上限 177px，超出的 8px 幾乎都是 `.settings-menu` 的底部 padding（6px）。保留 0 會剛好塞滿，但差距只有不到 1px，容易因四捨五入出現捲動。
 
-已知的限制（接受）：頁面捲到控制列貼近視窗頂端時，上限會降到最小值 80px，選單頂端仍可能超出畫面；這時播放器大半已在畫面外，屬罕見情況。
+已知的限制（接受）：頁面捲到控制列貼近視窗頂端時，上限會降到最小值 80px，選單頂端仍可能超出畫面。合併驗證實測（390×844、倍速子選單）：頁面捲到 scrollY 98 時碰到下限，播放器約 83% 仍在畫面內；scrollY 114～230 之間標題列在畫面上方、齒輪按鈕仍可見（修改前這個區間是 0～230，所以仍是改善）。另外兩項接受的限制：標題列（返回）在捲動容器內，捲到底時要先捲回頂端才能返回；390×844 的倍速子選單裁切線剛好落在 1.5x 與 1.75x 之間，沒有「還有更多」的提示。三項都列為後續可改善的項目。
 
 ### Task 4.2：波 4 測試（單元 4B，test-writer / sonnet）
 
@@ -721,7 +721,7 @@ git add app/utils/settingsMenu.ts app/components/player/BaseVideoPlayer.vue \
 git commit -m "fix: cap the player settings menu height so its header stays on screen"
 ```
 
-- [ ] **Step 5：** 推送分支；依部署流程把 `20261015001`（含波 3、波 4）部署到 `.96`（使用者 2026-10-15 指示；這個版本尚未發布過，所以不再調版本號）。
+- [ ] **Step 5：** 推送分支；依部署流程部署到 `.96`（使用者 2026-10-15 指示）。使用者在波 4 進行中決定先把波 3 部署為 `20261015001`（2026-10-15 06:59），所以波 4 由單元 4C（implementer / sonnet）把 `app/app.config.ts` 的 `version` 改為 `20261015002`，合併驗證的建置須在 4C 之後執行；4C 的檔案一併放進 Step 4 的提交。
 - [ ] **Step 6：** 向使用者回報，並請使用者執行手動檢查 P11。
 
 ---
