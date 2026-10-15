@@ -271,6 +271,19 @@ onBeforeUnmount(() => {
     }
   }
 }
+
+/* 列印（學習報告的「列印學習報告」）：只印頁面內容，不印側邊欄、頂部列與頁尾 */
+@media print {
+  .shell-rail,
+  .app-topbar,
+  .layout-footer {
+    display: none;
+  }
+
+  .layout-main {
+    max-width: none;
+  }
+}
 </style>
 
 <!-- 抽屜會被傳送到 body，scoped 樣式套不到，所以另外寫一段 -->

@@ -1,13 +1,56 @@
 <template>
     <div class="diagnosis-tab">
-        <!-- 頁面標題 -->
-        <div class="tab-header">
-            <div class="header-main">
-                <h2 class="tab-title">學習診斷</h2>
-                <p class="tab-description">您的整體學習進度與數據概覽</p>
-                <p v-if="!isOpen">尚未開放。</p>
+        <!-- 標頭卡：學員、班級、統計與列印（載入中與空狀態也顯示） -->
+        <section data-testid="report-hero" class="report-hero" aria-labelledby="report-hero-title">
+            <div class="report-hero__identity">
+                <div data-testid="report-avatar" class="report-hero__avatar" aria-hidden="true">
+                    {{ avatarInitial }}
+                </div>
+                <div class="report-hero__text">
+                    <div class="report-hero__title-row">
+                        <h2
+                            id="report-hero-title" data-testid="report-title"
+                            class="report-hero__title">
+                            {{ studentName }} 學員學習報告
+                        </h2>
+                        <span data-testid="report-course-tag" class="report-hero__course">
+                            {{ selectedCourseName }}
+                        </span>
+                    </div>
+                    <p class="report-hero__desc">
+                        依學習投入、學科掌握度與同儕 PR 值，分析您的學習狀況與強弱項
+                    </p>
+                </div>
             </div>
-        </div>
+
+            <div class="report-stats" role="group" aria-label="課程統計">
+                <div
+                    v-for="stat in heroStats" :key="stat.testId" :data-testid="stat.testId"
+                    :class="['report-stat', `report-stat--${stat.tone}`]">
+                    <span class="report-stat__icon" aria-hidden="true">
+                        <i :class="stat.icon" />
+                    </span>
+                    <span class="report-stat__body">
+                        <span class="report-stat__label">{{ stat.label }}</span>
+                        <span class="report-stat__value">
+                            {{ stat.value }} <small class="report-stat__unit">堂</small>
+                        </span>
+                    </span>
+                </div>
+
+                <button
+                    data-testid="report-print" type="button" class="report-stat report-print"
+                    @click="printReport">
+                    <span class="report-stat__icon" aria-hidden="true">
+                        <i class="pi pi-print" />
+                    </span>
+                    <span class="report-stat__body">
+                        <span class="report-stat__label">匯出與列印</span>
+                        <span class="report-print__title">列印學習報告</span>
+                    </span>
+                </button>
+            </div>
+        </section>
 
         <!-- 內容區塊 -->
         <div v-if="isLoading" class="loading-state">
@@ -23,90 +66,135 @@
         </div>
 
         <template v-else>
-            <!-- 個人學習戰力分析 -->
-            <Card class="section-card">
-                <template #content>
-                    <h3 class="section-title">個人學習戰力分析</h3>
-                    <div class="radar-section">
-                        <!-- 雷達圖 -->
-                        <div class="radar-chart">
-                            <Chart type="radar" :data="radarChartData" :options="radarChartOptions" />
-                        </div>
-                        <!-- 學習洞察 -->
-                        <div class="insights">
-                            <h4 class="insights-title">學習洞察</h4>
-                            <div v-if="displayInsights.length > 0" class="insight-cards">
-                                <div
-                                    v-for="(insight, index) in displayInsights" :key="index"
-                                    :class="['insight-card', insight.type]">
-                                    <div class="insight-header">
-                                        <i :class="getInsightIcon(insight.type)"/>
-                                        <span>{{ insight.label }}</span>
-                                    </div>
-                                    <p class="insight-text">{{ insight.text }}</p>
-                                </div>
-                            </div>
-                            <div v-else class="no-insights">
-                                <p>目前尚無特定的學習建議，請繼續保持！</p>
-                            </div>
-                        </div>
-                    </div>
-                </template>
-            </Card>
+            <!-- 分頁列 -->
+            <div data-testid="report-tabs" class="report-tabs" role="tablist" aria-label="學習報告分頁">
+                <button
+                    v-for="(tab, index) in REPORT_TABS" :id="tabId(tab.key)" :key="tab.key"
+                    :ref="(el) => setTabButton(el, index)"
+                    :data-testid="`report-tab-${tab.key}`" type="button" role="tab"
+                    :aria-selected="activeTab === tab.key" :aria-controls="panelId(tab.key)"
+                    :tabindex="activeTab === tab.key ? 0 : -1"
+                    :class="['report-tab', { 'is-active': activeTab === tab.key }]"
+                    @click="activeTab = tab.key" @keydown="onTabKeydown($event, index)">
+                    {{ tab.label }}
+                </button>
+            </div>
 
-            <!-- 同儕競爭力分析 -->
-            <Card class="section-card">
-                <template #content>
-                    <h3 class="section-title">同儕競爭力分析</h3>
-                    <!-- 班級標籤 -->
-                    <div class="cohort-badges">
-                        <Tag :value="selectedCourseName" severity="secondary" />
-                    </div>
-                    <div class="peer-section">
-                        <!-- PR 值 -->
-                        <div class="pr-display">
-                            <div class="pr-value">PR {{ avgPrValue }}</div>
-                            <p class="pr-desc">領先 {{ avgPrValue }}% 的學員</p>
-                        </div>
-                        <!-- 位置圖 -->
-                        <div class="position-chart">
-                            <h4 class="chart-title">同儕競爭位置圖</h4>
-                            <div class="position-bar">
-                                <div class="bar-track"/>
-                                <!-- 平均水準標記 -->
-                                <div class="marker average" style="left: 50%;">
-                                    <div class="marker-line"/>
-                                    <span class="marker-label">平均水準</span>
+            <!-- 診斷分析：學習洞察 -->
+            <div
+                v-show="activeTab === 'diagnosis'" :id="panelId('diagnosis')"
+                data-testid="report-panel-diagnosis" role="tabpanel"
+                :aria-labelledby="tabId('diagnosis')" tabindex="0" class="report-panel">
+                <section class="report-card">
+                    <header class="report-card__header">
+                        <h3 class="report-card__title">
+                            <i class="pi pi-lightbulb" aria-hidden="true" />
+                            學習洞察與改善建議
+                        </h3>
+                        <span class="report-card__chip">依學習數據分析</span>
+                    </header>
+                    <div class="report-card__body">
+                        <div v-if="displayInsights.length > 0" class="insight-cards">
+                            <div
+                                v-for="(insight, index) in displayInsights" :key="index"
+                                :class="['insight-card', insight.type]">
+                                <div class="insight-header">
+                                    <i :class="getInsightIcon(insight.type)"/>
+                                    <span>{{ insight.label }}</span>
                                 </div>
-                                <!-- 頂標標記 -->
-                                <div class="marker top" style="left: 90%;">
-                                    <div class="marker-line"/>
-                                    <span class="marker-label">頂標</span>
-                                </div>
-                                <!-- 使用者位置 -->
-                                <div class="marker user" :style="{ left: avgPrValue + '%' }">
-                                    <div class="user-dot">
-                                        <i class="pi pi-user"/>
-                                    </div>
-                                    <span class="marker-label user-label">您</span>
-                                </div>
-                            </div>
-                            <div class="scale-labels">
-                                <span>0%</span>
-                                <span>25%</span>
-                                <span>50%</span>
-                                <span>75%</span>
-                                <span>100%</span>
+                                <p class="insight-text">{{ insight.text }}</p>
                             </div>
                         </div>
+                        <div v-else class="no-insights">
+                            <p>目前尚無特定的學習建議，請繼續保持！</p>
+                        </div>
                     </div>
-                </template>
-            </Card>
+                </section>
+            </div>
+
+            <!-- 學習診斷：雷達圖與單科要點 -->
+            <div
+                v-show="activeTab === 'learning'" :id="panelId('learning')"
+                data-testid="report-panel-learning" role="tabpanel"
+                :aria-labelledby="tabId('learning')" tabindex="0" class="report-panel">
+                <div class="learning-grid">
+                    <section class="report-card">
+                        <header class="report-card__header">
+                            <h3 class="report-card__title">全科目能力掌握度</h3>
+                        </header>
+                        <div class="report-card__body">
+                            <div data-testid="report-radar" class="radar-chart">
+                                <Chart
+                                    ref="radarChartRef" type="radar" :data="radarChartData"
+                                    :options="radarChartOptions" />
+                            </div>
+                        </div>
+                    </section>
+
+                    <section data-testid="report-topic-mastery" class="report-card">
+                        <header class="report-card__header">
+                            <h3 class="report-card__title">單科要點掌握度</h3>
+                        </header>
+                        <div class="report-card__body coming-soon">
+                            <span class="coming-soon__icon" aria-hidden="true">
+                                <i class="pi pi-clock" />
+                            </span>
+                            <p class="coming-soon__title">即將推出</p>
+                            <p class="coming-soon__desc">
+                                各科目章節要點的申論題與選擇題掌握度分析，將於後續版本提供。
+                            </p>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <!-- 差距分析：各科 PR 值 -->
+            <div
+                v-show="activeTab === 'gap'" :id="panelId('gap')"
+                data-testid="report-panel-gap" role="tabpanel"
+                :aria-labelledby="tabId('gap')" tabindex="0" class="report-panel">
+                <section class="report-card">
+                    <header class="report-card__header">
+                        <h3 class="report-card__title">
+                            <i class="pi pi-trophy" aria-hidden="true" />
+                            同儕競爭與 PR 值分析
+                        </h3>
+                        <div class="pr-total">
+                            <span class="pr-total__label">全科目合計 PR 值：</span>
+                            <span data-testid="report-pr-total" class="pr-total__badge">
+                                PR {{ avgPrValue }}
+                            </span>
+                        </div>
+                    </header>
+                    <div class="report-card__body">
+                        <div class="pr-table-wrap">
+                            <table data-testid="report-pr-table" class="pr-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">科目</th>
+                                        <th scope="col">PR 值</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr
+                                        v-for="(row, index) in prRows"
+                                        :key="`${index}-${row.subject}`"
+                                        data-testid="report-pr-row">
+                                        <td>{{ row.subject }}</td>
+                                        <td>PR {{ row.pr }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            </div>
         </template>
     </div>
 </template>
 
 <script setup lang="ts">
+import type { ComponentPublicInstance } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useCurrentSubjectStore } from '~/stores/currentSubject'
@@ -142,19 +230,35 @@ const totalCoursesSum = ref<number>(0)
 const inProgressCoursesSum = ref<number>(0)
 const completedCoursesSum = ref<number>(0)
 
-const isOpen = ref(true) // 是否開放頁面
-
 // 偵測螢幕寬度
 const windowWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1024)
 const isMobile = computed(() => windowWidth.value <= 640)
 
+/** 清空報告資料：雷達清單與標頭卡的四個數值 */
+const resetReportData = () => {
+    radarItems.value = []
+    avgPrValue.value = 0
+    totalCoursesSum.value = 0
+    inProgressCoursesSum.value = 0
+    completedCoursesSum.value = 0
+}
+
 // 取得雷達圖資料
 const fetchRadarData = async () => {
     const studentpid = authStore.user?.studentpid
-    if (!selectedCourseSeq.value || !studentpid) return
+    if (!selectedCourseSeq.value) return
+    if (!studentpid) {
+        // 缺少學員代號：讓進行中的舊請求作廢，並清空資料、結束載入狀態
+        radarSeq++
+        resetReportData()
+        isLoading.value = false
+        return
+    }
 
     const seq = ++radarSeq
     isLoading.value = true
+    // 載入中不顯示上一個班級的數字
+    resetReportData()
     try {
         const response = await api.post<RadarDataResponse>('/radar/data', {
             studentpid,
@@ -170,12 +274,12 @@ const fetchRadarData = async () => {
             radarItems.value = response.data.data.list || []
         } else {
             console.warn('雷達圖 API error:', response.data.message)
-            radarItems.value = []
+            resetReportData()
         }
     } catch (error) {
         if (seq !== radarSeq) return
         console.error('雷達圖 API error:', error)
-        radarItems.value = []
+        resetReportData()
     } finally {
         if (seq === radarSeq) isLoading.value = false
     }
@@ -206,18 +310,142 @@ watch(() => courseCache.isSyncing.value, (syncing: boolean) => {
     }
 })
 
+// 偵測螢幕寬度變化
+const handleResize = () => {
+    windowWidth.value = window.innerWidth
+}
+
 onMounted(() => {
     loadCourseList()
-
-    // 偵測螢幕寬度變化
-    const handleResize = () => {
-        windowWidth.value = window.innerWidth
-    }
     window.addEventListener('resize', handleResize)
-    onUnmounted(() => {
-        window.removeEventListener('resize', handleResize)
-    })
 })
+
+onUnmounted(() => {
+    window.removeEventListener('resize', handleResize)
+})
+
+type ReportTab = 'diagnosis' | 'learning' | 'gap'
+
+/** 報告分頁，順序即畫面順序 */
+const REPORT_TABS: readonly { key: ReportTab; label: string }[] = [
+    { key: 'diagnosis', label: '診斷分析' },
+    { key: 'learning', label: '學習診斷' },
+    { key: 'gap', label: '差距分析' },
+]
+
+const activeTab = ref<ReportTab>('diagnosis')
+
+/** 分頁按鈕與面板的 id，供 aria-controls 與 aria-labelledby 互相指向 */
+const tabId = (key: ReportTab) => `report-tab-${key}`
+const panelId = (key: ReportTab) => `report-panel-${key}`
+
+// 分頁按鈕元素，依 REPORT_TABS 的順序；鍵盤切換時移動焦點用
+const tabButtons: (HTMLElement | null)[] = []
+const setTabButton = (el: Element | ComponentPublicInstance | null, index: number) => {
+    tabButtons[index] = el instanceof HTMLElement ? el : null
+}
+
+/** 分頁的鍵盤操作：←／→ 循環切換，Home／End 到第一個／最後一個，焦點跟著移動 */
+const onTabKeydown = (event: KeyboardEvent, index: number) => {
+    // 帶修飾鍵的組合（如 Alt+←、Ctrl+Home）交給瀏覽器處理
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const last = REPORT_TABS.length - 1
+    let next: number
+    switch (event.key) {
+        case 'ArrowRight':
+            next = index >= last ? 0 : index + 1
+            break
+        case 'ArrowLeft':
+            next = index <= 0 ? last : index - 1
+            break
+        case 'Home':
+            next = 0
+            break
+        case 'End':
+            next = last
+            break
+        default:
+            return
+    }
+    event.preventDefault()
+    const tab = REPORT_TABS[next]
+    if (!tab) return
+    activeTab.value = tab.key
+    tabButtons[next]?.focus()
+}
+
+/** 雷達圖的 Chart.js 實例（只用到這幾個成員） */
+interface RadarChartInstance {
+    /** 取不到 canvas 的繪圖環境時為 null（例如測試環境），此時實例未初始化 */
+    ctx: unknown
+    stop: () => void
+    resize: () => void
+    reset: () => void
+    update: () => void
+}
+
+/** PrimeVue Chart 元件；以 getChart() 取得 Chart.js 實例 */
+const radarChartRef = ref<{ getChart?: () => RadarChartInstance | null } | null>(null)
+
+// 已在可見狀態下重新排版過的實例（資料或設定變更時 PrimeVue 會重建實例）
+const revealedCharts = new WeakSet<RadarChartInstance>()
+
+// 雷達圖在隱藏的面板內建立時尺寸為 0，資料點座標無效，切到學習診斷後要等動畫跑完才看得到資料。
+// 每個實例第一次顯示時：停掉進行中的動畫（否則 resize 會延後、座標仍是無效值），
+// 依實際尺寸重新排版，並從頭播放一次動畫
+watch(activeTab, async (tab: ReportTab) => {
+    if (tab !== 'learning') return
+    await nextTick()
+    const chart = radarChartRef.value?.getChart?.()
+    if (!chart?.ctx || revealedCharts.has(chart)) return
+    revealedCharts.add(chart)
+    chart.stop()
+    chart.resize()
+    chart.reset()
+    chart.update()
+})
+
+/** 學員姓名；沒有登入資料時顯示「學員」 */
+const studentName = computed(() => authStore.user?.name || '學員')
+
+/** 頭像文字：姓名第一個字 */
+const avatarInitial = computed(() => studentName.value.charAt(0))
+
+/** 標頭卡的三張統計卡 */
+const heroStats = computed(() => [
+    {
+        testId: 'report-stat-total',
+        label: '總課程',
+        value: totalCoursesSum.value,
+        icon: 'pi pi-book',
+        tone: 'primary',
+    },
+    {
+        testId: 'report-stat-in-progress',
+        label: '進行中',
+        value: inProgressCoursesSum.value,
+        icon: 'pi pi-play-circle',
+        tone: 'info',
+    },
+    {
+        testId: 'report-stat-completed',
+        label: '已完成',
+        value: completedCoursesSum.value,
+        icon: 'pi pi-check-circle',
+        tone: 'success',
+    },
+])
+
+/** 差距分析表：各科 PR 值（四捨五入為整數） */
+const prRows = computed(() =>
+    radarItems.value.map((item: RadarItem) => ({
+        subject: item.subject_name,
+        pr: Math.round(Number(item.pr_value) || 0),
+    })),
+)
+
+/** 列印目前畫面（瀏覽器可另存 PDF） */
+const printReport = () => window.print()
 
 // 將 API 資料轉換為雷達圖所需的格式
 const learningStats = computed<LearningStats[]>(() => {
@@ -382,42 +610,21 @@ const radarChartOptions = computed(() => ({
 </script>
 
 <style scoped lang="scss">
+// 卡片共用外觀：白底、細邊框、淡陰影
+@mixin report-surface {
+    background: var(--c-surface);
+    border: 1px solid var(--c-border);
+    border-radius: var(--r-lg);
+    box-shadow: var(--sh-card);
+}
+
 .diagnosis-tab {
-    .tab-header {
-        margin-bottom: 1.5rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+
+    @media (max-width: 640px) {
         gap: 1rem;
-
-        @media (max-width: 768px) {
-            flex-direction: column;
-        }
-
-        @media (max-width: 640px) {
-            margin-bottom: 1rem;
-        }
-
-        .tab-title {
-            font-size: 1.5rem;
-            font-weight: 700;
-            color: var(--c-text);
-            margin: 0 0 0.25rem 0;
-
-            @media (max-width: 640px) {
-                font-size: 1.25rem;
-            }
-        }
-
-        .tab-description {
-            font-size: 0.875rem;
-            color: var(--c-text-2);
-            margin: 0;
-
-            @media (max-width: 640px) {
-                font-size: 0.8125rem;
-            }
-        }
     }
 
     // 空 / 錯誤狀態
@@ -429,7 +636,7 @@ const radarChartOptions = computed(() => ({
         padding: 3rem;
         color: var(--c-text-2);
         background: var(--c-surface);
-        border-radius: 0.5rem;
+        border-radius: var(--r-lg);
         border: 1px solid var(--c-border);
 
         i {
@@ -454,7 +661,7 @@ const radarChartOptions = computed(() => ({
         padding: 5rem 2rem;
         color: var(--c-text-2);
         background: var(--c-surface);
-        border-radius: 0.5rem;
+        border-radius: var(--r-lg);
         border: 1px solid var(--c-border);
 
         p {
@@ -465,183 +672,386 @@ const radarChartOptions = computed(() => ({
     }
 }
 
-.section-card {
-    margin-bottom: 1.5rem;
-    transition: box-shadow 0.2s;
+// ===== 標頭卡 =====
+.report-hero {
+    @include report-surface;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    padding: 1.5rem;
 
-    @media (max-width: 640px) {
-        margin-bottom: 1rem;
+    // ≥ 1024px：左側學員資訊、右側小卡同列
+    @media (min-width: 1024px) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 1.5rem;
+        padding: 1.25rem 1.5rem;
     }
 
-    // 在小螢幕下減少 Card 內部 padding
-    @media (max-width: 480px) {
-        :deep(.p-card-body) {
-            padding: 0.75rem;
-        }
+    @media (max-width: 640px) {
+        gap: 1rem;
+        padding: 1rem;
+    }
+}
 
-        :deep(.p-card-content) {
-            padding: 0;
-        }
+.report-hero__identity {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-width: 0;
+
+    @media (max-width: 640px) {
+        align-items: flex-start;
+        gap: 0.75rem;
+    }
+}
+
+.report-hero__avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: 50%;
+    background: var(--c-primary);
+    color: var(--c-text-inverse);
+    font-size: 1.375rem;
+    font-weight: 700;
+    line-height: 1;
+
+    @media (max-width: 640px) {
+        width: 2.75rem;
+        height: 2.75rem;
+        font-size: 1.125rem;
+    }
+}
+
+.report-hero__text {
+    min-width: 0;
+}
+
+.report-hero__title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.75rem;
+}
+
+.report-hero__title {
+    margin: 0;
+    font-size: 1.375rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--c-text);
+    // 只在空白處換行（姓名與「學員學習報告」不拆開），放不下時才任意斷開
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+
+    @media (max-width: 640px) {
+        font-size: 1.125rem;
+    }
+}
+
+.report-hero__course {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0.125rem 0.625rem;
+    border: 1px solid rgba(var(--c-info-rgb), 0.3);
+    border-radius: var(--r-sm);
+    background: var(--c-info-light);
+    color: var(--c-info);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.6;
+    // 班級名稱在「-」等標點處換行，放不下時才任意斷開
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+.report-hero__desc {
+    margin: 0.375rem 0 0;
+    font-size: 0.875rem;
+    line-height: 1.6;
+    color: var(--c-text-2);
+    text-wrap: pretty;
+}
+
+// 小卡：< 640px 每列一張；640–1023px 每列兩張；≥ 1024px 在右側 2×2，夠寬時四張一列
+.report-stats {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+
+    @media (min-width: 640px) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (min-width: 1536px) {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.report-stat {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--c-border);
+    border-radius: var(--r-md);
+    background: var(--c-bg);
+    text-align: left;
+
+    &--primary .report-stat__icon {
+        background: rgba(var(--c-primary-rgb), 0.08);
+        color: var(--c-primary);
+    }
+
+    &--info .report-stat__icon {
+        background: var(--c-info-light);
+        color: var(--c-info);
+    }
+
+    &--success .report-stat__icon {
+        background: var(--c-success-light);
+        color: var(--c-success);
+    }
+}
+
+.report-stat__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--r-md);
+
+    i {
+        font-size: 1.125rem;
+    }
+}
+
+.report-stat__body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 0.125rem;
+
+    @media (min-width: 1024px) {
+        white-space: nowrap;
+    }
+}
+
+.report-stat__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--c-text-2);
+}
+
+.report-stat__value {
+    font-size: 1.375rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--c-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.report-stat__unit {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--c-text-2);
+}
+
+// 列印卡：可點擊的小卡
+.report-print {
+    background: var(--c-surface);
+    border-color: var(--c-border-strong);
+    color: var(--c-text);
+    cursor: pointer;
+    transition: var(--tr-fast);
+
+    .report-stat__icon {
+        background: rgba(var(--c-primary-rgb), 0.08);
+        color: var(--c-primary);
     }
 
     &:hover {
-        box-shadow: var(--sh-lg);
+        border-color: var(--c-primary);
+        box-shadow: var(--sh-sm);
     }
 
-    .section-title {
-        font-size: 1.25rem;
-        font-weight: 700;
-        color: var(--c-text);
-        margin: 0 0 1.5rem 0;
-
-        @media (max-width: 640px) {
-            font-size: 1.125rem;
-            margin: 0 0 1rem 0;
-        }
+    &:focus-visible {
+        outline: 2px solid var(--c-primary);
+        outline-offset: 2px;
     }
 }
 
-// 雷達圖區域
-.radar-section {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 2rem;
-
-    @media (max-width: 640px) {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        width: 100%;
-        gap: 1.5rem;
-    }
-
-    @media (min-width: 1024px) {
-        grid-template-columns: 2fr 1fr;
-    }
+.report-print__title {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--c-text);
 }
 
-.radar-chart {
-    height: 450px;
-    position: relative;
-    padding: 0 1rem;
+// ===== 分頁列 =====
+.report-tabs {
+    @include report-surface;
     display: flex;
-    justify-content: center;
-    align-items: center;
-
-    :deep(.p-chart) {
-        height: 100%;
-        width: 100%;
-        max-width: 450px;
-    }
-
-    @media (max-width: 640px) {
-        height: 280px;
-        padding: 0;
-        margin: 0 auto;
-        width: 100%;
-        display: flex;
-        justify-content: center;
-
-        :deep(.p-chart) {
-            max-width: 100%;
-            margin: 0 auto;
-        }
-    }
+    overflow: hidden;
 }
 
-.insights {
-    @media (max-width: 640px) {
-        width: 100%;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        text-align: center;
-    }
+.report-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0.875rem 0.5rem 0.75rem;
+    border-bottom: 3px solid transparent;
+    color: var(--c-text-2);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-align: center;
+    cursor: pointer;
+    transition: var(--tr-fast);
 
-    .insights-title {
-        font-size: 1rem;
-        font-weight: 600;
-        color: var(--c-text);
-        margin: 0 0 1rem 0;
-    }
-
-    .no-insights {
-        padding: 2rem;
-        text-align: center;
+    &:hover {
         background: var(--c-bg);
-        border-radius: 0.5rem;
-        border: 1px dashed var(--c-border);
-        width: 100%;
+        color: var(--c-text);
+    }
 
-        p {
-            font-size: 0.875rem;
-            color: var(--c-text-2);
-            margin: 0;
-        }
+    &.is-active {
+        border-bottom-color: var(--c-primary);
+        color: var(--c-text);
+        font-weight: 700;
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--c-primary);
+        outline-offset: -2px;
+    }
+
+    @media (max-width: 640px) {
+        padding: 0.75rem 0.25rem 0.625rem;
+        font-size: 0.875rem;
     }
 }
 
+// ===== 面板與卡片 =====
+.report-panel {
+    border-radius: var(--r-lg);
+
+    &:focus-visible {
+        outline: 2px solid var(--c-primary);
+        outline-offset: 2px;
+    }
+}
+
+.report-card {
+    @include report-surface;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.report-card__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--c-border);
+    background: var(--c-primary-xl);
+
+    @media (max-width: 640px) {
+        padding: 0.875rem 1rem;
+    }
+}
+
+.report-card__title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--c-text);
+
+    i {
+        color: var(--c-primary);
+        font-size: 1rem;
+    }
+
+    @media (max-width: 640px) {
+        font-size: 1rem;
+    }
+}
+
+.report-card__chip {
+    padding: 0.125rem 0.75rem;
+    border-radius: var(--r-pill);
+    background: var(--c-info-light);
+    color: var(--c-info);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+
+.report-card__body {
+    flex: 1;
+    padding: 1.25rem;
+
+    @media (max-width: 640px) {
+        padding: 1rem;
+    }
+}
+
+// 診斷分析：學習洞察
 .insight-cards {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    width: 100%;
-    overflow: hidden;
 }
 
 .insight-card {
-    padding: 0.75rem;
-    border-radius: 0.5rem;
+    padding: 0.875rem 1rem;
     border: 1px solid;
-    overflow: hidden;
-    max-width: 100%;
+    border-left-width: 4px;
+    border-radius: var(--r-md);
 
     &.success {
         background: var(--c-success-xl);
         border-color: rgba(var(--c-success-rgb), 0.3);
+        border-left-color: var(--c-success);
 
         .insight-header {
             color: var(--c-success);
-        }
-
-        .insight-text {
-            color: var(--c-text);
         }
     }
 
     &.warning {
         background: var(--c-warning-xl);
         border-color: rgba(var(--c-warning-rgb), 0.3);
+        border-left-color: var(--c-warning);
 
         .insight-header {
             color: var(--c-warning-dark);
-        }
-
-        .insight-text {
-            color: var(--c-text);
         }
     }
 
     &.danger {
         background: var(--c-danger-xl);
         border-color: rgba(var(--c-danger-rgb), 0.3);
+        border-left-color: var(--c-danger);
 
         .insight-header {
             color: var(--c-danger);
-        }
-
-        .insight-text {
-            color: var(--c-text);
-        }
-    }
-
-    @media (max-width: 640px) {
-        .insight-header {
-            justify-content: center;
-        }
-
-        .insight-text {
-            text-align: center;
         }
     }
 
@@ -649,294 +1059,215 @@ const radarChartOptions = computed(() => ({
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        font-size: 0.875rem;
-        font-weight: 600;
-        margin-bottom: 0.25rem;
+        margin-bottom: 0.375rem;
+        font-size: 0.9375rem;
+        font-weight: 700;
 
         i {
-            font-size: 0.875rem;
+            font-size: 0.9375rem;
         }
     }
 
     .insight-text {
-        font-size: 0.875rem;
         margin: 0;
-        line-height: 1.5;
-        word-break: break-word;
-        overflow-wrap: break-word;
+        font-size: 0.9375rem;
+        line-height: 1.75;
+        color: var(--c-text);
+        overflow-wrap: anywhere;
     }
 }
 
-// 同儕競爭力
-.cohort-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-bottom: 1.5rem;
-}
-
-.peer-section {
-    display: flex;
-    gap: 2rem;
-
-    @media (max-width: 768px) {
-        flex-direction: column;
-    }
-}
-
-.pr-display {
-    flex-shrink: 0;
+.no-insights {
+    padding: 2rem;
+    border: 1px dashed var(--c-border);
+    border-radius: var(--r-md);
+    background: var(--c-bg);
     text-align: center;
-    padding-right: 2rem;
-    border-right: 1px solid var(--c-border);
 
-    @media (max-width: 768px) {
-        padding-right: 0;
-        padding-bottom: 1.5rem;
-        border-right: none;
-        border-bottom: 1px solid var(--c-border);
-    }
-
-    .pr-value {
-        font-size: 3rem;
-        font-weight: 700;
-        color: var(--c-info);
-
-        @media (max-width: 640px) {
-            font-size: 2.25rem;
-        }
-    }
-
-    .pr-desc {
-        font-size: 0.875rem;
-        color: var(--c-text-2);
+    p {
         margin: 0;
-
-        @media (max-width: 640px) {
-            font-size: 0.8125rem;
-        }
-    }
-}
-
-.position-chart {
-    flex: 1;
-
-    .chart-title {
         font-size: 0.875rem;
-        font-weight: 600;
         color: var(--c-text-2);
-        margin: 0 0 1rem 0;
+        text-wrap: balance;
+    }
+
+    @media (max-width: 640px) {
+        padding: 1.5rem 1rem;
     }
 }
 
-.position-bar {
-    position: relative;
-    height: 4rem;
-    margin-bottom: 0.5rem;
-
-    .bar-track {
-        position: absolute;
-        top: 2rem;
-        left: 0;
-        right: 0;
-        height: 0.5rem;
-        background: linear-gradient(to right, rgba(var(--c-danger-rgb), 0.3), rgba(var(--c-warning-rgb), 0.3), rgba(var(--c-success-rgb), 0.3));
-        border-radius: 0.25rem;
-    }
-
-    .marker {
-        position: absolute;
-        top: 0;
-        transform: translateX(-50%);
-
-        .marker-line {
-            width: 2px;
-            height: 1.5rem;
-            background: var(--c-text-muted);
-        }
-
-        .marker-label {
-            position: absolute;
-            top: 1.75rem;
-            left: 50%;
-            transform: translateX(-50%);
-            font-size: 0.75rem;
-            color: var(--c-text-2);
-            white-space: nowrap;
-        }
-
-        &.top .marker-line {
-            background: var(--c-success-mid);
-        }
-
-        &.top .marker-label {
-            color: var(--c-success);
-        }
-
-        &.user {
-            .user-dot {
-                width: 2rem;
-                height: 2rem;
-                background: var(--c-highlight);
-                border-radius: 50%;
-                border: 3px solid var(--c-surface);
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                margin-top: -0.75rem;
-
-                i {
-                    color: var(--c-text-inverse);
-                    font-size: 0.875rem;
-                }
-            }
-
-            .user-label {
-                top: 2.5rem;
-                font-weight: 700;
-                color: var(--c-highlight-dark);
-            }
-        }
-    }
-}
-
-.scale-labels {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.75rem;
-    color: var(--c-text-2);
-    margin-top: 0.5rem;
-}
-
-// 統計卡片
-.stats-grid {
+// 學習診斷：≥ 1024px 兩欄，以下單欄
+.learning-grid {
     display: grid;
-    grid-template-columns: repeat(1, 1fr);
-    gap: 1rem;
-    margin-bottom: 1.5rem;
-
-    @media (min-width: 640px) {
-        grid-template-columns: repeat(2, 1fr);
-    }
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
 
     @media (min-width: 1024px) {
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: 1fr 1fr;
+    }
+
+    @media (max-width: 640px) {
+        gap: 1rem;
     }
 }
 
-.stat-card {
-    transition: box-shadow 0.2s;
+.radar-chart {
+    position: relative;
+    height: 420px;
 
-    &:hover {
-        box-shadow: var(--sh-lg);
+    :deep(.p-chart) {
+        width: 100%;
+        height: 100%;
+    }
+
+    @media (max-width: 640px) {
+        height: 300px;
     }
 }
 
-.stat-content {
+.coming-soon {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-
-    .stat-info {
-        .stat-label {
-            font-size: 0.875rem;
-            color: var(--c-text-2);
-            margin: 0 0 0.25rem 0;
-
-            @media (max-width: 640px) {
-                font-size: 0.8125rem;
-            }
-        }
-
-        .stat-value {
-            font-size: 2.5rem;
-            font-weight: 700;
-            margin: 0;
-
-            @media (max-width: 640px) {
-                font-size: 2rem;
-            }
-
-            &.orange {
-                color: var(--c-highlight);
-            }
-
-            &.blue {
-                color: var(--c-info);
-            }
-
-            &.green {
-                color: var(--c-success);
-            }
-        }
-    }
-
-    .stat-icon {
-        font-size: 3rem;
-        opacity: 0.3;
-
-        @media (max-width: 640px) {
-            font-size: 2.25rem;
-        }
-
-        &.orange {
-            color: var(--c-highlight);
-        }
-
-        &.blue {
-            color: var(--c-info);
-        }
-
-        &.green {
-            color: var(--c-success);
-        }
-    }
-}
-
-// 近期活動
-.activity-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-}
-
-.activity-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0.75rem 0;
-    border-bottom: 1px solid var(--c-border-light);
+    justify-content: center;
     gap: 0.5rem;
+    min-height: 12rem;
+    text-align: center;
+}
 
-    @media (max-width: 480px) {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.25rem;
+.coming-soon__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3.5rem;
+    height: 3.5rem;
+    margin-bottom: 0.25rem;
+    border-radius: 50%;
+    background: var(--c-bg-deep);
+    color: var(--c-text-2);
+
+    i {
+        font-size: 1.5rem;
     }
+}
 
-    &:last-child {
-        border-bottom: none;
-    }
+.coming-soon__title {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--c-text);
+}
 
-    .activity-desc {
-        font-size: 0.875rem;
-        color: var(--c-text-2);
+.coming-soon__desc {
+    max-width: 24rem;
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.7;
+    color: var(--c-text-2);
+    text-wrap: balance;
+}
+
+// 差距分析：PR 值表
+.pr-total {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.pr-total__label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--c-text-2);
+}
+
+.pr-total__badge {
+    padding: 0.25rem 0.875rem;
+    border: 1px solid rgba(var(--c-info-rgb), 0.4);
+    border-radius: var(--r-md);
+    background: var(--c-info-light);
+    color: var(--c-info);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.pr-table-wrap {
+    border: 1px solid var(--c-border);
+    border-radius: var(--r-md);
+    overflow: hidden;
+}
+
+.pr-table {
+    width: 100%;
+    border-collapse: collapse;
+
+    th,
+    td {
+        padding: 0.875rem 1.25rem;
+        text-align: left;
+        line-height: 1.5;
 
         @media (max-width: 640px) {
-            font-size: 0.8125rem;
+            padding: 0.75rem 1rem;
         }
     }
 
-    .activity-time {
-        font-size: 0.875rem;
-        color: var(--c-text-2);
+    // PR 值欄
+    th:last-child,
+    td:last-child {
+        width: 30%;
+        text-align: center;
         white-space: nowrap;
-        flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
 
         @media (max-width: 640px) {
-            font-size: 0.75rem;
+            width: auto;
+            text-align: right;
         }
+    }
+
+    th {
+        background: var(--c-primary);
+        color: var(--c-text-inverse);
+        font-size: 0.9375rem;
+        font-weight: 700;
+    }
+
+    td {
+        border-top: 1px solid var(--c-border-light);
+        color: var(--c-text);
+        font-size: 1rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    tbody tr:hover td {
+        background: var(--c-bg);
+    }
+}
+
+// ===== 列印：不印列印卡與分頁列；其他面板已由 v-show 隱藏 =====
+@media print {
+    .diagnosis-tab {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .report-print,
+    .report-tabs {
+        display: none;
+    }
+
+    .report-hero,
+    .report-card {
+        box-shadow: none;
+        break-inside: avoid;
+    }
+
+    .report-stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
 </style>

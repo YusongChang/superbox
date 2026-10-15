@@ -1,11 +1,10 @@
 <template>
-  <StudentAreaPage :title="navLabel('quiz-history')">
+  <StudentAreaPage title="測驗紀錄">
     <QuizHistoryTab />
   </StudentAreaPage>
 </template>
 
 <script setup lang="ts">
-import { navLabel } from '~/constants/navigation'
 import StudentAreaPage from '~/components/ui/StudentAreaPage.vue'
 import QuizHistoryTab from '~/components/student-area/QuizHistoryTab.vue'
 

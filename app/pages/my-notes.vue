@@ -1,11 +1,10 @@
 <template>
-  <StudentAreaPage :title="navLabel('my-notes')">
+  <StudentAreaPage title="我的筆記">
     <MyNotesTab />
   </StudentAreaPage>
 </template>
 
 <script setup lang="ts">
-import { navLabel } from '~/constants/navigation'
 import StudentAreaPage from '~/components/ui/StudentAreaPage.vue'
 import MyNotesTab from '~/components/student-area/MyNotesTab.vue'
 
