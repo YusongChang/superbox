@@ -1063,7 +1063,7 @@ template（由上到下；`data-testid` 與文字是凍結的）：
    - 分頁列 `data-testid="report-tabs"`，`role="tablist"`，三個等寬按鈕 `data-testid="report-tab-<key>"`、`role="tab"`、`type="button"`、`:aria-selected`、`aria-controls` 指向對應面板的 `id`、`:tabindex`（選中的 0、其他 -1）；點擊切換 `activeTab`；鍵盤 ←／→ 循環切換並移動焦點，Home／End 到第一個／最後一個。選中的分頁底部有深藍（`--c-primary`）粗底線。
    - 三個面板 `data-testid="report-panel-<key>"`、`role="tabpanel"`、`:id`、`aria-labelledby` 指向分頁按鈕的 `id`，以 `v-show="activeTab === key"` 切換（雷達圖不因切換重建）。
    - 診斷分析面板：卡片標題「學習洞察與改善建議」，右側小標籤「依學習數據分析」；內容沿用既有的學習洞察卡片（`displayInsights`、`.insight-card` 的三種類型與圖示），沒有洞察時沿用「目前尚無特定的學習建議，請繼續保持！」。
-   - 學習診斷面板：兩欄（≥ 1024px 為 `1fr 1fr`，以下單欄）。左卡標題「全科目能力掌握度」，內容 `data-testid="report-radar"` 包住既有的 `<Chart type="radar">`；右卡 `data-testid="report-topic-mastery"`，標題「單科要點掌握度」，內容為時鐘圖示加「即將推出」與一行說明「各科目章節要點的申論題與選擇題掌握度分析，將於後續版本提供。」。
+   - 學習診斷面板：兩欄（≥ 1024px 為 `1fr 1fr`，以下單欄；波 8 改為依格線寬度決定，見波 8）。左卡標題「全科目能力掌握度」，內容 `data-testid="report-radar"` 包住既有的 `<Chart type="radar">`；右卡 `data-testid="report-topic-mastery"`，標題「單科要點掌握度」，內容為時鐘圖示加「即將推出」與一行說明「各科目章節要點的申論題與選擇題掌握度分析，將於後續版本提供。」。
    - 差距分析面板：卡片標題「同儕競爭與 PR 值分析」，右側「全科目合計 PR 值：」加徽章 `data-testid="report-pr-total"`，內容 `PR {{ avgPrValue }}`；表格 `data-testid="report-pr-table"`，表頭「科目」「PR 值」（深藍底、白字），每列 `data-testid="report-pr-row"`，內容為 `subject` 與 `PR {{ pr }}`。
 5. 刪除舊的「個人學習戰力分析」「同儕競爭力分析」兩張卡（含位置圖與 `.cohort-badges`）及其樣式。
 
@@ -1412,6 +1412,41 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 
 ---
 
+## 波 8：學習診斷在 1024–1280 寬時雷達圖太小（F5，使用者追加，2026-10-16）
+
+使用者看過量測結果後要求照建議做法進行。這一波不改版本號、不部署。與波 11 同時進行（寫入檔案不重疊），合併驗證一起做、分開提交。
+
+**量測（2026-10-15，headless Chrome 155、真實 SFC、側欄 180／60、有無 15px 捲軸）：** 雷達圖高 420px，圖例佔 39px；半徑在 `.radar-chart` 寬度到 462px 時達上限 150.2px（測試資料的科目名稱）。格線每欄寬度為 `.radar-chart` 寬度 + 42px（卡片邊框與內距）。目前的 `@media (min-width: 1024px) { 1fr 1fr }` 在 1024 寬、側欄展開時雷達圖容器 313px、半徑 74；1280 寬 441px、半徑 138。改為 `repeat(auto-fit, minmax(min(100%, 512px), 1fr))` 後，所有量測寬度（1024–1920）與兩種側欄狀態半徑都是 150.2：格線放得下兩個 ≥ 512px 的欄才兩欄（約為視窗 ≥ 1338px 側欄展開或 ≥ 1218px 收合），否則單欄。列印：A4 直式與波 7 相同（單欄、畫布 600px 置中、單科要點掌握度卡片完整）；A4 橫式原本兩欄、雷達圖縮小到約 69%，改後單欄全尺寸，多一頁。限制：512 依測試資料的科目名稱；實際名稱較長（如「勞工行政與勞工立法」）時兩欄的半徑可能低於上限，但在任何寬度都不小於現況。
+
+### Task 8.1：學習診斷格線（單元 8A，implementer／sonnet）
+
+**Files:** Modify: `app/components/student-area/DiagnosisTab.vue`（4 空格縮排、LF）
+
+**契約（凍結）：**
+1. `.learning-grid`：`grid-template-columns: minmax(0, 1fr);` 改為 `grid-template-columns: repeat(auto-fit, minmax(min(100%, 512px), 1fr));`，刪除整個 `@media (min-width: 1024px) { grid-template-columns: 1fr 1fr; }`；`gap: 1.25rem` 與 `@media (max-width: 640px) { gap: 1rem; }` 保留。
+2. 規則上方的註解改為：`// 學習診斷：格線放得下兩個 ≥ 512px 的欄（雷達圖容器 ≥ 470px，半徑達上限）時兩欄，否則單欄；列印（A4 直、橫）都是單欄`。並註明 512 = 雷達圖半徑達上限的容器寬度 + 卡片邊框與內距 42px，改動 `.radar-chart` 高度、圖表選項或卡片內距時要重算。
+3. `@media print` 中 `.report-card` 那段註解的「列印為單欄」維持正確（直、橫式都是單欄），若需要可補一句。
+4. 其他不動（波 9 的 `selectedClassId` 已提交，不要改動）。
+
+**驗收：** 這個檔案 eslint 0 錯誤；`node_modules/.bin/vitest run tests/unit/components/DiagnosisTab.test.ts` 通過（8B 同時加案例）。不得執行 `nuxt build`。
+
+**不在範圍內：** 圖表選項（字體、padding、圖例）、`.radar-chart` 高度、列印的 JS、其他分頁、其他檔案、版本號。
+
+### Task 8.2：測試（單元 8B，test-writer／sonnet）
+
+**Files:** Modify: `tests/unit/components/DiagnosisTab.test.ts`（LF）
+
+讀 SFC 原始碼的樣式（不要依賴列印樣式解析器的 `indexOf('@media print')`，獨立找出 `.learning-grid` 的螢幕規則）：`.learning-grid` 的規則含 `grid-template-columns: repeat(auto-fit, minmax(min(100%, 512px), 1fr))`；整個樣式中沒有任何規則把 `.learning-grid` 設為 `1fr 1fr`，也沒有 `min-width: 1024px` 的媒體查詢改它的欄數。既有案例不刪不改。驗收：這個檔案 eslint 0 錯誤、全部通過。不得執行 `nuxt build`。
+
+### Task 8.3：波 8 合併驗證與提交（主代理，與波 11 一起）
+
+- [ ] **Step 1：** `git status`：波 8 只有上述兩個檔案。
+- [ ] **Step 2：** 與波 11 共用一次 eslint、全部 vitest、`nuxt build`。
+- [ ] **Step 3：** code-reviewer 審查；以量測工具（scratchpad `w8/spike/`）對新的原始碼重跑螢幕寬度 1024–1920、側欄兩種狀態與列印（直、橫），半徑都是 150.2、列印單欄。
+- [ ] **Step 4：** 提交：`git add app/components/student-area/DiagnosisTab.vue tests/unit/components/DiagnosisTab.test.ts`，訊息 `fix: size the learning diagnosis grid from its own width so the radar chart stays full size`。推送。CLAUDE.md 沒有寫這個斷點，不需修改。
+
+---
+
 ## 波 9：學習報告依頂部列選中的班級（使用者追加，2026-10-15）
 
 使用者附截圖：頂部列班級選「超函115年高考(三級)…」、科目未選，學習報告仍顯示另一個班級（116年高考(三級)勞工行政年度班），要求「學習報告一樣依最上方的班級篩選」。同時詢問的問答紀錄依頂部列篩選，使用者決定先不改。這一波不改版本號、不部署（下次部署的版本為 `20261015005`）。F5（波 8）的量測結果回來、使用者確認做法後另行進行，不與這一波重疊。
@@ -1598,6 +1633,7 @@ Task 6.8 合併後的 code review 與深度審查複驗都指出（深度審查�
 | P19 | 桌面播放 16:9 與 4:3 影片數分鐘，浮水印每次換位置都在影片畫面上，不在黑邊 | 1920×1080、1366×768 | 6 |
 | P20 | 手機播放時點一下顯示控制列，字幕在控制列上方、不蓋住進度條 | 390×844 | 6 |
 | P21 | 學習報告列印預覽：洞察很多時第一頁接著標頭卡印出洞察，單張洞察卡與 PR 表的列不被切開；從學習診斷列印時雷達圖置中、比螢幕上大或一樣大，關閉列印預覽後畫面上的雷達圖恢復原狀 | 1920×1080、1024×768 | 7 |
+| P22 | 學習診斷：1024×768 與 1280 寬（側欄展開）雷達圖單欄、與 1920 寬時一樣大，「即將推出」卡片在下方；1366 寬以上（或側欄收合的 1280 寬）兩欄；切換側欄展開與收合時欄數跟著變；列印直式與橫式都是單欄、雷達圖置中 | 1024×768、1280×800、1366×768、1920×1080 | 8 |
 | P23 | 學習報告頁在頂部列只選另一個班級（不選科目）：報告與標頭班級換成該班級；再選科目仍留在頁面；到觀看紀錄頁只選班級不影響清單；進入任一看課頁後頂部列班級回到該課的班級；重新整理後報告回到當前科目的班級 | 1366 | 9 |
 | P24 | 從主網域登入後直接進觀看課程的第一個科目（不經過課程列表）；側邊欄「觀看課程」與頂部列顯示該科目；已登入時在網址列直接輸入分站 `/` 與 `/login`（整頁重新載入）進看課頁，且是剛才看的科目；帶 `return_to` 時仍回原頁；課程列表 `/myCourses` 仍可直接開啟 | 1366、390 | 10 |
 | P25 | 看課頁四周留白變小、影片變大；按鈕列底邊與右側面板底邊對齊並距視窗底部約 8px；右側面板 340px 時課堂名稱、進度與字幕、教材分頁仍可讀；收合、劇院模式、模擬全螢幕與手機版正常；播放器上按右鍵不出現瀏覽器選單（字幕回報表單內仍可貼上），沒有下載與子母畫面選項 | 1920×1080、1366×768、1024×768、390×844 | 11 |
