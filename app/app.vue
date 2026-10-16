@@ -77,39 +77,6 @@ if (import.meta.client) {
   })
 }
 
-// === 全域縮放防禦邏輯 ===
-const initGlobalZoomPrevention = () => {
-  // 預設 body touch-action: manipulation（允許捲動與點擊，禁止縮放手勢）
-  document.body.style.touchAction = 'manipulation'
-
-  // 1. 兩指觸控防禦
-  document.addEventListener('touchstart', (e) => {
-    if (e.touches.length > 1) {
-      e.preventDefault()
-    }
-  }, { passive: false })
-
-  // 2. iOS Safari gesturestart 防禦
-  document.addEventListener('gesturestart', (e) => {
-    e.preventDefault()
-  }, { passive: false })
-
-  // 3. 雙擊縮放防禦（touchend 時間差偵測）
-  let lastTouchEnd = 0
-  document.addEventListener('touchend', (e) => {
-    const now = Date.now()
-    if (now - lastTouchEnd <= 300) {
-      e.preventDefault()
-    }
-    lastTouchEnd = now
-  }, { passive: false })
-
-  // 4. dblclick 防禦（桌面端/跨平台一致性）
-  document.addEventListener('dblclick', (e) => {
-    e.preventDefault()
-  })
-}
-
 onMounted(() => {
   initGlobalZoomPrevention()
 })

@@ -23,7 +23,7 @@ vi.mock('~/composables/useSubjectSwitcher', async () => {
 // Select 以最小替身取代；data-testid 由 Vue 穿透到根節點
 const SelectStub = {
   name: 'Select',
-  props: ['modelValue', 'options'],
+  props: ['modelValue', 'options', 'optionDisabled'],
   template: '<select class="select-stub"></select>',
 }
 
@@ -59,6 +59,16 @@ describe('SubjectSwitcher', () => {
     expect(w.find('[data-testid="course-select"]').exists()).toBe(true)
     expect(w.find('[data-testid="subject-select"]').exists()).toBe(true)
     expect(w.find('[data-testid="subject-switcher-empty"]').exists()).toBe(false)
+  })
+
+  it('課程選單把 option-disabled 設為 disabled（全過期班級不可選）', () => {
+    state.options = [{ label: '高中英文', value: '1001' }]
+    const w = mountIt()
+    const course = w.findComponent('[data-testid="course-select"]')
+    expect(course.exists()).toBe(true)
+    expect(course.props('optionDisabled')).toBe('disabled')
+    const subject = w.findComponent('[data-testid="subject-select"]')
+    expect(subject.props('optionDisabled')).toBe('disabled')
   })
 
   it.each<[string, Option[]]>([

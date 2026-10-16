@@ -188,9 +188,14 @@ onMounted(() => {
   margin-left: -0.5rem;
 }
 
-@media (min-width: 769px) {
+/* 選單鈕預設隱藏，精簡版面（與 COMPACT_SHELL_QUERY 相同）才顯示；媒體查詢清單無法取反，所以後面的規則覆蓋 */
+.topbar-menu.is-mobile-only {
+  display: none;
+}
+
+@media (max-width: 768px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .topbar-menu.is-mobile-only {
-    display: none;
+    display: flex;
   }
 }
 

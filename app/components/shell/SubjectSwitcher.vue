@@ -15,6 +15,7 @@
         :options="courseOptions"
         option-label="label"
         option-value="value"
+        option-disabled="disabled"
         placeholder="選擇課程"
         aria-label="當前課程"
         @update:model-value="selectCourse"

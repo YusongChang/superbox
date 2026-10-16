@@ -51,6 +51,7 @@ import AnnouncementsDialog from '~/components/shell/AnnouncementsDialog.vue'
 import AppSidebar from '~/components/shell/AppSidebar.vue'
 import AppTopbar from '~/components/shell/AppTopbar.vue'
 import NotificationsDialog from '~/components/shell/NotificationsDialog.vue'
+import { COMPACT_SHELL_QUERY } from '~/constants/breakpoints'
 import { useDialogQuery } from '~/composables/useDialogQuery'
 import { useAuthStore } from '~/stores/auth'
 import { useUiStore } from '~/stores/ui'
@@ -139,7 +140,7 @@ watch(
   { immediate: true, flush: 'sync' },
 )
 
-/** 視窗從手機寬度變寬時，桌面側邊欄會出現，抽屜不需再開著 */
+/** 視窗離開精簡版面（手機寬度，或橫向手機）時，桌面側邊欄會出現，抽屜不需再開著 */
 let mobileQuery: MediaQueryList | null = null
 
 const handleViewportChange = (event: MediaQueryListEvent) => {
@@ -150,7 +151,7 @@ const handleViewportChange = (event: MediaQueryListEvent) => {
 
 onMounted(() => {
   if (typeof window.matchMedia !== 'function') return
-  mobileQuery = window.matchMedia('(max-width: 768px)')
+  mobileQuery = window.matchMedia(COMPACT_SHELL_QUERY)
   mobileQuery.addEventListener('change', handleViewportChange)
 })
 
@@ -179,7 +180,8 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   height: 100vh;
 
-  @media (max-width: 768px) {
+  /* 與 COMPACT_SHELL_QUERY 相同：手機寬度，或觸控的矮視窗（橫向手機） */
+  @media (max-width: 768px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
     display: none;
   }
 }
