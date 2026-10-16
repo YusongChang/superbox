@@ -12,7 +12,9 @@ import { useCourseStore } from '~/stores/course'
  *   在 SUBJECT_SWITCH_STAY_ROUTES 的頁面（觀看紀錄、我的收藏、學習報告）由頂部列選單呼叫 setCurrent。
  * - 其他頁面的頂部列選單切換科目時以 router.push(playerPathOf(...)) 導頁，
  *   不直接改這裡的狀態，讓網址保持為唯一事實來源。
- * - selectedClassId 是頂部列選單目前選中的班級；只選班級不會改變 classId / subjectId，
+ * - 頂部列選單選班級時，直接切到該班第一個未過期的科目（導頁，或在上述頁面呼叫 setCurrent）；
+ *   科目全部過期或沒有科目的班級不可選。
+ * - selectedClassId 是頂部列選單目前選中的班級；selectClass 只改它、不改 classId / subjectId，
  *   學習報告用它決定要看哪個班級。不持久化，初始值與 classId 同步。
  * - 班級與科目資料一律來自 courseStore.courses（/course/list），此處不存副本。
  */
