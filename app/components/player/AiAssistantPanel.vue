@@ -563,8 +563,13 @@ const buildHistoryPayload = () => ({
 
 const fetchHistory = async () => {
   const seq = ++historySeq
-  historyStatus.value = 'loading'
   historyItems.value = []
+  // 沒有科目編碼時不送請求，直接顯示空狀態
+  if (subjectCode.value === '') {
+    historyStatus.value = 'ready'
+    return
+  }
+  historyStatus.value = 'loading'
 
   try {
     const response = await api.post<ApiAiHistoryResponse>(

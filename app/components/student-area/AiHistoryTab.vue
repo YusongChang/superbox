@@ -250,11 +250,15 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
                 return courseCache.getNames(item.course_seq, item.video_name)
             })
 
+            // 科目名稱對照表只在列表含科目問答時才建，且每次列表只建一次，不在每一列重複解壓縮快取
+            const subjectNames = list.some((item: ApiAiTalkListItem) => item.source === 1)
+                ? courseCache.getSubjectNameMap()
+                : new Map<string, string>()
             historyList.value = filteredList.map((item: ApiAiTalkListItem): AiInteraction => {
                 const source: 0 | 1 = item.source === 1 ? 1 : 0 // 舊版後端沒有 source，視為影片問答
                 const courseSeq = source === 1 ? 0 : item.course_seq
                 const course = source === 1
-                    ? (courseCache.getSubjectName(item.video_name) || item.video_name)
+                    ? (subjectNames.get(item.video_name) ?? item.video_name)
                     : (courseCache.getNames(item.course_seq, item.video_name)?.lesson || progressCache.getCourseName(item.course_seq, item.video_name) || item.course_name || item.video_name)
                 return {
                     id: `${source}_${courseSeq}_${item.video_name}`, // 含 source 的複合鍵，科目編碼不會與影片衝突

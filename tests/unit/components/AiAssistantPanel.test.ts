@@ -2207,6 +2207,31 @@ describe('AiAssistantPanel', () => {
       expect((historyCalls()[0]![1] as { video_name: string }).video_name).toHaveLength(21)
     })
 
+    it('videoName 為空字串：進入歷史檢視不送出 /ai-talk/history，立即顯示空狀態', async () => {
+      await mountPanel({ videoName: '' })
+      await click('ai-history-toggle')
+
+      expect(historyCalls()).toHaveLength(0)
+      expect(api.post).not.toHaveBeenCalled()
+      expect(historyShown()).toBe(true)
+      expect(wrapper.find(q('ai-history-empty')).exists()).toBe(true)
+      expect(wrapper.find(q('ai-history-empty')).text()).toBe('本科目還沒有科目問答紀錄')
+      expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
+      expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
+      expect(historyItems()).toHaveLength(0)
+    })
+
+    it('videoName 為空字串：重複進入歷史檢視也都不送請求，返回對話正常', async () => {
+      await mountPanel({ videoName: '' })
+      await click('ai-history-toggle')
+      await click('ai-history-back')
+      expect(historyShown()).toBe(false)
+      await click('ai-history-toggle')
+
+      expect(historyCalls()).toHaveLength(0)
+      expect(wrapper.find(q('ai-history-empty')).exists()).toBe(true)
+    })
+
     it.each(['100', '123_9', '0', 'abc', ''])(
       'courseSeq prop 為 %j 時不影響 payload：course_seq 固定為 0、source 固定為 1',
       async (courseSeq) => {

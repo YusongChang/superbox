@@ -30,6 +30,7 @@ vi.mock('primevue/useconfirm', async (importOriginal) => {
 vi.mock('~/composables/useCourseCache', () => ({
   useCourseCache: () => ({
     getNames: () => ({ courseName: '會計學', lesson: '第1堂', is_expire: 0 }),
+    getSubjectNameMap: () => new Map<string, string>(),
     isSyncing: { value: false },
     getCourseSearchConditionsByKeyword: () => [],
   }),

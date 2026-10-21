@@ -43,6 +43,7 @@ export interface UseCourseCacheReturn {
   getCourseList: () => CachedCourseItem[]
   getSubjectStringsByKeyword: (keyword: string) => string[]
   getSubjectName: (subjectString: string) => string | null
+  getSubjectNameMap: () => Map<string, string>
   getCourseSearchConditionsByKeyword: (keyword: string) => { video_name: string[]; course_seq: number }[]
   clearCache: () => void
 }
@@ -279,13 +280,45 @@ export const useCourseCache = (): UseCourseCacheReturn => {
   }
 
   // 以科目編碼查科目名稱（科目問答列表用）；找不到回傳 null
-  const getSubjectName = (subjectString: string): string | null => {
-    for (const c of getCourseList()) {
-      const found = (c.subjects || []).find(s => s.subject_string === subjectString)
-      if (found) return found.subject_sname
+  // 一次讀取快取，建立 科目編碼 → 科目名稱 的對照表
+  // 1. 班級列表的 subjects（同一編碼出現在多個班級時取第一筆）
+  // 2. 影片檔名前 21 碼 → 課堂名稱前兩個詞（與播放頁組科目標題的方式相同），補上班級列表沒有的編碼
+  const getSubjectNameMap = (): Map<string, string> => {
+    const map = new Map<string, string>()
+    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
+    if (!data) return map
+
+    const courseList = Array.isArray(data) ? [] : data.courseList || []
+    const videos = Array.isArray(data) ? data : data.videos || []
+
+    for (const c of courseList) {
+      if (!c) continue
+      for (const s of c.subjects || []) {
+        if (!s || typeof s.subject_string !== 'string' || typeof s.subject_sname !== 'string') continue
+        if (!s.subject_string || map.has(s.subject_string)) continue
+        // 與影片推得的名稱同樣把 ; 換成空白並壓縮空白，但不截斷
+        const name = s.subject_sname.replace(/;/g, ' ').replace(/\s+/g, ' ').trim()
+        if (name) map.set(s.subject_string, name)
+      }
     }
-    return null
+
+    for (const v of videos) {
+      if (!v || typeof v.video_name !== 'string' || v.video_name.length < 21) continue
+      const key = v.video_name.slice(0, 21)
+      if (map.has(key)) continue
+      const name = String(v.lesson || '')
+        .replace(/;/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(' ')
+      if (name) map.set(key, name)
+    }
+    return map
   }
+
+  const getSubjectName = (subjectString: string): string | null =>
+    getSubjectNameMap().get(subjectString) ?? null
 
   /**
    * 根據中文關鍵字模糊匹配快取影片資訊，回傳 AI 問答搜尋條件陣列
@@ -340,6 +373,7 @@ export const useCourseCache = (): UseCourseCacheReturn => {
     getCourseList,
     getSubjectStringsByKeyword,
     getSubjectName,
+    getSubjectNameMap,
     getCourseSearchConditionsByKeyword,
     clearCache: clearCourseCache
   }

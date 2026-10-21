@@ -375,8 +375,8 @@ describe('useCourseCache.getSubjectName', () => {
       { seq: 1002, name: '乙班', subjects: [{ subject_string: CODE_B, subject_sname: '民法;李老師' }] },
     ])
 
-    expect(cache.getSubjectName(CODE_A)).toBe('會計學;王老師')
-    expect(cache.getSubjectName(CODE_B)).toBe('民法;李老師')
+    expect(cache.getSubjectName(CODE_A)).toBe('會計學 王老師')
+    expect(cache.getSubjectName(CODE_B)).toBe('民法 李老師')
   })
 
   it('找不到：代碼不在任何班級的科目中時回傳 null', () => {
@@ -415,6 +415,310 @@ describe('useCourseCache.getSubjectName', () => {
       { seq: 1002, name: '乙班', subjects: [{ subject_string: CODE_DUP, subject_sname: '刑法;張老師' }] },
     ])
 
-    expect(cache.getSubjectName(CODE_DUP)).toBe('刑法;張老師')
+    expect(cache.getSubjectName(CODE_DUP)).toBe('刑法 張老師')
+  })
+})
+
+describe('useCourseCache.getSubjectNameMap', () => {
+  const CODE_A = 'A6B0A6C012D083E905B01'
+  const CODE_B = 'A6B0A6C012D083E905B02'
+  const CODE_DUP = 'A6B0A6C012D083E905B03'
+
+  let cache: Awaited<ReturnType<typeof load>>['cache']
+
+  const seed = (courseList: unknown) =>
+    compressionUtils.set(CACHE_KEY, { videos: [], courseList } as never)
+
+  beforeEach(async () => {
+    localStorage.clear()
+    const loaded = await load()
+    cache = loaded.cache
+    loaded.auth.token = 'test-token'
+    loaded.auth.user = { studentpid: STUDENT_PID, check: STUDENT_PID } as never
+    loaded.auth.website = 'superbox'
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('回傳 Map：每個科目的 subject_string 對應 subject_sname（跨班級合併）', () => {
+    seed([
+      { seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: '會計學;王老師' }] },
+      { seq: 1002, name: '乙班', subjects: [{ subject_string: CODE_B, subject_sname: '民法;李老師' }] },
+    ])
+
+    const map = cache.getSubjectNameMap()
+    expect(map).toBeInstanceOf(Map)
+    expect(map.size).toBe(2)
+    expect(map.get(CODE_A)).toBe('會計學 王老師')
+    expect(map.get(CODE_B)).toBe('民法 李老師')
+    expect(map.get('不存在')).toBeUndefined()
+  })
+
+  it('同一代碼出現在多個班級：以第一次出現的名稱為準', () => {
+    seed([
+      { seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_DUP, subject_sname: '刑法;第一位' }] },
+      { seq: 1002, name: '乙班', subjects: [{ subject_string: CODE_DUP, subject_sname: '刑法;第二位' }] },
+    ])
+
+    const map = cache.getSubjectNameMap()
+    expect(map.size).toBe(1)
+    expect(map.get(CODE_DUP)).toBe('刑法 第一位')
+    expect(cache.getSubjectName(CODE_DUP)).toBe('刑法 第一位')
+  })
+
+  it('缺代碼或缺名稱的科目被略過，其餘照常收入', () => {
+    seed([
+      {
+        seq: 1001,
+        name: '甲班',
+        subjects: [
+          { subject_sname: '沒有代碼' },
+          { subject_string: '', subject_sname: '空代碼' },
+          { subject_string: CODE_B },
+          { subject_string: CODE_DUP, subject_sname: '' },
+          { subject_string: CODE_A, subject_sname: '會計學' },
+        ],
+      },
+      { seq: 1002, name: '乙班' },
+    ])
+
+    const map = cache.getSubjectNameMap()
+    expect([...map.entries()]).toEqual([[CODE_A, '會計學']])
+  })
+
+  it('沒有快取、空清單或舊版陣列結構：回傳空的 Map 且不拋出例外', () => {
+    expect(cache.getSubjectNameMap()).toBeInstanceOf(Map)
+    expect(cache.getSubjectNameMap().size).toBe(0)
+
+    seed([])
+    expect(cache.getSubjectNameMap().size).toBe(0)
+
+    compressionUtils.set(CACHE_KEY, [] as never)
+    expect(cache.getSubjectNameMap().size).toBe(0)
+  })
+
+  it('getSubjectName 與 map.get(code) ?? null 的結果一致', () => {
+    seed([{ seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: '會計學' }] }])
+
+    const map = cache.getSubjectNameMap()
+    for (const code of [CODE_A, CODE_B, '']) {
+      expect(cache.getSubjectName(code)).toBe(map.get(code) ?? null)
+    }
+  })
+
+  describe('由影片推得的科目名稱', () => {
+    const VID_CODE = 'A6B0A6C012D083E905B09' // 21 字元
+    const video = (video_name: string, lesson: string) => ({
+      course_seq: 1001,
+      video_name,
+      course_id: 'c',
+      courseName: '甲班',
+      lesson,
+      total_length: 60,
+      is_expire: 0,
+    })
+    const seedVideos = (videos: unknown[], courseList: unknown[] = []) =>
+      compressionUtils.set(CACHE_KEY, { videos, courseList } as never)
+
+    it('27 字元的 video_name 取前 21 字元為 key，lesson 的前兩段（; 視為空白）為名稱', () => {
+      seedVideos([video(VID_CODE + 'A12000', '行政法;子雲;第01堂')])
+
+      const map = cache.getSubjectNameMap()
+      expect(map.get(VID_CODE)).toBe('行政法 子雲')
+      expect(map.size).toBe(1)
+    })
+
+    it('剛好 21 字元的 video_name 也算', () => {
+      seedVideos([video(VID_CODE, '民法;李老師;第02堂')])
+
+      expect(cache.getSubjectNameMap().get(VID_CODE)).toBe('民法 李老師')
+    })
+
+    it('lesson 以空白分隔時同樣取前兩個詞；只有一個詞就用一個詞', () => {
+      seedVideos([
+        video(VID_CODE + 'x1', '行政法 子雲 第01堂'),
+        video(CODE_A + 'x1', '刑法'),
+      ])
+
+      const map = cache.getSubjectNameMap()
+      expect(map.get(VID_CODE)).toBe('行政法 子雲')
+      expect(map.get(CODE_A)).toBe('刑法')
+    })
+
+    it('科目清單的名稱優先於影片推得的名稱（相同 key）', () => {
+      seedVideos(
+        [video(CODE_A + 'A12000', '行政法;子雲;第01堂')],
+        [{ seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: '會計學;王老師' }] }],
+      )
+
+      expect(cache.getSubjectNameMap().get(CODE_A)).toBe('會計學 王老師')
+    })
+
+    it('同一個 key 的多支影片：第一支優先', () => {
+      seedVideos([
+        video(VID_CODE + 'A1', '行政法;子雲;第01堂'),
+        video(VID_CODE + 'A2', '民法;李老師;第02堂'),
+      ])
+
+      expect(cache.getSubjectNameMap().get(VID_CODE)).toBe('行政法 子雲')
+    })
+
+    it('video_name 少於 21 字元的影片被略過', () => {
+      seedVideos([video(VID_CODE.slice(0, 20), '行政法;子雲;第01堂'), video('short.mp4', '民法;李老師')])
+
+      expect(cache.getSubjectNameMap().size).toBe(0)
+    })
+
+    it('lesson 為空（或只有分號與空白）的影片被略過', () => {
+      seedVideos([video(VID_CODE + 'A1', ''), video(CODE_A + 'A1', ' ; ')])
+
+      expect(cache.getSubjectNameMap().size).toBe(0)
+    })
+
+    it('舊版陣列結構的快取：也由影片推得名稱', () => {
+      compressionUtils.set(CACHE_KEY, [video(VID_CODE + 'A12000', '行政法;子雲;第01堂')] as never)
+
+      const map = cache.getSubjectNameMap()
+      expect(map.get(VID_CODE)).toBe('行政法 子雲')
+      expect(cache.getSubjectName(VID_CODE)).toBe('行政法 子雲')
+    })
+  })
+
+  describe('科目名稱正規化', () => {
+    const one = (sname: string) =>
+      seed([{ seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: sname }] }])
+
+    it("';' 換成空白，不截斷：'會計學;王老師' -> '會計學 王老師'", () => {
+      one('會計學;王老師')
+
+      expect(cache.getSubjectNameMap().get(CODE_A)).toBe('會計學 王老師')
+      expect(cache.getSubjectName(CODE_A)).toBe('會計學 王老師')
+    })
+
+    it('超過兩個詞也不截斷', () => {
+      one('行政法;子雲;第01堂')
+
+      expect(cache.getSubjectNameMap().get(CODE_A)).toBe('行政法 子雲 第01堂')
+    })
+
+    it('連續空白、分號、全形空白與前後空白收斂為單一空白並去頭尾', () => {
+      one('  會計學 ;;  王老師   ')
+
+      expect(cache.getSubjectNameMap().get(CODE_A)).toBe('會計學 王老師')
+      expect(cache.getSubjectName(CODE_A)).toBe('會計學 王老師')
+    })
+
+    it('Tab 與換行也視為空白', () => {
+      one('會計學\t王老師\n助教')
+
+      expect(cache.getSubjectNameMap().get(CODE_A)).toBe('會計學 王老師 助教')
+    })
+
+    it('正規化後為空（只有分號與空白）的名稱被略過，getSubjectName 回傳 null', () => {
+      one(' ; ;  ')
+
+      expect(cache.getSubjectNameMap().size).toBe(0)
+      expect(cache.getSubjectName(CODE_A)).toBeNull()
+    })
+
+    it('正規化後為空的名稱不佔位：後面班級的同代碼名稱仍會收入', () => {
+      seed([
+        { seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: ' ; ' }] },
+        { seq: 1002, name: '乙班', subjects: [{ subject_string: CODE_A, subject_sname: '民法;李老師' }] },
+      ])
+
+      expect(cache.getSubjectNameMap().get(CODE_A)).toBe('民法 李老師')
+    })
+  })
+
+  describe('資料異常時不拋出例外', () => {
+    it('courseList 內有 null / undefined 元素：略過，其餘照常收入', () => {
+      seed([
+        null,
+        undefined,
+        { seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: '會計學' }] },
+      ])
+
+      expect(() => cache.getSubjectNameMap()).not.toThrow()
+      expect([...cache.getSubjectNameMap().entries()]).toEqual([[CODE_A, '會計學']])
+      expect(cache.getSubjectName(CODE_A)).toBe('會計學')
+    })
+
+    it('subjects 內有 null / undefined 元素，或 subjects 本身為 null：略過', () => {
+      seed([
+        { seq: 1001, name: '甲班', subjects: [null, undefined, { subject_string: CODE_A, subject_sname: '會計學' }] },
+        { seq: 1002, name: '乙班', subjects: null },
+        { seq: 1003, name: '丙班', subjects: [{ subject_string: CODE_B, subject_sname: '民法' }] },
+      ])
+
+      expect(() => cache.getSubjectNameMap()).not.toThrow()
+      expect([...cache.getSubjectNameMap().entries()]).toEqual([
+        [CODE_A, '會計學'],
+        [CODE_B, '民法'],
+      ])
+    })
+
+    it('subject_string 或 subject_sname 不是字串（數字、物件、陣列、null）：略過', () => {
+      seed([
+        {
+          seq: 1001,
+          name: '甲班',
+          subjects: [
+            { subject_string: 123, subject_sname: '數字代碼' },
+            { subject_string: { a: 1 }, subject_sname: '物件代碼' },
+            { subject_string: ['x'], subject_sname: '陣列代碼' },
+            { subject_string: null, subject_sname: '空代碼' },
+            { subject_string: CODE_B, subject_sname: 456 },
+            { subject_string: CODE_DUP, subject_sname: { n: 1 } },
+            { subject_string: 'CODE-N', subject_sname: null },
+            { subject_string: CODE_A, subject_sname: '會計學' },
+          ],
+        },
+      ])
+
+      expect(() => cache.getSubjectNameMap()).not.toThrow()
+      expect([...cache.getSubjectNameMap().entries()]).toEqual([[CODE_A, '會計學']])
+    })
+
+    it('異常資料不影響由影片推得的名稱', () => {
+      const VID_CODE = 'A6B0A6C012D083E905B09'
+      compressionUtils.set(CACHE_KEY, {
+        videos: [
+          {
+            course_seq: 1001,
+            video_name: VID_CODE + 'A12000',
+            course_id: 'c',
+            courseName: '甲班',
+            lesson: '行政法;子雲;第01堂',
+            total_length: 60,
+            is_expire: 0,
+          },
+        ],
+        courseList: [null, { seq: 1, name: 'x', subjects: [null, { subject_string: 1, subject_sname: 2 }] }],
+      } as never)
+
+      expect(cache.getSubjectNameMap().get(VID_CODE)).toBe('行政法 子雲')
+    })
+  })
+
+  it('每次呼叫只讀取一次壓縮快取，不論科目數量', () => {
+    const subjects = Array.from({ length: 30 }, (_, i) => ({
+      subject_string: `CODE-${i}`,
+      subject_sname: `科目${i}`,
+    }))
+    seed([
+      { seq: 1001, name: '甲班', subjects: subjects.slice(0, 15) },
+      { seq: 1002, name: '乙班', subjects: subjects.slice(15) },
+    ])
+    // load() 會 resetModules，composable 用的是另一份 compressionUtils，故改在儲存層計數
+    const getItemSpy = vi.spyOn(localStorage, 'getItem')
+
+    const map = cache.getSubjectNameMap()
+
+    expect(map.size).toBe(30)
+    expect(getItemSpy.mock.calls.filter(([key]) => key === CACHE_KEY)).toHaveLength(1)
   })
 })

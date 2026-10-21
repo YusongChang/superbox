@@ -16,13 +16,23 @@ const { cacheState } = vi.hoisted(() => ({
     subjectNames: {} as Record<string, string>,
     subjectCodesByKeyword: [] as string[],
     videoConditionsByKeyword: [] as { video_name: string[]; course_seq: number }[],
+    // 呼叫次數（用計數器而非 vi.fn，避免 restoreAllMocks 清掉實作）
+    subjectNameMapCalls: 0,
+    subjectNameCalls: 0,
   },
 }))
 vi.mock('~/composables/useCourseCache', () => ({
   useCourseCache: () => ({
     getNames: (courseSeq: number | string, videoName: string) =>
       cacheState.videoNames[`${courseSeq}_${videoName}`] ?? null,
-    getSubjectName: (code: string) => cacheState.subjectNames[code] ?? null,
+    getSubjectName: (code: string) => {
+      cacheState.subjectNameCalls++
+      return cacheState.subjectNames[code] ?? null
+    },
+    getSubjectNameMap: () => {
+      cacheState.subjectNameMapCalls++
+      return new Map(Object.entries(cacheState.subjectNames))
+    },
     getSubjectStringsByKeyword: () => cacheState.subjectCodesByKeyword,
     getCourseSearchConditionsByKeyword: () => cacheState.videoConditionsByKeyword,
     isSyncing: { value: false },
@@ -157,6 +167,8 @@ describe('AiHistoryTab 混合列表（影片與科目問答）', () => {
     cacheState.subjectNames = { [SUBJECT_CODE]: '會計學;王老師' }
     cacheState.subjectCodesByKeyword = []
     cacheState.videoConditionsByKeyword = []
+    cacheState.subjectNameMapCalls = 0
+    cacheState.subjectNameCalls = 0
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -237,6 +249,73 @@ describe('AiHistoryTab 混合列表（影片與科目問答）', () => {
       expect(rowText(0)).toContain('會計學')
       expect(rowText(0)).not.toContain(SUBJECT_CODE)
       expect(rowText(1)).toContain(SUBJECT_CODE_2)
+    })
+
+    it('同一頁多列科目：每次列表請求只取一次科目名稱表，且不再逐列呼叫 getSubjectName', async () => {
+      await mountTab([
+        subjectRow(SUBJECT_CODE),
+        subjectRow(SUBJECT_CODE),
+        subjectRow(SUBJECT_CODE_2),
+        videoRow(),
+      ])
+
+      expect(wrapper.findAll('.tr-stub')).toHaveLength(4)
+      expect(cacheState.subjectNameMapCalls).toBe(1)
+      expect(cacheState.subjectNameCalls).toBe(0)
+      expect(rowText(0)).toContain('會計學')
+      expect(rowText(1)).toContain('會計學')
+      expect(rowText(2)).toContain(SUBJECT_CODE_2)
+    })
+
+    it('再送一次列表請求（日期篩選）：名稱表每次請求最多取一次', async () => {
+      await mountTab([subjectRow(), subjectRow(SUBJECT_CODE_2)])
+      wrapper.findComponent({ name: 'DateRangeFilter' }).vm.$emit('filter', null, null, '')
+      await flushPromises()
+
+      expect(listCalls()).toHaveLength(2)
+      expect(cacheState.subjectNameMapCalls).toBe(2)
+      expect(cacheState.subjectNameCalls).toBe(0)
+    })
+
+    it('回應只有影片列（沒有 source 1 的列）：不取科目名稱表', async () => {
+      await mountTab([videoRow(), videoRow(VIDEO_UNKNOWN)])
+
+      expect(wrapper.findAll('.tr-stub')).toHaveLength(1)
+      expect(cacheState.subjectNameMapCalls).toBe(0)
+      expect(cacheState.subjectNameCalls).toBe(0)
+    })
+
+    it('回應為空或列沒有 source 欄位（舊版後端）：不取科目名稱表', async () => {
+      await mountTab([])
+      expect(cacheState.subjectNameMapCalls).toBe(0)
+
+      wrapper.unmount()
+      const { source: _s, ...legacy } = videoRow()
+      await mountTab([legacy])
+      expect(cacheState.subjectNameMapCalls).toBe(0)
+    })
+
+    it('第一次只有影片列、第二次才有科目列：名稱表只在第二次請求取一次', async () => {
+      await mountTab([videoRow()])
+      expect(cacheState.subjectNameMapCalls).toBe(0)
+
+      api.post.mockImplementation(async (url: string) =>
+        url === LIST ? listOk([subjectRow(), videoRow()]) : historyOk(),
+      )
+      wrapper.findComponent({ name: 'DateRangeFilter' }).vm.$emit('filter', null, null, '')
+      await flushPromises()
+
+      expect(listCalls()).toHaveLength(2)
+      expect(cacheState.subjectNameMapCalls).toBe(1)
+    })
+
+    it('名稱表沒有該代碼時顯示原始代碼；有的列仍顯示名稱', async () => {
+      cacheState.subjectNames = { [SUBJECT_CODE]: '會計學;王老師' }
+      await mountTab([subjectRow(SUBJECT_CODE_2), subjectRow(SUBJECT_CODE)])
+
+      expect(rowText(0)).toContain(SUBJECT_CODE_2)
+      expect(rowText(1)).toContain('會計學')
+      expect(rowText(1)).not.toContain(SUBJECT_CODE)
     })
 
     it('沒有 source 欄位的列（舊版後端）視為影片：標示「影片」，快取查不到時同樣丟棄', async () => {
