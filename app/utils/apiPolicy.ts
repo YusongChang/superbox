@@ -8,7 +8,7 @@ export const API_TIMEOUT = {
   critical: 8000,
   /** 背景資料：進度、字幕、大綱、筆記、收藏、公告、heartbeat、assign-site */
   background: 5000,
-  /** AI 生成：/ai-talk/ask、/exam/questions */
+  /** AI 生成：/qa/askSubject、/exam/questions */
   ai: 30000,
 } as const
 

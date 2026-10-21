@@ -172,7 +172,8 @@ import type { AiAssistantMessage, ApiAiHistoryMessageItem, ApiAiHistoryResponse 
 /**
  * 看課頁右側的 AI 助教面板（取代舊的 AI 助教彈窗）
  *
- * - 面板的開關由父層用 v-show 控制；被隱藏時對話與 session_id 原樣保留，
+ * - 發問打 /qa/askSubject（請求欄位 SessionId）；歷史檢視仍用 /ai-talk/history。
+ * - 面板的開關由父層用 v-show 控制；被隱藏時對話與 session 原樣保留，
  *   只有「新對話」與 videoName 改變會重設。
  * - 關閉由本元件呼叫 uiStore.closeAiPanel()，不使用 emit。
  * - 發問與歷史各有一組序號計數器：重設、離開歷史檢視、重試時遞增，
@@ -187,14 +188,12 @@ const props = defineProps<{
   subjectName: string
 }>()
 
-/** /ai-talk/ask 的回應 */
-interface AiAskResponse {
-  error_code: number
+/** /qa/askSubject 的回應（後端原樣轉回科目問答服務的結果；後端轉送失敗時才有 error_code） */
+interface AskSubjectResponse {
+  session_id?: string
+  answer?: string
+  error_code?: number
   message?: string
-  data?: {
-    answer?: string
-    session_id?: string
-  }
 }
 
 /** 歷史檢視中的一則訊息 */
@@ -284,13 +283,13 @@ const sendQuestion = async () => {
   inputRef.value?.focus()
 
   try {
-    const response = await api.post<AiAskResponse>(
-      '/ai-talk/ask',
+    // 科目問答：subject 取影片編碼前 21 碼；請求欄位為 SessionId，首次發問與「新對話」後為 null
+    const response = await api.post<AskSubjectResponse>(
+      '/qa/askSubject',
       {
-        video_name: props.videoName,
-        course_seq: props.courseSeq,
+        subject: props.videoName.slice(0, 21),
         question,
-        session_id: sessionId.value,
+        SessionId: sessionId.value,
       },
       { timeout: API_TIMEOUT.ai },
     )
@@ -298,15 +297,16 @@ const sendQuestion = async () => {
     if (seq !== askSeq) return
 
     const data = response.data
-    if (data.error_code !== 0) {
+    // 成功時沒有 error_code；後端轉送失敗才會帶非 0 的 error_code
+    if (typeof data.error_code === 'number' && data.error_code !== 0) {
       throw new Error(data.message || 'AI 回應異常')
     }
 
-    // 儲存 session_id 用於下次發問
-    if (data.data?.session_id) {
-      sessionId.value = data.data.session_id
+    // 儲存 session_id 用於下次發問（請求時以 SessionId 帶回）
+    if (typeof data.session_id === 'string' && data.session_id) {
+      sessionId.value = data.session_id
     }
-    messages.value.push(createMessage('assistant', data.data?.answer || EMPTY_ANSWER))
+    messages.value.push(createMessage('assistant', data.answer || EMPTY_ANSWER))
   } catch (error: unknown) {
     if (seq !== askSeq) return
     console.error('AI 助教發問失敗:', error)

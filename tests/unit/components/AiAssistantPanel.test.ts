@@ -38,14 +38,17 @@ const deferred = <T = unknown>(): Deferred<T> => {
   return { promise, resolve, reject }
 }
 
-const ASK = '/ai-talk/ask'
+const ASK = '/qa/askSubject'
 const HISTORY = '/ai-talk/history'
 const GREETING = '你好！我是你的 AI 助教。有任何關於課程內容的問題都可以問我喔！'
 
+// 成功回應是上游原樣的物件：欄位在最上層，沒有 error_code 也沒有 data 包裝
 const askOk = (answer?: string, sessionId?: string) => ({
   data: {
-    error_code: 0,
-    data: { answer, ...(sessionId ? { session_id: sessionId } : {}) },
+    ...(sessionId ? { session_id: sessionId, is_new_session: true } : {}),
+    subject: 'V1',
+    answer,
+    segments: [],
   },
 })
 
@@ -215,7 +218,7 @@ describe('AiAssistantPanel', () => {
       expect(api.post).toHaveBeenCalledTimes(1)
       expect(api.post).toHaveBeenCalledWith(
         ASK,
-        { video_name: 'V1', course_seq: '100', question: '問題一', session_id: null },
+        { subject: 'V1', question: '問題一', SessionId: null },
         { timeout: API_TIMEOUT.ai },
       )
     })
@@ -228,7 +231,77 @@ describe('AiAssistantPanel', () => {
       expect(askCalls()[0]![1]).toMatchObject({ question: '問題一' })
     })
 
-    it('回應 error_code 0：出現 is-user「問題一」與 is-assistant「答案」', async () => {
+    it('body 的鍵恰好是 subject、question、SessionId，沒有 course、video_name、course_seq、session_id', async () => {
+      await mountPanel()
+      await send('問題一')
+
+      const body = askCalls()[0]![1] as Record<string, unknown>
+      expect(Object.keys(body).sort()).toEqual(['SessionId', 'question', 'subject'])
+    })
+
+    it('subject 取 videoName 的前 21 個字元（27 字元的名稱）', async () => {
+      await mountPanel({ videoName: 'A6B0A6C012D083E905B01A12000' })
+      await send('問題一')
+
+      expect(askCalls()[0]![1]).toEqual({
+        subject: 'A6B0A6C012D083E905B01',
+        question: '問題一',
+        SessionId: null,
+      })
+    })
+
+    it.each([
+      ['剛好 21 字元', 'A6B0A6C012D083E905B01', 'A6B0A6C012D083E905B01'],
+      ['不足 21 字元', 'V1', 'V1'],
+    ])('subject 邊界：videoName %s 時原樣送出', async (_name, videoName, expected) => {
+      await mountPanel({ videoName })
+      await send('問題一')
+
+      expect((askCalls()[0]![1] as { subject: string }).subject).toBe(expected)
+    })
+
+    it('第二次發問的 SessionId 是第一次回應的 session_id；第一次為 null', async () => {
+      api.post.mockResolvedValueOnce(askOk('回答一', 's-1'))
+      api.post.mockResolvedValueOnce(askOk('回答二', 's-1'))
+      await mountPanel()
+      await send('問題一')
+      await send('問題二')
+
+      expect(askCalls().map((call) => (call[1] as { SessionId: unknown }).SessionId)).toEqual([
+        null,
+        's-1',
+      ])
+      expect(messageTexts().join('\n')).toContain('回答一')
+      expect(messageTexts().join('\n')).toContain('回答二')
+    })
+
+    it('body 帶非 0 的 error_code（75）：顯示失敗文字、不顯示 answer，且不存 session_id', async () => {
+      api.post.mockResolvedValueOnce({
+        data: { error_code: 75, message: '取得科⽬問答失敗', session_id: 's-bad', answer: '不該顯示' },
+      })
+      await mountPanel()
+      await send('問題一')
+
+      expect(messages()).toHaveLength(3)
+      expect(messages()[2]!.text()).toContain('抱歉，請稍後再嘗試發問。')
+      expect(wrapper.text()).not.toContain('不該顯示')
+      expect(wrapper.text()).not.toContain('取得科⽬問答失敗')
+
+      await send('問題二')
+      expect(askCalls()[1]![1]).toMatchObject({ SessionId: null })
+    })
+
+    it('error_code 為 0 的 body 視為成功', async () => {
+      api.post.mockResolvedValueOnce({ data: { error_code: 0, answer: '照常顯示', session_id: 's-0' } })
+      await mountPanel()
+      await send('問題一')
+
+      expect(messages()[2]!.text()).toContain('照常顯示')
+      await send('問題二')
+      expect(askCalls()[1]![1]).toMatchObject({ SessionId: 's-0' })
+    })
+
+    it('成功回應（頂層 answer、沒有 error_code）：出現 is-user「問題一」與 is-assistant「答案」', async () => {
       api.post.mockResolvedValue(askOk('答案', 'S1'))
       await mountPanel()
       await send('問題一')
@@ -254,7 +327,7 @@ describe('AiAssistantPanel', () => {
       expect(api.post).toHaveBeenNthCalledWith(
         2,
         ASK,
-        { video_name: 'V1', course_seq: '100', question: '問題二', session_id: 'S1' },
+        { subject: 'V1', question: '問題二', SessionId: 'S1' },
         { timeout: API_TIMEOUT.ai },
       )
     })
@@ -268,7 +341,7 @@ describe('AiAssistantPanel', () => {
       await send('問題二')
       await send('問題三')
 
-      expect(askCalls().map((call) => (call[1] as { session_id: unknown }).session_id)).toEqual([
+      expect(askCalls().map((call) => (call[1] as { SessionId: unknown }).SessionId)).toEqual([
         null,
         'S1',
         'S1',
@@ -278,7 +351,7 @@ describe('AiAssistantPanel', () => {
     it.each([
       ['空字串', ''],
       ['缺少 answer', undefined],
-    ])('error_code 為 0 但 answer %s：顯示「抱歉，我無法回答這個問題。」並仍存下 session_id', async (_name, answer) => {
+    ])('沒有 error_code 但 answer %s：顯示「抱歉，我無法回答這個問題。」並仍存下 session_id', async (_name, answer) => {
       api.post.mockResolvedValueOnce(askOk(answer, 'S9'))
       await mountPanel()
       await send('問題一')
@@ -288,7 +361,7 @@ describe('AiAssistantPanel', () => {
       expect(messages()[2]!.text()).toContain('抱歉，我無法回答這個問題。')
 
       await send('問題二')
-      expect(askCalls()[1]![1]).toMatchObject({ session_id: 'S9' })
+      expect(askCalls()[1]![1]).toMatchObject({ SessionId: 'S9' })
     })
 
     it.each(['', '   ', '　', ' \t '])('只輸入空白（%j）：點 ai-send 與按 Enter 都不送出', async (blank) => {
@@ -333,7 +406,7 @@ describe('AiAssistantPanel', () => {
       expect(api.post).toHaveBeenCalledTimes(1)
       expect(api.post).toHaveBeenCalledWith(
         ASK,
-        { video_name: 'V1', course_seq: '100', question: '問題一', session_id: null },
+        { subject: 'V1', question: '問題一', SessionId: null },
         { timeout: API_TIMEOUT.ai },
       )
     })
@@ -482,7 +555,7 @@ describe('AiAssistantPanel', () => {
     })
 
     it.each([
-      ['error_code 為 1', () => Promise.resolve({ data: { error_code: 1, message: '後端內部訊息' } })],
+      ['error_code 為 75', () => Promise.resolve({ data: { error_code: 75, message: '後端內部訊息' } })],
       ['post 拒絕', () => Promise.reject(new Error('後端內部訊息'))],
     ])('發問失敗（%s）：出現「抱歉，請稍後再嘗試發問。」，且不顯示後端訊息', async (_name, respond) => {
       api.post.mockImplementation(respond)
@@ -505,7 +578,7 @@ describe('AiAssistantPanel', () => {
       await send('問題二')
 
       expect(askCalls()).toHaveLength(2)
-      expect(askCalls()[1]![1]).toMatchObject({ question: '問題二', session_id: null })
+      expect(askCalls()[1]![1]).toMatchObject({ question: '問題二', SessionId: null })
       expect(messageTexts().join('\n')).toContain('預設答案')
     })
   })
@@ -528,12 +601,25 @@ describe('AiAssistantPanel', () => {
       await send('問題二')
       expect(api.post).toHaveBeenLastCalledWith(
         ASK,
-        { video_name: 'V1', course_seq: '100', question: '問題二', session_id: null },
+        { subject: 'V1', question: '問題二', SessionId: null },
         { timeout: API_TIMEOUT.ai },
       )
     })
 
-    it('videoName 改變：訊息回到只有問候語、輸入清空、session_id 為 null，下一次發問用新的 video_name', async () => {
+    it('第二個問題帶 SessionId 後點 ai-new-chat：下一次發問的 SessionId 又是 null', async () => {
+      api.post.mockResolvedValue(askOk('回答', 's-1'))
+      await mountPanel()
+      await send('問題一')
+      await send('問題二')
+      expect(askCalls()[1]![1]).toMatchObject({ SessionId: 's-1' })
+
+      await click('ai-new-chat')
+      await send('問題三')
+
+      expect(askCalls()[2]![1]).toMatchObject({ question: '問題三', SessionId: null })
+    })
+
+    it('videoName 改變：訊息回到只有問候語、輸入清空、SessionId 為 null，下一次發問用新的 subject', async () => {
       api.post.mockResolvedValue(askOk('答案', 'S1'))
       await mountPanel()
       await send('問題一')
@@ -549,7 +635,7 @@ describe('AiAssistantPanel', () => {
       await send('問題二')
       expect(api.post).toHaveBeenLastCalledWith(
         ASK,
-        { video_name: 'V2', course_seq: '100', question: '問題二', session_id: null },
+        { subject: 'V2', question: '問題二', SessionId: null },
         { timeout: API_TIMEOUT.ai },
       )
     })
@@ -595,7 +681,7 @@ describe('AiAssistantPanel', () => {
       await send('問題二')
       expect(api.post).toHaveBeenLastCalledWith(
         ASK,
-        expect.objectContaining({ question: '問題二', session_id: null }),
+        expect.objectContaining({ question: '問題二', SessionId: null }),
         { timeout: API_TIMEOUT.ai },
       )
     })
@@ -646,7 +732,7 @@ describe('AiAssistantPanel', () => {
       await send('問題三')
       expect(api.post).toHaveBeenLastCalledWith(
         ASK,
-        expect.objectContaining({ question: '問題三', session_id: 'S-new' }),
+        expect.objectContaining({ question: '問題三', SessionId: 'S-new' }),
         { timeout: API_TIMEOUT.ai },
       )
     })
@@ -677,7 +763,7 @@ describe('AiAssistantPanel', () => {
 
       api.post.mockImplementation(async () => askOk('第二個答案'))
       await send('問題二')
-      expect(askCalls().at(-1)![1]).toMatchObject({ question: '問題二', session_id: 'S1' })
+      expect(askCalls().at(-1)![1]).toMatchObject({ question: '問題二', SessionId: 'S1' })
     })
   })
 
@@ -1051,7 +1137,7 @@ describe('AiAssistantPanel', () => {
         expect(wrapper.find(q('ai-history-toggle')).attributes('aria-pressed')).not.toBe('true')
 
         await send('問題二')
-        expect(askCalls()[1]![1]).toMatchObject({ session_id: 'S1' })
+        expect(askCalls()[1]![1]).toMatchObject({ SessionId: 'S1' })
       })
 
       it('再按一次 ai-history-toggle 也回到對話', async () => {
