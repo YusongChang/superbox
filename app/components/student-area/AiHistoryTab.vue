@@ -133,21 +133,16 @@ import type {
     PaginatorPageEvent
 } from '~/types/student-area'
 import DateRangeFilter from './DateRangeFilter.vue'
-import { marked } from 'marked'
+import { renderSafeMarkdown } from '~/utils/safeMarkdown'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 
 const api = useBackendApi()
 
-// --- marked 設定 ---
-marked.setOptions({
-    breaks: true,
-    gfm: true
-})
-
+// AI 回答一律經 renderSafeMarkdown 轉換並消毒後才可進 v-html
 const renderMarkdown = (content: string): string => {
-    return marked.parse(content) as string
+    return renderSafeMarkdown(content)
 }
 
 const courseCache = useCourseCache()

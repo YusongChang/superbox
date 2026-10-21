@@ -8,7 +8,7 @@ Student-facing video course platform (看課系統) for two brands: **超級函�
 
 ## Commands
 
-The lockfile is `pnpm-lock.yaml` (README says `npm`, but use pnpm).
+The lockfile is `pnpm-lock.yaml` (README says `npm`, but use pnpm). If pnpm is not on PATH, run it as `corepack pnpm@11` (pnpm 9 and 10 fail on this repo's store).
 
 ```bash
 pnpm install          # also runs `nuxt prepare` (generates .nuxt/, needed by eslint config)
@@ -117,6 +117,18 @@ Layout rules that matter for future edits:
 - `--c-highlight` is a marker colour for in-progress, unread and current items. It is not a text colour; use `--c-highlight-dark` for text.
 - The PrimeVue theme is `app/theme/preset.ts` (Aura base, deep-blue primary scale). Avoid PrimeVue `severity="warn"` on buttons, badges and tags: the preset leaves it as Aura's orange. Ordinary action buttons take no `severity` (the default is the deep-blue primary); neutral badges and tags use `severity="secondary"`.
 - Tailwind colour names are defined in `tailwind.config.ts`: `brand` (DEFAULT, mid, light, xl), `accent` (DEFAULT, vivid, dark, light, xl), `hl` (DEFAULT, light), `ai` (DEFAULT, light), `surface` (DEFAULT, bg, deep), `line` (DEFAULT, light) and `ink` (DEFAULT, 2, muted). They resolve to CSS variables, so opacity modifiers such as `bg-brand/10` produce no styles; use `rgba(var(--c-*-rgb), a)` in `<style>` instead. Use `brand`, not PrimeVue's `primary`, for the deep-blue colour.
+
+## Rendering untrusted HTML
+
+AI answers render Markdown with `renderSafeMarkdown` from `app/utils/safeMarkdown.ts`. This covers the live, restored and 歷史問答 views in `app/components/player/AiAssistantPanel.vue`, the history page in `app/components/student-area/AiHistoryTab.vue`, and the 重點摘要 outline in `app/components/player/CourseOutline.vue`. The function uses its own `Marked` instance (`breaks`, `gfm`) and a private DOMPurify instance, so it does not change the global `marked` or the default DOMPurify.
+
+The sanitiser removes scripts and event handlers, images and other media (remote loads could leak data), form controls (so GFM task-list checkboxes are not shown), `class` (except `language-*` on `<code>`), `id`, `name`, `style` and `data-*`, and every link URL except `https:`, `http:`, `mailto:` and `#`. Links open in a new tab with `rel="noopener noreferrer"`.
+
+Without a DOM (SSR) it returns escaped plain text, which differs from the client HTML, so these views must render on the client only. New `v-html` that shows AI or other untrusted Markdown should use `renderSafeMarkdown`.
+
+Still unsanitised `v-html` (follow-ups): announcements (`app/components/shell/AnnouncementsDialog.vue`, `app/components/myCourses/ClassList.vue`), subtitles (`app/components/player/SubtitleHelper.vue`, `app/components/player/BaseVideoPlayer.vue`), and the login consent text (`app/pages/login.vue`, which still uses the global `marked`).
+
+Tests: happy-dom (the default test DOM) breaks DOMPurify, because `sanitize` returns the dirty HTML. For that reason `tests/unit/utils/safeMarkdown.test.ts` runs under `// @vitest-environment jsdom` (jsdom is a devDependency). Component tests mock the util and check the wiring in `tests/unit/components/AiAnswerSanitizeWiring.test.ts`.
 
 ## Migration status
 

@@ -27,9 +27,9 @@
 </template>
 
 <script setup lang="ts">
-import { marked } from 'marked'
 import { useAuthStore } from '~/stores/auth'
 import { API_TIMEOUT } from '~/utils/apiPolicy'
+import { renderSafeMarkdown } from '~/utils/safeMarkdown'
 
 const authStore = useAuthStore()
 
@@ -45,15 +45,10 @@ const loading = ref(false)
 const errorMsg = ref('')
 const outlineText = ref('')
 
-// --- marked 設定 ---
-marked.setOptions({
-  breaks: true,
-  gfm: true
-})
-
+// 經 DOMPurify 淨化後的 markdown 渲染
 const renderedHtml = computed(() => {
   if (!outlineText.value) return ''
-  return marked.parse(outlineText.value) as string
+  return renderSafeMarkdown(outlineText.value)
 })
 
 // ============ API 呼叫 ============

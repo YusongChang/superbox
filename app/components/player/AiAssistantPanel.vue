@@ -186,7 +186,7 @@
 </template>
 
 <script setup lang="ts">
-import { marked } from 'marked'
+import { renderSafeMarkdown } from '~/utils/safeMarkdown'
 import { useConfirm } from 'primevue/useconfirm'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
@@ -278,14 +278,9 @@ const conversationStore = useAiConversationStore()
 const authStore = useAuthStore()
 const api = useBackendApi()
 
-// --- marked 設定（與舊彈窗相同） ---
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
-
+// AI 回答一律經 renderSafeMarkdown 轉換並消毒後才可進 v-html
 const renderMarkdown = (content: string): string => {
-  return marked.parse(content) as string
+  return renderSafeMarkdown(content)
 }
 
 // --- 對話狀態 ---
