@@ -187,6 +187,7 @@
 
 <script setup lang="ts">
 import { renderSafeMarkdown } from '~/utils/safeMarkdown'
+import { filterCitedSources } from '~/utils/aiCitations'
 import { useConfirm } from 'primevue/useconfirm'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
@@ -521,9 +522,11 @@ const sendQuestion = async () => {
       sessionId.value = data.session_id
     }
     const answerMessage: PanelMessage = createMessage('assistant', data.answer || EMPTY_ANSWER)
-    // 答案為空（改用 EMPTY_ANSWER）時不附出處
+    // 答案為空（改用 EMPTY_ANSWER）時不附出處；其餘只附答案內文有引用到的出處
     const hasAnswer = typeof data.answer === 'string' && data.answer.trim() !== ''
-    const sources = hasAnswer ? parseSources(data.segments) : []
+    const sources = hasAnswer
+      ? filterCitedSources(data.answer as string, parseSources(data.segments))
+      : []
     if (sources.length > 0) answerMessage.sources = sources
     messages.value.push(answerMessage)
     // 立即存檔：面板已卸載（watch 已停止）時回來的回覆也要存到

@@ -1,5 +1,20 @@
 import type { AiSource } from '~/types'
 
+/** H:MM:SS 或 MM:SS；前後不可緊接數字 */
+const TIME_PATTERN = /(?<!\d)(\d+):(\d{2})(?::(\d{2}))?(?!\d)/g
+
+const toSeconds = (m: RegExpMatchArray): number =>
+  m[3] !== undefined
+    ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])
+    : Number(m[1]) * 60 + Number(m[2])
+
+/** 出處的秒數：優先由 timeText 換算，無法換算時用 Math.floor(seconds) */
+const sourceSeconds = (source: AiSource): number => {
+  const m = typeof source.timeText === 'string' ? [...source.timeText.matchAll(TIME_PATTERN)][0] : undefined
+  if (m) return toSeconds(m)
+  return Math.floor(source.seconds)
+}
+
 /**
  * 只留下 AI 回答內文有引用到的出處
  *
@@ -13,5 +28,30 @@ import type { AiSource } from '~/types'
  * 回傳的出處保持原本順序，不重複。
  */
 export const filterCitedSources = (answer: string, sources: AiSource[]): AiSource[] => {
-  throw new Error('not implemented')
+  if (typeof answer !== 'string' || !Array.isArray(sources) || sources.length === 0) return []
+
+  // 被引用的堂次（數值）與「堂次 → 秒數」；堂次的集合代表整堂都被引用
+  const wholeLessons = new Set<number>()
+  const timed = new Set<string>()
+
+  const markers = [...answer.matchAll(/第\s*(\d+)\s*堂/g)]
+  markers.forEach((marker, i) => {
+    const lesson = Number(marker[1])
+    const start = (marker.index ?? 0) + marker[0].length
+    const nextMarker = markers[i + 1]?.index ?? answer.length
+    const rest = answer.slice(start, nextMarker)
+    const end = rest.search(/[）)\r\n]/)
+    const run = end === -1 ? rest : rest.slice(0, end)
+    const times = [...run.matchAll(TIME_PATTERN)].map(toSeconds)
+    if (times.length === 0) wholeLessons.add(lesson)
+    else times.forEach((t) => timed.add(`${lesson}:${t}`))
+  })
+  if (wholeLessons.size === 0 && timed.size === 0) return []
+
+  return sources.filter((source) => {
+    if (typeof source.lesson !== 'string' || !/^\d+$/.test(source.lesson)) return false
+    const lesson = Number(source.lesson)
+    if (wholeLessons.has(lesson)) return true
+    return timed.has(`${lesson}:${sourceSeconds(source)}`)
+  })
 }

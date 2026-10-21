@@ -82,7 +82,14 @@ const seg = (course_id: unknown, start_seconds: unknown, extra: Partial<Segment>
   ...extra,
 })
 
-const askWithSegments = (segments: Segment[], answer = '帶引用的答案', sessionId = 'S1') => ({
+// 只列出回答內文有引用的出處：預設答案引用第 12 堂（seg 預設的 lesson）
+const CITE_12 = '（出處：第12堂）'
+
+const askWithSegments = (
+  segments: Segment[],
+  answer = `帶引用的答案${CITE_12}`,
+  sessionId = 'S1',
+) => ({
   data: { session_id: sessionId, subject: 'V1', answer, segments },
 })
 
@@ -460,13 +467,13 @@ describe('AiAssistantPanel', () => {
         askWithSegments([
           seg('V1', 73, { lesson: '12', start_hms: '1:13:22', title: '折舊方法' }),
           seg('V2', 5, { lesson: '3', start_hms: '0:00:05', title: '存貨' }),
-        ]),
+        ], '答案（出處：第12堂 1:13:22；第3堂 0:00:05）'),
       )
       await mountPanel()
       await send('問題一')
 
       const answer = messages()[2]!
-      expect(answer.text()).toContain('出處')
+      expect(answer.find('.ai-sources__title').text()).toBe('出處')
       const list = sources()
       expect(list).toHaveLength(2)
       expect(list[0]!.element.tagName).toBe('BUTTON')
@@ -479,14 +486,57 @@ describe('AiAssistantPanel', () => {
       expect(list[1]!.text()).toContain('存貨')
     })
 
-    it('lesson 不是純數字（如「補充」）時顯示原文，不加「第 … 堂」', async () => {
-      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 1, { lesson: '補充' })]))
+    it('lesson 不是純數字（如「補充」）的出處永遠不算被引用：即使內文提到也不顯示', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments([seg('V1', 1, { lesson: '補充' })], '答案（出處：補充，第12堂 0:00:10）'),
+      )
       await mountPanel()
       await send('問題一')
 
-      expect(sources()[0]!.text()).toContain('補充')
-      expect(sources()[0]!.text()).not.toContain('第 補充 堂')
-      expect(sources()[0]!.text()).not.toContain('第 ')
+      expect(sources()).toHaveLength(0)
+    })
+
+    it('只顯示內文引用到的出處：三段只引用其中一段，只有那一個 ai-source', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments(
+          [
+            seg('V1', 583.2, { lesson: '01', start_hms: '0:09:43', title: '被引用的一段' }),
+            seg('V1', 1613, { lesson: '01', start_hms: '0:26:53', title: '沒被引用甲' }),
+            seg('V2', 7281, { lesson: '21', start_hms: '2:01:21', title: '沒被引用乙' }),
+          ],
+          '行政法是討論人民與國家之間所產生的法律關係。\n\n（出處：行政法-第01堂，約 09:43 起）',
+        ),
+      )
+      await mountPanel()
+      await send('問題一')
+
+      expect(sources()).toHaveLength(1)
+      expect(sources()[0]!.text()).toContain('被引用的一段')
+      expect(wrapper.text()).not.toContain('沒被引用甲')
+      expect(wrapper.text()).not.toContain('沒被引用乙')
+    })
+
+    it('內文沒有任何引用：不論 segments 有幾段，都沒有 ai-source 也沒有「出處」標題', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments([seg('V1', 5), seg('V2', 6)], '這個回答沒有引用任何片段'),
+      )
+      await mountPanel()
+      await send('問題一')
+
+      expect(messages()).toHaveLength(3)
+      expect(sources()).toHaveLength(0)
+      expect(messages()[2]!.find('.ai-sources').exists()).toBe(false)
+    })
+
+    it('內文引用的堂次或時間對不上任何 segment：沒有出處區塊', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments([seg('V1', 10)], '答案（出處：第12堂，約 05:00 起；第99堂）'),
+      )
+      await mountPanel()
+      await send('問題一')
+
+      expect(sources()).toHaveLength(0)
+      expect(messages()[2]!.find('.ai-sources').exists()).toBe(false)
     })
 
     it('沒有 segments、空陣列、或缺少該欄位：沒有 ai-source 也沒有「出處」標題', async () => {
@@ -498,7 +548,7 @@ describe('AiAssistantPanel', () => {
 
       expect(messages()).toHaveLength(5)
       expect(sources()).toHaveLength(0)
-      expect(wrapper.text()).not.toContain('出處')
+      expect(wrapper.find('.ai-sources').exists()).toBe(false)
     })
 
     it.each([
@@ -533,7 +583,7 @@ describe('AiAssistantPanel', () => {
       await send('問題一')
 
       expect(sources()).toHaveLength(0)
-      expect(wrapper.text()).not.toContain('出處')
+      expect(wrapper.find('.ai-sources').exists()).toBe(false)
     })
 
     it('出處只掛在該則回答上：後一則沒有 segments 的回答沒有出處', async () => {
@@ -659,20 +709,6 @@ describe('AiAssistantPanel', () => {
       expect(emitted()).toHaveLength(0)
     })
 
-    it('confirm 的 message 含非數字 lesson 的原文', async () => {
-      api.post.mockResolvedValueOnce(
-        askWithSegments([seg('V2', 9, { lesson: '補充', start_hms: '0:00:09' })]),
-      )
-      await mountPanel()
-      await send('問題一')
-
-      await wrapper.find(q('ai-source')).trigger('click')
-
-      const opts = confirmRequire.mock.calls[0]![0] as { message: string }
-      expect(opts.message).toContain('補充')
-      expect(opts.message).toContain('0:00:09')
-    })
-
     it('呼叫 accept：emit 一次 play-source(course_id, start_seconds)', async () => {
       api.post.mockResolvedValueOnce(askWithSegments([seg('V2', 73)]))
       await mountPanel()
@@ -707,7 +743,7 @@ describe('AiAssistantPanel', () => {
     })
 
     it('點出處不送任何請求，也不改變 SessionId：下一個問題仍帶上一次的 session', async () => {
-      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 5), seg('V2', 6)], '答案', 'S-keep'))
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 5), seg('V2', 6)], `答案${CITE_12}`, 'S-keep'))
       api.post.mockResolvedValueOnce(askOk('第二個答案'))
       await mountPanel()
       await send('問題一')
@@ -1014,7 +1050,7 @@ describe('AiAssistantPanel', () => {
 
       it('訊息（含答案與出處按鈕）都保留，下一個問題帶上一次的 session_id 與同樣的 subject', async () => {
         api.post.mockResolvedValueOnce(
-          askWithSegments([seg(LESSON_A, 5, { title: '舊課堂出處' })], '答案一', 'S-same'),
+          askWithSegments([seg(LESSON_A, 5, { title: '舊課堂出處' })], `答案一${CITE_12}`, 'S-same'),
         )
         api.post.mockResolvedValueOnce(askOk('答案二'))
         await mountPanel({ videoName: LESSON_A, videoFiles: [LESSON_A, LESSON_B] })
@@ -1379,7 +1415,7 @@ describe('AiAssistantPanel', () => {
       api.post.mockResolvedValueOnce(
         askWithSegments(
           [seg(LESSON_B, 73, { lesson: '12', title: '折舊方法', start_hms: '1:13:22' })],
-          '答案甲',
+          `答案甲${CITE_12}`,
           's-1',
         ),
       )
@@ -1394,7 +1430,7 @@ describe('AiAssistantPanel', () => {
         { role: 'user', content: '問題甲' },
         {
           role: 'assistant',
-          content: '答案甲',
+          content: `答案甲${CITE_12}`,
           sources: [
             {
               videoFile: LESSON_B,
@@ -1521,7 +1557,7 @@ describe('AiAssistantPanel', () => {
 
     it('離開再回來（unmount 後以同一 store 重新掛載）：對話與 SessionId 都回來', async () => {
       api.post.mockResolvedValueOnce(
-        askWithSegments([seg(LESSON_B, 12, { title: '回來的出處' })], '答案甲', 's-1'),
+        askWithSegments([seg(LESSON_B, 12, { title: '回來的出處' })], `答案甲${CITE_12}`, 's-1'),
       )
       const { pinia } = await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
       await send('問題甲')
