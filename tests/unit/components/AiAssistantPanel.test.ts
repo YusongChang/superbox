@@ -2172,7 +2172,7 @@ describe('AiAssistantPanel', () => {
   })
 
   describe('歷史檢視', () => {
-    const HISTORY_PAYLOAD = { video_name: 'V1', page: 1, per_page: 100, course_seq: 100 }
+    const HISTORY_PAYLOAD = { video_name: 'V1', course_seq: 0, source: 1, page: 1, per_page: 100 }
 
     it('點 ai-history-toggle：post 以 /ai-talk/history 與固定 payload 呼叫，載入中有 ai-history-loading', async () => {
       holdRequests(HISTORY)
@@ -2190,31 +2190,33 @@ describe('AiAssistantPanel', () => {
       expect(wrapper.find(q('ai-history-back')).text()).toBe('返回對話')
     })
 
-    it.each([
-      ['100', 100],
-      ['123_9', 123],
-      ['0', 0],
-    ])('courseSeq 為 %j 時 payload 的 course_seq 為 %j', async (courseSeq, expected) => {
-      await mountPanel({ courseSeq })
-      await click('ai-history-toggle')
-
-      expect(api.post).toHaveBeenCalledWith(HISTORY, {
-        video_name: 'V1',
-        page: 1,
-        per_page: 100,
-        course_seq: expected,
-      })
-    })
-
-    it.each(['abc', '', '_5', 'x_1'])('courseSeq 為 %j（解析不出數字）時 payload 沒有 course_seq', async (courseSeq) => {
-      await mountPanel({ courseSeq })
+    it('videoName 超過 21 字元時 video_name 只取前 21 字元（科目代碼）', async () => {
+      const lesson = 'A6B0A6C012D083E905B01A12000' // 27 字元
+      expect(lesson).toHaveLength(27)
+      await mountPanel({ videoName: lesson })
       await click('ai-history-toggle')
 
       expect(historyCalls()).toHaveLength(1)
-      const payload = historyCalls()[0]![1] as Record<string, unknown>
-      expect(Object.keys(payload).sort()).toEqual(['page', 'per_page', 'video_name'])
-      expect(payload).toEqual({ video_name: 'V1', page: 1, per_page: 100 })
+      expect(historyCalls()[0]![1]).toEqual({
+        video_name: lesson.slice(0, 21),
+        course_seq: 0,
+        source: 1,
+        page: 1,
+        per_page: 100,
+      })
+      expect((historyCalls()[0]![1] as { video_name: string }).video_name).toHaveLength(21)
     })
+
+    it.each(['100', '123_9', '0', 'abc', ''])(
+      'courseSeq prop 為 %j 時不影響 payload：course_seq 固定為 0、source 固定為 1',
+      async (courseSeq) => {
+        await mountPanel({ courseSeq })
+        await click('ai-history-toggle')
+
+        expect(historyCalls()).toHaveLength(1)
+        expect(historyCalls()[0]![1]).toEqual(HISTORY_PAYLOAD)
+      },
+    )
 
     describe('解析與呈現', () => {
       const items: HistoryItem[] = [
@@ -2288,13 +2290,13 @@ describe('AiAssistantPanel', () => {
         ['空陣列', []],
         ['{ list: [] }', { list: [] }],
         ['沒有 list 的物件', {}],
-      ])('回應 data 為 %s：顯示 ai-history-empty「本課堂還沒有問答紀錄」', async (_name, data) => {
+      ])('回應 data 為 %s：顯示 ai-history-empty「本科目還沒有科目問答紀錄」', async (_name, data) => {
         api.post.mockImplementation(async () => historyOk(data))
         await mountPanel()
         await click('ai-history-toggle')
 
         expect(wrapper.find(q('ai-history-empty')).exists()).toBe(true)
-        expect(wrapper.find(q('ai-history-empty')).text()).toBe('本課堂還沒有問答紀錄')
+        expect(wrapper.find(q('ai-history-empty')).text()).toBe('本科目還沒有科目問答紀錄')
         expect(historyItems()).toHaveLength(0)
         expect(wrapper.find(q('ai-history-loading')).exists()).toBe(false)
         expect(wrapper.find(q('ai-history-error')).exists()).toBe(false)
@@ -2552,7 +2554,7 @@ describe('AiAssistantPanel', () => {
         expect(hist).toHaveLength(2)
         expect(historyCalls()[1]).toEqual([
           HISTORY,
-          { video_name: 'V2', page: 1, per_page: 100, course_seq: 100 },
+          { video_name: 'V2', course_seq: 0, source: 1, page: 1, per_page: 100 },
         ])
         hist[1]!.resolve(historyOk([student('V2 的紀錄')]))
         await flushPromises()

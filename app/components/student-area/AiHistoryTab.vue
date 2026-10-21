@@ -24,12 +24,17 @@
                             <span class="column-cell-text">{{ slotProps.data.date }}</span>
                         </template>
                     </Column>
+                    <Column header="類型" style="width: 8%">
+                        <template #body="slotProps">
+                            <Tag :value="typeLabel(slotProps.data)" severity="secondary" />
+                        </template>
+                    </Column>
                     <Column field="course" header="課程" style="width: 20%">
                         <template #body="slotProps">
                             <span class="column-cell-text">{{ slotProps.data.course }}</span>
                         </template>
                     </Column>
-                    <Column field="question" header="最後提問" style="width: 35%">
+                    <Column field="question" header="最後提問" style="width: 30%">
                         <template #body="slotProps">
                             <span class="column-cell-text">{{ slotProps.data.question }}</span>
                         </template>
@@ -52,6 +57,10 @@ label="詳情" size="small" outlined class="view-btn"
                             <div class="card-row">
                                 <span class="card-label">提問時間</span>
                                 <span class="card-value">{{ item.date }}</span>
+                            </div>
+                            <div class="card-row">
+                                <span class="card-label">類型</span>
+                                <Tag :value="typeLabel(item)" severity="secondary" />
                             </div>
                             <div class="card-row">
                                 <span class="card-label">課程</span>
@@ -89,6 +98,7 @@ v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
 v-model:visible="dialogVisible" :header="dialogTitle" modal class="ai-dialog"
             :style="{ width: '50rem' }" :breakpoints="{ '768px': '90vw' }" :draggable="false">
             <div v-if="selectedItem" class="dialog-meta">
+                <Tag :value="typeLabel(selectedItem)" severity="secondary" />
                 <Tag :value="selectedItem.course" severity="secondary" />
                 <span class="dialog-date">{{ selectedItem.date }}</span>
             </div>
@@ -174,6 +184,9 @@ const dialogTitle = computed(() =>
     selectedItem.value ? `AI 問答紀錄 — ${selectedItem.value.course}` : 'AI 問答紀錄'
 )
 
+// 類型標籤：source 1 為科目問答，其餘（含舊版後端未回傳）為影片問答
+const typeLabel = (item: AiInteraction): string => (item.source === 1 ? '科目' : '影片')
+
 // 格式化日期函數 (YYYY-MM-DD)
 const formatDate = (date: Date): string => {
     const d = new Date(date)
@@ -193,10 +206,12 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
             per_page: number
             start_date?: string
             end_date?: string
-            search_condition?: string[]
+            search_condition?: { video_name: string[]; course_seq: number }[]
+            source: 'all'
         } = {
             page: currentPage.value,
-            per_page: rowsPerPage.value
+            per_page: rowsPerPage.value,
+            source: 'all' // 影片與科目問答合併列出
         }
 
         if (start) {
@@ -209,6 +224,11 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
         // 關鍵字模糊匹配搜尋條件
         if (keyword) {
             const searchConditions = courseCache.getCourseSearchConditionsByKeyword(keyword)
+            // 科目名稱符合者，另加一筆科目問答條件（科目問答的 course_seq 為 0）
+            const subjectStrings = courseCache.getSubjectStringsByKeyword(keyword)
+            if (subjectStrings.length > 0) {
+                searchConditions.push({ video_name: subjectStrings, course_seq: 0 })
+            }
             if (searchConditions.length > 0) {
                 payload.search_condition = searchConditions
             }
@@ -224,21 +244,33 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
             const list: ApiAiTalkListItem[] = Array.isArray(dataObj) ? dataObj : (dataObj?.list || [])
             const pagination = response.data.pagination || (dataObj && !Array.isArray(dataObj) ? dataObj.pagination : undefined)
 
+            // 只過濾影片問答（source 0）；科目問答（source 1）不在影片快取內，一律保留
             const filteredList = list.filter((item: ApiAiTalkListItem) => {
+                if (item.source === 1) return true
                 return courseCache.getNames(item.course_seq, item.video_name)
             })
 
-            historyList.value = filteredList.map((item: ApiAiTalkListItem) => ({
-                id: `${item.course_seq}_${item.video_name}`, // 使用複合鍵確保唯一性
-                videoFile: item.video_name,  // 影片編碼(檔名)
-                date: item.last_question_time || '',
-                interactionDate: item.last_question_time ? (item.last_question_time as string).split(' ')[0] : '',
-                course: (courseCache.getNames(item.course_seq, item.video_name)?.lesson || progressCache.getCourseName(item.course_seq, item.video_name) || item.course_name || item.video_name).replace(/;/g, ' '),
-                question: item.last_question || '',
-                question_count: item.question_count || 0,
-                messages: [] // 點擊詳情時再讀取
-            }))
-            const filteredCount = list.length - filteredList.length
+            historyList.value = filteredList.map((item: ApiAiTalkListItem): AiInteraction => {
+                const source: 0 | 1 = item.source === 1 ? 1 : 0 // 舊版後端沒有 source，視為影片問答
+                const courseSeq = source === 1 ? 0 : item.course_seq
+                const course = source === 1
+                    ? (courseCache.getSubjectName(item.video_name) || item.video_name)
+                    : (courseCache.getNames(item.course_seq, item.video_name)?.lesson || progressCache.getCourseName(item.course_seq, item.video_name) || item.course_name || item.video_name)
+                return {
+                    id: `${source}_${courseSeq}_${item.video_name}`, // 含 source 的複合鍵，科目編碼不會與影片衝突
+                    source,
+                    courseSeq,
+                    videoFile: item.video_name,  // 影片編碼(檔名)；科目問答為科目編碼
+                    date: item.last_question_time || '',
+                    interactionDate: item.last_question_time ? (item.last_question_time as string).split(' ')[0] : '',
+                    course: course.replace(/;/g, ' '),
+                    question: item.last_question || '',
+                    question_count: item.question_count || 0,
+                    messages: [] // 點擊詳情時再讀取
+                }
+            })
+            const filteredCount = list.filter((item: ApiAiTalkListItem) => item.source !== 1).length
+                - filteredList.filter((item: ApiAiTalkListItem) => item.source !== 1).length
             totalRecords.value = Math.max(0, (pagination?.total || 0) - filteredCount)
             currentPage.value = pagination?.current_page || 1
         } else {
@@ -253,31 +285,16 @@ const fetchHistoryList = async (start: Date | null, end: Date | null, keyword: s
 }
 
 // 取得單一對話詳情 API
-const fetchHistoryDetail = async (courseSeq: number | string, videoFile: string) => {
+const fetchHistoryDetail = async (source: 0 | 1, courseSeq: number, videoFile: string) => {
     loadingDetail.value = true
     try {
-        const payload: {
-            video_name: string
-            page: number
-            per_page: number
-            course_seq?: number
-        } = {
+        // 科目問答：video_name 為科目編碼、course_seq 固定 0
+        const payload = {
             video_name: videoFile,
+            course_seq: source === 1 ? 0 : courseSeq,
+            source,
             page: dialogCurrentPage.value,
             per_page: dialogRowsPerPage.value
-        }
-        // 如果後端需要 course_seq 則傳入，根據 ui/aiAnswerHistoryDetail.md 正確性可能只需 video_name
-        if (courseSeq && typeof courseSeq === 'number') {
-            payload.course_seq = courseSeq
-        } else if (typeof courseSeq === 'string' && courseSeq.includes('_')) {
-            // 從複合 ID 還原數字 ID (如果是複合 ID 的話)
-            const idParts = (courseSeq as string).split('_')
-            if (idParts.length > 0 && idParts[0]) {
-                const realSeq = parseInt(idParts[0])
-                if (!isNaN(realSeq)) {
-                    payload.course_seq = realSeq
-                }
-            }
         }
 
         const response = await api.post<ApiAiHistoryResponse>('/ai-talk/history', payload)
@@ -324,7 +341,7 @@ async function openDialog(item: AiInteraction) {
     selectedItem.value.messages = []
 
     // 從 API 取得對話詳情
-    const messages = await fetchHistoryDetail(item.id, item.videoFile)
+    const messages = await fetchHistoryDetail(item.source === 1 ? 1 : 0, Number(item.courseSeq ?? 0), item.videoFile)
 
     // 如果對話框未關閉，且點擊的仍是同一筆，則更新內容
     if (selectedItem.value && selectedItem.value.id === item.id) {
@@ -342,7 +359,11 @@ const onDialogPageChange = async (event: PaginatorPageEvent) => {
 
     if (!selectedItem.value) return
 
-    const messages = await fetchHistoryDetail(selectedItem.value.id, selectedItem.value.videoFile)
+    const messages = await fetchHistoryDetail(
+        selectedItem.value.source === 1 ? 1 : 0,
+        Number(selectedItem.value.courseSeq ?? 0),
+        selectedItem.value.videoFile
+    )
     if (selectedItem.value) {
         selectedItem.value.messages = messages
     }

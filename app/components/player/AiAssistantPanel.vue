@@ -127,7 +127,7 @@
         >
           返回對話
         </button>
-        <span class="ai-panel__history-title">本課堂的歷史問答</span>
+        <span class="ai-panel__history-title">本科目的科目問答歷史</span>
       </div>
 
       <div class="ai-panel__content">
@@ -159,7 +159,7 @@
         <EmptyState
           v-else-if="historyItems.length === 0"
           data-testid="ai-history-empty"
-          title="本課堂還沒有問答紀錄"
+          title="本科目還沒有科目問答紀錄"
           icon="pi pi-comments"
         />
 
@@ -206,7 +206,7 @@ import type {
 /**
  * 看課頁右側的 AI 助教面板（取代舊的 AI 助教彈窗）
  *
- * - 發問打 /qa/askSubject（請求欄位 SessionId）；歷史檢視仍用 /ai-talk/history。
+ * - 發問打 /qa/askSubject（請求欄位 SessionId）；歷史檢視用 /ai-talk/history（source: 1）讀取本科目的科目問答紀錄。
  * - 面板的開關由父層用 v-show 控制；被隱藏時對話與 session 原樣保留，
  *   只有「新對話」與科目改變（videoName 前 21 碼）會重設；
  * - 對話與 SessionId 以科目為單位，透過 useAiConversationStore 在元件重新掛載、重新整理後保留：
@@ -552,19 +552,14 @@ const handleInputEnter = (event: KeyboardEvent) => {
 }
 
 // --- 歷史 ---
-const buildHistoryPayload = () => {
-  const payload: { video_name: string; page: number; per_page: number; course_seq?: number } = {
-    video_name: props.videoName,
-    page: 1,
-    per_page: 100,
-  }
-  // courseSeq 可能是複合 ID（例如 "123_9"），取底線前的數字；無法解析時不帶 course_seq
-  const seq = Number.parseInt(String(props.courseSeq).split('_')[0] ?? '', 10)
-  if (Number.isFinite(seq)) {
-    payload.course_seq = seq
-  }
-  return payload
-}
+// 科目問答歷史：以科目編碼（videoName 前 21 碼）查詢，course_seq 固定 0
+const buildHistoryPayload = () => ({
+  video_name: subjectCode.value,
+  course_seq: 0,
+  source: 1,
+  page: 1,
+  per_page: 100,
+})
 
 const fetchHistory = async () => {
   const seq = ++historySeq

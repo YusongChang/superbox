@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { API_TIMEOUT, MAX_BULK_CONCURRENCY } from '~/utils/apiPolicy'
 import type { ApiCourse } from '~/types'
+import { compressionUtils } from '~/utils/compression'
 
 const mockPost = vi.fn()
 
@@ -341,5 +342,79 @@ describe('useCourseCache 首次同步並發限制', () => {
       await settleInFlightAndAssertAborted(p)
       expect(courseCacheKeys().some((k) => k.endsWith('undefined'))).toBe(false)
     })
+  })
+})
+
+describe('useCourseCache.getSubjectName', () => {
+  const CODE_A = 'A6B0A6C012D083E905B01'
+  const CODE_B = 'A6B0A6C012D083E905B02'
+  const CODE_DUP = 'A6B0A6C012D083E905B03'
+
+  let cache: Awaited<ReturnType<typeof load>>['cache']
+
+  const seed = (courseList: unknown) =>
+    compressionUtils.set(CACHE_KEY, { videos: [], courseList } as never)
+
+  beforeEach(async () => {
+    localStorage.clear()
+    const loaded = await load()
+    cache = loaded.cache
+    loaded.auth.token = 'test-token'
+    loaded.auth.user = { studentpid: STUDENT_PID, check: STUDENT_PID } as never
+    loaded.auth.website = 'superbox'
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('找到：回傳 subject_string 相符之科目的 subject_sname（跨班級也能找）', () => {
+    seed([
+      { seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: '會計學;王老師' }] },
+      { seq: 1002, name: '乙班', subjects: [{ subject_string: CODE_B, subject_sname: '民法;李老師' }] },
+    ])
+
+    expect(cache.getSubjectName(CODE_A)).toBe('會計學;王老師')
+    expect(cache.getSubjectName(CODE_B)).toBe('民法;李老師')
+  })
+
+  it('找不到：代碼不在任何班級的科目中時回傳 null', () => {
+    seed([{ seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: '會計學' }] }])
+
+    expect(cache.getSubjectName(CODE_B)).toBeNull()
+  })
+
+  it('比對為完全相等：前綴或大小寫不同都不算找到', () => {
+    seed([{ seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_A, subject_sname: '會計學' }] }])
+
+    expect(cache.getSubjectName(CODE_A.slice(0, 10))).toBeNull()
+    expect(cache.getSubjectName(CODE_A.toLowerCase())).toBeNull()
+    expect(cache.getSubjectName(CODE_A + 'X')).toBeNull()
+  })
+
+  it('沒有任何快取、班級沒有科目、或 subjects 缺漏時回傳 null 且不拋出例外', () => {
+    expect(cache.getSubjectName(CODE_A)).toBeNull()
+
+    seed([])
+    expect(cache.getSubjectName(CODE_A)).toBeNull()
+
+    seed([{ seq: 1001, name: '甲班', subjects: [] }, { seq: 1002, name: '乙班' }])
+    expect(cache.getSubjectName(CODE_A)).toBeNull()
+  })
+
+  it('舊版陣列結構的快取回傳 null', () => {
+    compressionUtils.set(CACHE_KEY, [] as never)
+
+    expect(cache.getSubjectName(CODE_A)).toBeNull()
+  })
+
+  it('同一科目出現在多個班級時回傳其名稱', () => {
+    seed([
+      { seq: 1001, name: '甲班', subjects: [{ subject_string: CODE_DUP, subject_sname: '刑法;張老師' }] },
+      { seq: 1002, name: '乙班', subjects: [{ subject_string: CODE_DUP, subject_sname: '刑法;張老師' }] },
+    ])
+
+    expect(cache.getSubjectName(CODE_DUP)).toBe('刑法;張老師')
   })
 })

@@ -42,6 +42,7 @@ export interface UseCourseCacheReturn {
   getNames: (courseSeq: number | string, videoName: string) => { courseName: string; lesson: string; is_expire: number } | null
   getCourseList: () => CachedCourseItem[]
   getSubjectStringsByKeyword: (keyword: string) => string[]
+  getSubjectName: (subjectString: string) => string | null
   getCourseSearchConditionsByKeyword: (keyword: string) => { video_name: string[]; course_seq: number }[]
   clearCache: () => void
 }
@@ -277,6 +278,15 @@ export const useCourseCache = (): UseCourseCacheReturn => {
     return result
   }
 
+  // 以科目編碼查科目名稱（科目問答列表用）；找不到回傳 null
+  const getSubjectName = (subjectString: string): string | null => {
+    for (const c of getCourseList()) {
+      const found = (c.subjects || []).find(s => s.subject_string === subjectString)
+      if (found) return found.subject_sname
+    }
+    return null
+  }
+
   /**
    * 根據中文關鍵字模糊匹配快取影片資訊，回傳 AI 問答搜尋條件陣列
    * 比對快取 videos 中的課程中文(課堂名稱)（lesson）或課程全名(班級名稱)（courseName）
@@ -329,6 +339,7 @@ export const useCourseCache = (): UseCourseCacheReturn => {
     getNames,
     getCourseList,
     getSubjectStringsByKeyword,
+    getSubjectName,
     getCourseSearchConditionsByKeyword,
     clearCache: clearCourseCache
   }

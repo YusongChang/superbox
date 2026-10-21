@@ -102,8 +102,12 @@ export interface AiMessage {
 
 /** AI 問答紀錄項目 */
 export interface AiInteraction {
-    id: number | string // 選課序 或 複合鍵 (course_seq + video_name)
-    videoFile: string // 影片編碼(檔名)
+    id: number | string // 複合鍵 (source + course_seq + video_name)
+    /** 0 影片問答、1 科目問答；未提供視為 0 */
+    source?: 0 | 1
+    /** 選課序（科目問答為 0） */
+    courseSeq?: number
+    videoFile: string // 影片編碼(檔名)；科目問答時為科目編碼
     /** 提問時間（完整時間戳） */
     date: string
     /** 互動日期（用於篩選，格式：YYYY-MM-DD） */
@@ -365,6 +369,8 @@ export interface ApiPlayRecordListResponse {
 
 /** AI 提問歷史列表項目 (API: /ai-talk/list) */
 export interface ApiAiTalkListItem {
+    /** 0 影片問答、1 科目問答；舊版後端不回傳，視為 0 */
+    source?: 0 | 1
     course_seq: number
     video_name: string
     course_name?: string
