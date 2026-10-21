@@ -102,14 +102,14 @@
         placeholder="請輸入您的問題..."
         aria-label="向 AI 助教提問"
         autocomplete="off"
-        :readonly="isSending"
+        :readonly="isSending || subjectCode === ''"
         @keydown.enter="handleInputEnter"
       >
       <button
         type="button"
         data-testid="ai-send"
         class="ai-panel__send"
-        :disabled="isSending"
+        :disabled="isSending || subjectCode === ''"
         @click="sendQuestion"
       >
         發送
@@ -191,6 +191,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useUiStore } from '~/stores/ui'
+import { useAuthStore } from '~/stores/auth'
 import { API_TIMEOUT } from '~/utils/apiPolicy'
 import { useAiConversationStore } from '~/stores/aiConversation'
 import type {
@@ -208,8 +209,16 @@ import type {
  * - 面板的開關由父層用 v-show 控制；被隱藏時對話與 session 原樣保留，
  *   只有「新對話」與科目改變（videoName 前 21 碼）會重設；
  * - 對話與 SessionId 以科目為單位，透過 useAiConversationStore 在元件重新掛載、重新整理後保留：
- *   掛載時若儲存的是同一科目就還原，換成另一科目則開新對話（新 SessionId）。
+ *   掛載時若儲存的是同一科目、同一位學生（studentpid）且未滿 24 小時就還原，否則開新對話（新 SessionId）。
  *   同科目換課堂保留對話，只關閉歷史檢視（歷史是每堂課各自的）與切換課堂確認窗。
+ * - 存檔綁定學生：只有目前登入者就是對話所屬者時才存，晚到的回覆不會存到後來登入的學生名下；
+ *   提問與每則回答加入後立即存檔（不靠 watch），面板卸載後才回來的回覆也會存到。
+ *   掛載時影片名稱尚未確定（科目為空）則等科目出現再還原，期間不存檔、不能發問，不會覆蓋已儲存的對話；
+ *   科目變回空字串時只暫停（不重設、不存檔），同一科目再出現就還原，不會清掉對話。
+ * - 寫入者代號：每次還原時向儲存區領一個代號（claimWriter），只有最後領取者才能存檔；
+ *   被較新的面板（重新掛載、其他科目頁）取代後，舊面板晚到的回覆不會蓋掉已儲存的對話。
+ * - 還原不會更新存檔時間，24 小時從最後一則訊息算起；掛載到另一個科目且沒有該科目的紀錄時，
+ *   會以空對話取代儲存區裡舊科目的紀錄（A→B 不提問→A 是全新對話）。
  * - 關閉由本元件呼叫 uiStore.closeAiPanel()，不使用 emit。
  * - 發問與歷史各有一組序號計數器：重設、離開歷史檢視、重試時遞增，
  *   較舊的回應回來時序號已不相符，直接丟棄，不得蓋掉較新的畫面。
@@ -266,6 +275,7 @@ const ASK_FAILED = '抱歉，請稍後再嘗試發問。'
 
 const uiStore = useUiStore()
 const conversationStore = useAiConversationStore()
+const authStore = useAuthStore()
 const api = useBackendApi()
 
 // --- marked 設定（與舊彈窗相同） ---
@@ -394,8 +404,25 @@ const scrollToBottom = () => {
 /** 還原完成前不得存檔，否則初始只有問候語的狀態會蓋掉已儲存的對話 */
 let restored = false
 
-/** 把目前的對話（不含問候語）存到儲存區 */
+/** 目前登入學生的身分證字號（去空白、轉大寫）；未登入為空字串 */
+const currentOwner = computed(() =>
+  String(authStore.user?.studentpid ?? '')
+    .trim()
+    .toUpperCase(),
+)
+
+/** 目前這段對話所屬的學生；嘗試還原與重設時才更新，晚到的回覆據此判斷是否還屬於目前登入者 */
+let conversationOwner = ''
+
+/** 本面板的寫入者代號；還原時領取，之後被別的面板領走就不再有存檔權 */
+let writerId = 0
+
+/** 把目前的對話（不含問候語）存到儲存區；未還原、科目或學生為空、登入者已換人、或已不是寫入者時不存 */
 const persistConversation = () => {
+  if (!restored) return
+  if (!conversationStore.isWriter(writerId)) return
+  if (subjectCode.value === '' || currentOwner.value === '') return
+  if (currentOwner.value !== conversationOwner) return
   const stored: StoredAiMessage[] = messages.value
     .filter((message) => !message.isGreeting)
     .map((message) => {
@@ -403,39 +430,68 @@ const persistConversation = () => {
       if (message.sources && message.sources.length > 0) item.sources = message.sources
       return item
     })
-  conversationStore.save(subjectCode.value, sessionId.value, stored)
+  conversationStore.save(subjectCode.value, conversationOwner, sessionId.value, stored)
 }
 
-// localStorage 在 SSR 時看不到，所以掛載後才還原；只有同一科目才會取得內容
-onMounted(() => {
-  const saved = conversationStore.conversationFor(subjectCode.value)
-  if (saved && saved.messages.length > 0) {
-    messages.value = [
-      createGreeting(),
-      ...saved.messages.map((item): PanelMessage => {
-        const message: PanelMessage = createMessage(item.role, item.content)
-        if (item.sources && item.sources.length > 0) message.sources = item.sources
-        return message
-      }),
-    ]
-    sessionId.value = saved.sessionId
-    scrollToBottom()
+/** 還原儲存的對話（同科目、同學生、未過期才有內容）；無論結果如何，之後即可存檔 */
+const tryRestore = () => {
+  writerId = conversationStore.claimWriter()
+  conversationOwner = currentOwner.value
+  try {
+    const saved = conversationStore.conversationFor(subjectCode.value, currentOwner.value)
+    if (!saved) {
+      // 儲存區裡是另一個科目的紀錄：以空對話取代，免得離開再回到那一科時還原出舊對話
+      if (
+        subjectCode.value !== '' &&
+        conversationOwner !== '' &&
+        conversationStore.subject !== '' &&
+        conversationStore.subject !== subjectCode.value
+      ) {
+        conversationStore.save(subjectCode.value, conversationOwner, null, [])
+      }
+    } else if (saved.messages.length > 0) {
+      messages.value = [
+        createGreeting(),
+        ...saved.messages.map((item): PanelMessage => {
+          const message: PanelMessage = createMessage(item.role, item.content)
+          if (item.sources && item.sources.length > 0) message.sources = item.sources
+          return message
+        }),
+      ]
+      sessionId.value = saved.sessionId
+      scrollToBottom()
+    }
+  } finally {
+    restored = true
   }
-  restored = true
+}
+
+// localStorage 在 SSR 時看不到，所以掛載後才還原；科目還沒確定（影片名稱未到）時等科目出現再還原
+onMounted(() => {
+  if (subjectCode.value !== '') tryRestore()
 })
 
-// 訊息增加（提問、回答、失敗訊息）或 SessionId 改變時存檔；被丟棄的過期回應不會被加入，也就不會存
-watch([() => messages.value.length, sessionId], () => {
-  if (restored) persistConversation()
+// 登入者較晚才有值（掛載時 user 還沒載入）：對話還只有問候語就補做還原，否則改記到目前的學生，
+// 避免整段對話都不存檔
+watch(currentOwner, (owner, oldOwner) => {
+  if (oldOwner !== '' || owner === '' || conversationOwner !== '') return
+  if (!restored) return
+  if (messages.value.length === 1 && messages.value[0]?.isGreeting) {
+    tryRestore()
+  } else {
+    conversationOwner = owner
+  }
 })
 
 // --- 發問 ---
 const sendQuestion = async () => {
   const question = inputValue.value.trim()
-  if (!question || isSending.value) return
+  if (!question || isSending.value || subjectCode.value === '') return
 
   const seq = askSeq
   messages.value.push(createMessage('user', question))
+  // 存檔只在明確的時間點進行（不靠 watch），面板之後卸載也不會漏掉
+  persistConversation()
   inputValue.value = ''
   isSending.value = true
 
@@ -475,10 +531,13 @@ const sendQuestion = async () => {
     const sources = hasAnswer ? parseSources(data.segments) : []
     if (sources.length > 0) answerMessage.sources = sources
     messages.value.push(answerMessage)
+    // 立即存檔：面板已卸載（watch 已停止）時回來的回覆也要存到
+    persistConversation()
   } catch (error: unknown) {
     if (seq !== askSeq) return
     console.error('AI 助教發問失敗:', error)
     messages.value.push(createMessage('assistant', ASK_FAILED))
+    persistConversation()
   } finally {
     // 只解除自己這一次發問的狀態；重設時已經解除過，舊回應不能動到新發問的狀態
     if (seq === askSeq) {
@@ -578,7 +637,15 @@ const resetConversation = () => {
   isSending.value = false
   leaveHistory()
   // 清掉儲存的對話；科目改變時此處的 subjectCode 已是新科目，等於以空對話取代舊科目的紀錄
-  conversationStore.save(subjectCode.value, null, [])
+  conversationOwner = currentOwner.value
+  if (
+    restored &&
+    conversationStore.isWriter(writerId) &&
+    subjectCode.value !== '' &&
+    conversationOwner !== ''
+  ) {
+    conversationStore.save(subjectCode.value, conversationOwner, null, [])
+  }
 }
 
 // 關閉後把焦點還給頂部列開啟面板的 AI助教 按鈕（面板被隱藏時，× 上的焦點會掉到 body）；
@@ -595,8 +662,23 @@ const handleClose = async () => {
 }
 
 // 科目改變：上一科的對話與歷史都不能留在新科目裡
-watch(subjectCode, () => {
+// 例外：掛載時科目還是空的，第一次出現科目是還原，不是重設（也不得用空對話蓋掉已儲存的對話）
+watch(subjectCode, (code, oldCode) => {
   closeConfirm()
+  // 科目暫時變空：只暫停（不重設、不存檔），同一科目再出現時還原
+  if (code === '') {
+    restored = false
+    return
+  }
+  if (oldCode === '' && !restored) {
+    // 空科目期間畫面上可能還留著前一科的對話與進行中的發問，先清乾淨再還原
+    askSeq++
+    messages.value = [createGreeting()]
+    sessionId.value = null
+    isSending.value = false
+    tryRestore()
+    return
+  }
   resetConversation()
 })
 

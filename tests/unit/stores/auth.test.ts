@@ -58,14 +58,16 @@ describe('Auth Store', () => {
 
   it('登出時清除 AI 對話', () => {
     const aiStore = useAiConversationStore()
-    aiStore.save('SUBJ-A', 'sess-1', [{ role: 'user', content: '你好' }])
-    expect(aiStore.conversationFor('SUBJ-A')).not.toBeNull()
+    aiStore.save('SUBJ-A', 'user-1', 'sess-1', [{ role: 'user', content: '你好' }])
+    expect(aiStore.conversationFor('SUBJ-A', 'user-1')).not.toBeNull()
     const store = useAuthStore()
 
     store.logout()
 
-    expect(aiStore.conversationFor('SUBJ-A')).toBeNull()
+    expect(aiStore.conversationFor('SUBJ-A', 'user-1')).toBeNull()
     expect(aiStore.subject).toBe('')
+    expect(aiStore.owner).toBe('')
+    expect(aiStore.savedAt).toBe(0)
     expect(aiStore.sessionId).toBeNull()
     expect(aiStore.messages).toEqual([])
   })
