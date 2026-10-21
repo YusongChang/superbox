@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import axios from 'axios'
 import { useAuthStore } from '~/stores/auth'
 import { useCurrentSubjectStore } from '~/stores/currentSubject'
+import { useAiConversationStore } from '~/stores/aiConversation'
 
 vi.mock('axios')
 
@@ -53,6 +54,20 @@ describe('Auth Store', () => {
 
     expect(subjectStore.classId).toBe('')
     expect(subjectStore.subjectId).toBe('')
+  })
+
+  it('登出時清除 AI 對話', () => {
+    const aiStore = useAiConversationStore()
+    aiStore.save('SUBJ-A', 'sess-1', [{ role: 'user', content: '你好' }])
+    expect(aiStore.conversationFor('SUBJ-A')).not.toBeNull()
+    const store = useAuthStore()
+
+    store.logout()
+
+    expect(aiStore.conversationFor('SUBJ-A')).toBeNull()
+    expect(aiStore.subject).toBe('')
+    expect(aiStore.sessionId).toBeNull()
+    expect(aiStore.messages).toEqual([])
   })
 
   describe('分站分配與防範導引至第 7 站', () => {

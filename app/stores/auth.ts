@@ -4,6 +4,7 @@ import type { User, AssignSiteResponse, HeartbeatResponse, ApiAppConfig } from '
 import { useCourseStore } from '~/stores/course'
 import { useSpeedStore } from '~/stores/speed'
 import { useCurrentSubjectStore } from '~/stores/currentSubject'
+import { useAiConversationStore } from '~/stores/aiConversation'
 import { useUiStore } from '~/stores/ui'
 import { clearCourseCache } from '~/composables/useCourseCache'
 import { clearFavoriteCache } from '~/composables/useFavoriteCache'
@@ -387,6 +388,9 @@ export const useAuthStore = defineStore('auth', () => {
 
     // 清除當前課程 / 科目選擇
     useCurrentSubjectStore().clear()
+
+    // 清除 AI 助教對話紀錄
+    useAiConversationStore().clear()
   }
 
   return {

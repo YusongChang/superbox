@@ -192,7 +192,14 @@ import EmptyState from '~/components/ui/EmptyState.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useUiStore } from '~/stores/ui'
 import { API_TIMEOUT } from '~/utils/apiPolicy'
-import type { AiAssistantMessage, ApiAiHistoryMessageItem, ApiAiHistoryResponse } from '~/types'
+import { useAiConversationStore } from '~/stores/aiConversation'
+import type {
+  AiAssistantMessage,
+  AiSource,
+  ApiAiHistoryMessageItem,
+  ApiAiHistoryResponse,
+  StoredAiMessage,
+} from '~/types'
 
 /**
  * 看課頁右側的 AI 助教面板（取代舊的 AI 助教彈窗）
@@ -200,6 +207,8 @@ import type { AiAssistantMessage, ApiAiHistoryMessageItem, ApiAiHistoryResponse 
  * - 發問打 /qa/askSubject（請求欄位 SessionId）；歷史檢視仍用 /ai-talk/history。
  * - 面板的開關由父層用 v-show 控制；被隱藏時對話與 session 原樣保留，
  *   只有「新對話」與科目改變（videoName 前 21 碼）會重設；
+ * - 對話與 SessionId 以科目為單位，透過 useAiConversationStore 在元件重新掛載、重新整理後保留：
+ *   掛載時若儲存的是同一科目就還原，換成另一科目則開新對話（新 SessionId）。
  *   同科目換課堂保留對話，只關閉歷史檢視（歷史是每堂課各自的）與切換課堂確認窗。
  * - 關閉由本元件呼叫 uiStore.closeAiPanel()，不使用 emit。
  * - 發問與歷史各有一組序號計數器：重設、離開歷史檢視、重試時遞增，
@@ -239,17 +248,8 @@ interface AskSubjectResponse {
   message?: string
 }
 
-/** 助教回答附帶的出處 */
-interface AiSource {
-  videoFile: string
-  lesson: string
-  title: string
-  seconds: number
-  timeText: string
-}
-
-/** 對話訊息；只有助教的回答可能帶出處 */
-type PanelMessage = AiAssistantMessage & { sources?: AiSource[] }
+/** 對話訊息；只有助教的回答可能帶出處；isGreeting 標記問候語（不存入儲存區） */
+type PanelMessage = AiAssistantMessage & { sources?: AiSource[]; isGreeting?: boolean }
 
 /** 歷史檢視中的一則訊息 */
 interface HistoryItem {
@@ -265,6 +265,7 @@ const EMPTY_ANSWER = '抱歉，我無法回答這個問題。'
 const ASK_FAILED = '抱歉，請稍後再嘗試發問。'
 
 const uiStore = useUiStore()
+const conversationStore = useAiConversationStore()
 const api = useBackendApi()
 
 // --- marked 設定（與舊彈窗相同） ---
@@ -292,7 +293,10 @@ const createMessage = (role: AiAssistantMessage['role'], content: string): AiAss
   content,
   timestamp: new Date(),
 })
-const createGreeting = () => createMessage('assistant', GREETING)
+const createGreeting = (): PanelMessage => ({
+  ...createMessage('assistant', GREETING),
+  isGreeting: true,
+})
 
 const messages = ref<PanelMessage[]>([createGreeting()])
 
@@ -385,6 +389,45 @@ const scrollToBottom = () => {
     }
   })
 }
+
+// --- 對話保存 ---
+/** 還原完成前不得存檔，否則初始只有問候語的狀態會蓋掉已儲存的對話 */
+let restored = false
+
+/** 把目前的對話（不含問候語）存到儲存區 */
+const persistConversation = () => {
+  const stored: StoredAiMessage[] = messages.value
+    .filter((message) => !message.isGreeting)
+    .map((message) => {
+      const item: StoredAiMessage = { role: message.role, content: message.content }
+      if (message.sources && message.sources.length > 0) item.sources = message.sources
+      return item
+    })
+  conversationStore.save(subjectCode.value, sessionId.value, stored)
+}
+
+// localStorage 在 SSR 時看不到，所以掛載後才還原；只有同一科目才會取得內容
+onMounted(() => {
+  const saved = conversationStore.conversationFor(subjectCode.value)
+  if (saved && saved.messages.length > 0) {
+    messages.value = [
+      createGreeting(),
+      ...saved.messages.map((item): PanelMessage => {
+        const message: PanelMessage = createMessage(item.role, item.content)
+        if (item.sources && item.sources.length > 0) message.sources = item.sources
+        return message
+      }),
+    ]
+    sessionId.value = saved.sessionId
+    scrollToBottom()
+  }
+  restored = true
+})
+
+// 訊息增加（提問、回答、失敗訊息）或 SessionId 改變時存檔；被丟棄的過期回應不會被加入，也就不會存
+watch([() => messages.value.length, sessionId], () => {
+  if (restored) persistConversation()
+})
 
 // --- 發問 ---
 const sendQuestion = async () => {
@@ -534,6 +577,8 @@ const resetConversation = () => {
   inputValue.value = ''
   isSending.value = false
   leaveHistory()
+  // 清掉儲存的對話；科目改變時此處的 subjectCode 已是新科目，等於以空對話取代舊科目的紀錄
+  conversationStore.save(subjectCode.value, null, [])
 }
 
 // 關閉後把焦點還給頂部列開啟面板的 AI助教 按鈕（面板被隱藏時，× 上的焦點會掉到 body）；

@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import AiAssistantPanel from '~/components/player/AiAssistantPanel.vue'
 import { useUiStore } from '~/stores/ui'
+import { useAiConversationStore } from '~/stores/aiConversation'
+import type { StoredAiMessage } from '~/types'
 import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 // === 依賴的模擬 ===
@@ -111,8 +113,8 @@ describe('AiAssistantPanel', () => {
     return pending
   }
 
-  const mountPanel = async (props: Record<string, unknown> = {}) => {
-    const pinia = createPinia()
+  const mountPanel = async (props: Record<string, unknown> = {}, existingPinia?: Pinia) => {
+    const pinia = existingPinia ?? createPinia()
     setActivePinia(pinia)
     wrapper = mount(AiAssistantPanel, {
       props: {
@@ -129,7 +131,7 @@ describe('AiAssistantPanel', () => {
       },
     })
     await flushPromises()
-    return { w: wrapper, ui: useUiStore() }
+    return { w: wrapper, ui: useUiStore(), pinia }
   }
 
   const click = async (id: string) => {
@@ -170,6 +172,7 @@ describe('AiAssistantPanel', () => {
   const historyCalls = () => api.post.mock.calls.filter((call) => call[0] === HISTORY)
 
   beforeEach(() => {
+    localStorage.clear()
     api.post.mockReset()
     api.get.mockReset()
     confirmRequire.mockReset()
@@ -1230,6 +1233,338 @@ describe('AiAssistantPanel', () => {
       api.post.mockImplementation(async () => askOk('第二個答案'))
       await send('問題二')
       expect(askCalls().at(-1)![1]).toMatchObject({ question: '問題二', SessionId: 'S1' })
+    })
+  })
+
+  describe('對話保存與還原（依科目）', () => {
+    const SUBJECT = 'A6B0A6C012D083E905B01'
+    const LESSON_A = 'A6B0A6C012D083E905B01A12000'
+    const LESSON_B = 'A6B0A6C012D083E905B01A13000'
+    const OTHER_LESSON = 'A6B0A6C012D083E905B02A12000'
+    const OTHER_SUBJECT = 'A6B0A6C012D083E905B02'
+    const FILES = [LESSON_A, LESSON_B]
+
+    const storedSource = {
+      videoFile: LESSON_B,
+      lesson: '5',
+      title: '存檔的出處',
+      seconds: 90,
+      timeText: '0:01:30',
+    }
+
+    const storedConversation = (): StoredAiMessage[] => [
+      { role: 'user', content: '舊問題' },
+      { role: 'assistant', content: '舊答案', sources: [storedSource] },
+      { role: 'user', content: '舊問題二' },
+      { role: 'assistant', content: '舊答案二' },
+    ]
+
+    /** 先把對話放進 store，再掛載面板（模擬從 localStorage 還原後進入頁面） */
+    const seedAndMount = async (
+      subject: string,
+      sessionId: string | null,
+      stored: StoredAiMessage[],
+      props: Record<string, unknown> = {},
+    ) => {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      useAiConversationStore().save(subject, sessionId, stored)
+      return mountPanel({ videoFiles: FILES, ...props }, pinia)
+    }
+
+    it('掛載時 store 有同科目對話：先顯示問候語，再依序顯示儲存的使用者與助教氣泡', async () => {
+      await seedAndMount(SUBJECT, 'S-saved', storedConversation(), { videoName: LESSON_A })
+
+      const list = messages()
+      expect(list).toHaveLength(5)
+      expect(list[0]!.classes()).toContain('is-assistant')
+      expect(list[0]!.text()).toContain(GREETING)
+      expect(list[1]!.classes()).toContain('is-user')
+      expect(list[1]!.text()).toContain('舊問題')
+      expect(list[2]!.classes()).toContain('is-assistant')
+      expect(list[2]!.text()).toContain('舊答案')
+      expect(list[3]!.classes()).toContain('is-user')
+      expect(list[3]!.text()).toContain('舊問題二')
+      expect(list[4]!.classes()).toContain('is-assistant')
+      expect(list[4]!.text()).toContain('舊答案二')
+    })
+
+    it('還原的助教訊息以 ai-source 按鈕顯示出處；沒有出處的訊息沒有', async () => {
+      await seedAndMount(SUBJECT, 'S-saved', storedConversation(), { videoName: LESSON_A })
+
+      const withSource = messages()[2]!.findAll(q('ai-source'))
+      expect(withSource).toHaveLength(1)
+      expect(withSource[0]!.element.tagName).toBe('BUTTON')
+      expect(withSource[0]!.text()).toContain('第 5 堂')
+      expect(withSource[0]!.text()).toContain('0:01:30')
+      expect(withSource[0]!.text()).toContain('存檔的出處')
+      expect(messages()[4]!.findAll(q('ai-source'))).toHaveLength(0)
+      expect(wrapper.findAll(q('ai-source'))).toHaveLength(1)
+    })
+
+    it('還原後的下一個問題帶上儲存的 SessionId，且 subject 為科目代碼', async () => {
+      await seedAndMount(SUBJECT, 'S-saved', storedConversation(), { videoName: LESSON_A })
+      await send('新問題')
+
+      expect(askCalls()).toHaveLength(1)
+      expect(askCalls()[0]![1]).toEqual({
+        subject: SUBJECT,
+        question: '新問題',
+        SessionId: 'S-saved',
+      })
+      expect(messages()).toHaveLength(7)
+    })
+
+    it('掛載不會送出任何請求，也不會覆蓋 store 裡的對話', async () => {
+      const { pinia } = await seedAndMount(SUBJECT, 'S-saved', storedConversation(), {
+        videoName: LESSON_A,
+      })
+      const store = useAiConversationStore(pinia)
+
+      expect(api.post).not.toHaveBeenCalled()
+      expect(store.subject).toBe(SUBJECT)
+      expect(store.sessionId).toBe('S-saved')
+      expect(store.messages).toEqual(storedConversation())
+    })
+
+    it('store 是另一個科目的對話：只有問候語，下一個問題的 SessionId 為 null', async () => {
+      await seedAndMount(OTHER_SUBJECT, 'S-other', storedConversation(), {
+        videoName: LESSON_A,
+      })
+
+      expect(messages()).toHaveLength(1)
+      expect(messages()[0]!.text()).toContain(GREETING)
+      expect(wrapper.text()).not.toContain('舊答案')
+
+      await send('新問題')
+      expect(askCalls()[0]![1]).toEqual({ subject: SUBJECT, question: '新問題', SessionId: null })
+    })
+
+    it('store 是空的：只有問候語，下一個問題的 SessionId 為 null，掛載後 store 仍是空的', async () => {
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      const store = useAiConversationStore(pinia)
+
+      expect(messages()).toHaveLength(1)
+      expect(store.messages).toEqual([])
+      expect(store.sessionId).toBeNull()
+
+      await send('新問題')
+      expect(askCalls()[0]![1]).toMatchObject({ SessionId: null })
+    })
+
+    it('store 是同科目但沒有任何訊息：只有問候語，SessionId 為 null', async () => {
+      await seedAndMount(SUBJECT, null, [], { videoName: LESSON_A })
+
+      expect(messages()).toHaveLength(1)
+      await send('新問題')
+      expect(askCalls()[0]![1]).toMatchObject({ SessionId: null })
+    })
+
+    it('問答後 store 存下 user 與 assistant 訊息（含出處）、session_id 與科目代碼；問候語不存', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments(
+          [seg(LESSON_B, 73, { lesson: '12', title: '折舊方法', start_hms: '1:13:22' })],
+          '答案甲',
+          's-1',
+        ),
+      )
+      const { pinia } = await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+      const store = useAiConversationStore(pinia)
+
+      await send('問題甲')
+
+      expect(store.subject).toBe(SUBJECT)
+      expect(store.sessionId).toBe('s-1')
+      expect(store.messages).toEqual([
+        { role: 'user', content: '問題甲' },
+        {
+          role: 'assistant',
+          content: '答案甲',
+          sources: [
+            {
+              videoFile: LESSON_B,
+              lesson: '12',
+              title: '折舊方法',
+              seconds: 73,
+              timeText: '1:13:22',
+            },
+          ],
+        },
+      ])
+      expect(store.messages.some((m) => m.content.includes(GREETING))).toBe(false)
+    })
+
+    it('沒有出處的回答存成 { role, content }，不帶 sources', async () => {
+      api.post.mockResolvedValueOnce(askOk('單純答案', 's-2'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      const store = useAiConversationStore(pinia)
+
+      await send('問題')
+
+      expect(store.messages).toEqual([
+        { role: 'user', content: '問題' },
+        { role: 'assistant', content: '單純答案' },
+      ])
+      expect(store.sessionId).toBe('s-2')
+    })
+
+    it('失敗訊息也是對話的一部分，會存進 store', async () => {
+      api.post.mockRejectedValueOnce(new Error('network down'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      const store = useAiConversationStore(pinia)
+
+      await send('問題')
+
+      expect(store.subject).toBe(SUBJECT)
+      expect(store.messages).toEqual([
+        { role: 'user', content: '問題' },
+        { role: 'assistant', content: '抱歉，請稍後再嘗試發問。' },
+      ])
+    })
+
+    it('點 ai-new-chat：同一科目的 messages 變成 []、sessionId 變成 null', async () => {
+      api.post.mockResolvedValue(askOk('答案', 's-1'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      const store = useAiConversationStore(pinia)
+      await send('問題')
+      expect(store.messages).toHaveLength(2)
+
+      await click('ai-new-chat')
+
+      expect(store.subject).toBe(SUBJECT)
+      expect(store.messages).toEqual([])
+      expect(store.sessionId).toBeNull()
+    })
+
+    it('還原的對話按 ai-new-chat 後：store 清空，重新掛載只有問候語', async () => {
+      const { pinia } = await seedAndMount(SUBJECT, 'S-saved', storedConversation(), {
+        videoName: LESSON_A,
+      })
+      await click('ai-new-chat')
+      const store = useAiConversationStore(pinia)
+      expect(store.messages).toEqual([])
+      expect(store.sessionId).toBeNull()
+
+      wrapper.unmount()
+      await mountPanel({ videoName: LESSON_A }, pinia)
+
+      expect(messages()).toHaveLength(1)
+      await send('新問題')
+      expect(askCalls().at(-1)![1]).toMatchObject({ SessionId: null })
+    })
+
+    it('換科目：store 的 subject 變成新科目代碼，messages 為 []、sessionId 為 null', async () => {
+      api.post.mockResolvedValue(askOk('答案', 's-1'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      const store = useAiConversationStore(pinia)
+      await send('問題')
+      expect(store.messages).toHaveLength(2)
+
+      await wrapper.setProps({ videoName: OTHER_LESSON })
+      await flushPromises()
+
+      expect(store.subject).toBe(OTHER_SUBJECT)
+      expect(store.messages).toEqual([])
+      expect(store.sessionId).toBeNull()
+      expect(messages()).toHaveLength(1)
+    })
+
+    it('換科目後再發問：新對話存在新科目底下', async () => {
+      api.post.mockResolvedValue(askOk('答案', 's-1'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      const store = useAiConversationStore(pinia)
+      await send('問題一')
+
+      await wrapper.setProps({ videoName: OTHER_LESSON })
+      await flushPromises()
+      api.post.mockResolvedValue(askOk('新科目答案', 's-new'))
+      await send('問題二')
+
+      expect(store.subject).toBe(OTHER_SUBJECT)
+      expect(store.sessionId).toBe('s-new')
+      expect(store.messages).toEqual([
+        { role: 'user', content: '問題二' },
+        { role: 'assistant', content: '新科目答案' },
+      ])
+    })
+
+    it('同科目換課堂：store 保留 messages 與 session', async () => {
+      api.post.mockResolvedValue(askOk('答案', 's-1'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+      const store = useAiConversationStore(pinia)
+      await send('問題')
+      const before = JSON.parse(JSON.stringify(store.messages))
+
+      await wrapper.setProps({ videoName: LESSON_B })
+      await flushPromises()
+
+      expect(store.subject).toBe(SUBJECT)
+      expect(store.sessionId).toBe('s-1')
+      expect(store.messages).toEqual(before)
+      expect(store.messages).toHaveLength(2)
+    })
+
+    it('離開再回來（unmount 後以同一 store 重新掛載）：對話與 SessionId 都回來', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments([seg(LESSON_B, 12, { title: '回來的出處' })], '答案甲', 's-1'),
+      )
+      const { pinia } = await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+      await send('問題甲')
+      expect(messages()).toHaveLength(3)
+
+      wrapper.unmount()
+      await mountPanel({ videoName: LESSON_A, videoFiles: FILES }, pinia)
+
+      expect(messages()).toHaveLength(3)
+      expect(messages()[0]!.text()).toContain(GREETING)
+      expect(messages()[1]!.classes()).toContain('is-user')
+      expect(messages()[1]!.text()).toContain('問題甲')
+      expect(messages()[2]!.classes()).toContain('is-assistant')
+      expect(messages()[2]!.text()).toContain('答案甲')
+      expect(messages()[2]!.findAll(q('ai-source'))).toHaveLength(1)
+
+      api.post.mockResolvedValueOnce(askOk('答案乙'))
+      await send('問題乙')
+      expect(askCalls().at(-1)![1]).toEqual({
+        subject: SUBJECT,
+        question: '問題乙',
+        SessionId: 's-1',
+      })
+    })
+
+    it('離開再回來後仍可繼續累積：第二輪問答接在還原的訊息後面並存回 store', async () => {
+      api.post.mockResolvedValueOnce(askOk('答案甲', 's-1'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      await send('問題甲')
+      wrapper.unmount()
+
+      await mountPanel({ videoName: LESSON_A }, pinia)
+      api.post.mockResolvedValueOnce(askOk('答案乙', 's-1'))
+      await send('問題乙')
+
+      expect(useAiConversationStore(pinia).messages.map((m) => m.content)).toEqual([
+        '問題甲',
+        '答案甲',
+        '問題乙',
+        '答案乙',
+      ])
+    })
+
+    it('以另一科目的課堂重新掛載：不顯示舊對話、SessionId 為 null', async () => {
+      api.post.mockResolvedValueOnce(askOk('答案甲', 's-1'))
+      const { pinia } = await mountPanel({ videoName: LESSON_A })
+      await send('問題甲')
+      wrapper.unmount()
+
+      await mountPanel({ videoName: OTHER_LESSON }, pinia)
+
+      expect(messages()).toHaveLength(1)
+      await send('問題乙')
+      expect(askCalls().at(-1)![1]).toEqual({
+        subject: OTHER_SUBJECT,
+        question: '問題乙',
+        SessionId: null,
+      })
     })
   })
 
