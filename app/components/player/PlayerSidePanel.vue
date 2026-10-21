@@ -106,6 +106,8 @@
         :video-name="activeVideoFile"
         :course-seq="courseSeq"
         :subject-name="subjectName"
+        :video-files="videoFileList"
+        @play-source="forwardPlaySource"
       />
     </div>
   </aside>
@@ -155,6 +157,7 @@ const emit = defineEmits<{
   navigate: [videoFile: string]
   'toggle-favorite': [videoFile: string]
   jump: [seconds: number]
+  'play-source': [videoFile: string, seconds: number]
   'update:collapsed': [value: boolean]
 }>()
 
@@ -241,13 +244,23 @@ watch(
   },
 )
 
-// 子元件事件轉發（只轉交第一個參數）；forwardNavigate 另在窄螢幕切換課堂時捲回頂端
+/** AI 面板可播放的課堂編碼（出處連結只接受本科目的課堂） */
+const videoFileList = computed(() => props.videos.map((v: ApiVideoItem) => v.VideoFile))
+
+// 子元件事件轉發（除 forwardPlaySource 轉交兩個參數外，其餘只轉交第一個參數）；
+// forwardNavigate 與 forwardPlaySource 另在窄螢幕時捲回頂端
 // 窄螢幕的課堂清單在影片與工具下方，切換到另一堂課後捲回頁面頂端的影片
 // （舊版 Drawer 選完會自動關閉）；桌面或點目前的課堂不捲動
 const forwardNavigate = (videoFile: string) => {
   const isOtherLesson = videoFile !== props.activeVideoFile
   emit('navigate', videoFile)
   if (isOtherLesson && isNarrowViewport.value) window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+// AI 面板在窄螢幕位於影片下方，播放出處後捲回頁面頂端的影片
+const forwardPlaySource = (videoFile: string, seconds: number) => {
+  emit('play-source', videoFile, seconds)
+  if (isNarrowViewport.value) window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 const forwardToggleFavorite = (videoFile: string) => {

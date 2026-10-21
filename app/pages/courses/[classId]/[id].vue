@@ -88,6 +88,7 @@
           @navigate="handleVideoSwitch"
           @toggle-favorite="toggleFavorite"
           @jump="handleJumpTime"
+          @play-source="handlePlaySource"
         />
       </div>
     </div>
@@ -857,6 +858,29 @@ const seekWhenReady = (time: number, options: { pause?: boolean } = {}) => {
       }
     }
   })
+}
+
+/**
+ * AI 助教出處：播放指定課堂並跳到該秒
+ * - 目前這堂：直接跳轉，維持原本的播放／暫停狀態
+ * - 其他課堂：先切換課堂（沿用 handleVideoSwitch），切換成功後跳到該秒，蓋過切換時的上次觀看位置
+ * - 切換失敗（回滾到原課堂）或切換中無法切換時不跳轉
+ * - 課堂切換中（isSwitchingVideo）或影片載入中（videoLoading）：提示稍後再試，不跳轉也不切換
+ */
+const handlePlaySource = async (videoFile: string, seconds: number) => {
+  if (isSwitchingVideo.value || videoLoading.value) {
+    toast.add({ severity: 'info', summary: '提示', detail: '課堂切換中，請稍後再試', life: 3000 })
+    return
+  }
+  if (videoFile === activeVideoFile.value) {
+    seekWhenReady(seconds, { pause: false })
+    return
+  }
+  if (!siblingCourses.value.some((c: ApiVideoItem) => c.VideoFile === videoFile)) return
+  await handleVideoSwitch(videoFile)
+  if (activeVideoFile.value === videoFile) {
+    seekWhenReady(seconds, { pause: false })
+  }
 }
 
 /**

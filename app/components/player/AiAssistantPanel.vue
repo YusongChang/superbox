@@ -59,7 +59,28 @@
           :aria-label="message.role === 'user' ? '你' : 'AI 助教'"
         >
           <template v-if="message.role === 'user'">{{ message.content }}</template>
-          <div v-else class="markdown-body" v-html="renderMarkdown(message.content)" />
+          <template v-else>
+            <div class="markdown-body" v-html="renderMarkdown(message.content)" />
+            <!-- 出處：點擊後請父層播放該堂課的該秒數 -->
+            <div v-if="message.sources && message.sources.length > 0" class="ai-sources">
+              <div class="ai-sources__title">出處</div>
+              <ul class="ai-sources__list">
+                <li v-for="(source, index) in message.sources" :key="index">
+                  <button
+                    type="button"
+                    data-testid="ai-source"
+                    class="ai-source"
+                    :disabled="!isSourceAvailable(source)"
+                    :title="isSourceAvailable(source) ? undefined : '這段不在你的課程中'"
+                    @click="handleSourceClick(source)"
+                  >
+                    {{ sourceLabel(source)
+                    }}<template v-if="!isSourceAvailable(source)">&emsp;（不在你的課程中）</template>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </template>
         </div>
 
         <!-- AI 助教思考中 -->
@@ -158,11 +179,15 @@
         </div>
       </div>
     </div>
+
+    <!-- 切換課堂確認（group 與 NoteTaker 的確認窗區隔） -->
+    <ConfirmDialog group="ai-source" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { marked } from 'marked'
+import { useConfirm } from 'primevue/useconfirm'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useUiStore } from '~/stores/ui'
@@ -174,7 +199,8 @@ import type { AiAssistantMessage, ApiAiHistoryMessageItem, ApiAiHistoryResponse 
  *
  * - 發問打 /qa/askSubject（請求欄位 SessionId）；歷史檢視仍用 /ai-talk/history。
  * - 面板的開關由父層用 v-show 控制；被隱藏時對話與 session 原樣保留，
- *   只有「新對話」與 videoName 改變會重設。
+ *   只有「新對話」與科目改變（videoName 前 21 碼）會重設；
+ *   同科目換課堂保留對話，只關閉歷史檢視（歷史是每堂課各自的）與切換課堂確認窗。
  * - 關閉由本元件呼叫 uiStore.closeAiPanel()，不使用 emit。
  * - 發問與歷史各有一組序號計數器：重設、離開歷史檢視、重試時遞增，
  *   較舊的回應回來時序號已不相符，直接丟棄，不得蓋掉較新的畫面。
@@ -186,15 +212,44 @@ const props = defineProps<{
   courseSeq: string
   /** 標題旁的科目標籤 */
   subjectName: string
+  /** 目前科目內各堂課的 VideoFile 編碼（頁面可播放的課堂） */
+  videoFiles: string[]
 }>()
+
+const emit = defineEmits<{
+  /** 使用者點選出處：請頁面播放該堂課的該秒數 */
+  'play-source': [videoFile: string, seconds: number]
+}>()
+
+/** /qa/askSubject 回應中的一筆出處片段 */
+interface AskSubjectSegment {
+  course_id?: string
+  lesson?: string
+  title?: string
+  start_seconds?: number
+  start_hms?: string
+}
 
 /** /qa/askSubject 的回應（後端原樣轉回科目問答服務的結果；後端轉送失敗時才有 error_code） */
 interface AskSubjectResponse {
   session_id?: string
   answer?: string
+  segments?: AskSubjectSegment[]
   error_code?: number
   message?: string
 }
+
+/** 助教回答附帶的出處 */
+interface AiSource {
+  videoFile: string
+  lesson: string
+  title: string
+  seconds: number
+  timeText: string
+}
+
+/** 對話訊息；只有助教的回答可能帶出處 */
+type PanelMessage = AiAssistantMessage & { sources?: AiSource[] }
 
 /** 歷史檢視中的一則訊息 */
 interface HistoryItem {
@@ -239,7 +294,72 @@ const createMessage = (role: AiAssistantMessage['role'], content: string): AiAss
 })
 const createGreeting = () => createMessage('assistant', GREETING)
 
-const messages = ref<AiAssistantMessage[]>([createGreeting()])
+const messages = ref<PanelMessage[]>([createGreeting()])
+
+// --- 出處 ---
+const { require: requireConfirm, close: closeConfirm } = useConfirm()
+
+/** 科目編碼：影片編碼前 21 碼；發問的 subject 與對話重設都以它為準 */
+const subjectCode = computed(() => props.videoName.slice(0, 21))
+
+const formatSeconds = (total: number): string => {
+  const s = Math.floor(total)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+}
+
+/** 把回應的 segments 轉成出處；course_id 不是非空字串、或 start_seconds 不是 >= 0 的有限數字者略過 */
+const parseSources = (segments: unknown): AiSource[] => {
+  if (!Array.isArray(segments)) return []
+  const sources: AiSource[] = []
+  for (const raw of segments as AskSubjectSegment[]) {
+    if (!raw || typeof raw !== 'object') continue
+    const { course_id, start_seconds } = raw
+    if (typeof course_id !== 'string' || !course_id) continue
+    if (typeof start_seconds !== 'number' || !Number.isFinite(start_seconds) || start_seconds < 0) {
+      continue
+    }
+    sources.push({
+      videoFile: course_id,
+      lesson: typeof raw.lesson === 'string' ? raw.lesson : '',
+      title: typeof raw.title === 'string' ? raw.title : '',
+      seconds: start_seconds,
+      timeText:
+        typeof raw.start_hms === 'string' && raw.start_hms
+          ? raw.start_hms
+          : formatSeconds(start_seconds),
+    })
+  }
+  return sources
+}
+
+const lessonText = (source: AiSource): string =>
+  /^\d+$/.test(source.lesson) ? `第 ${source.lesson} 堂` : source.lesson
+
+const sourceLabel = (source: AiSource): string =>
+  [lessonText(source), source.timeText, source.title].filter(Boolean).join('　')
+
+const isSourceAvailable = (source: AiSource): boolean => props.videoFiles.includes(source.videoFile)
+
+const handleSourceClick = (source: AiSource) => {
+  if (!isSourceAvailable(source)) return
+  // 正在播放的就是這一堂：直接跳秒數，不需確認
+  if (source.videoFile === props.videoName) {
+    emit('play-source', source.videoFile, source.seconds)
+    return
+  }
+  requireConfirm({
+    group: 'ai-source',
+    header: '切換課堂',
+    message: `要切換到「${lessonText(source) || source.title}」並從 ${source.timeText} 開始播放嗎？`,
+    icon: 'pi pi-play-circle',
+    acceptLabel: '切換',
+    rejectLabel: '取消',
+    accept: () => emit('play-source', source.videoFile, source.seconds),
+  })
+}
 
 // --- 歷史檢視狀態 ---
 const isHistoryView = ref(false)
@@ -247,13 +367,13 @@ const historyStatus = ref<HistoryStatus>('idle')
 const historyItems = ref<HistoryItem[]>([])
 
 /**
- * 發問序號：「新對話」與 videoName 改變時遞增。
+ * 發問序號：「新對話」與科目改變時遞增（同科目換課堂不遞增）。
  * 發問時記下當時的序號，回應回來時序號不同就代表對話已被重設，整筆丟棄。
  */
 let askSeq = 0
 
 /**
- * 歷史序號：離開歷史檢視、videoName 改變、重試（以及重新進入）時遞增。
+ * 歷史序號：離開歷史檢視（含換課堂時關閉歷史）、重試（以及重新進入）時遞增。
  */
 let historySeq = 0
 
@@ -287,7 +407,7 @@ const sendQuestion = async () => {
     const response = await api.post<AskSubjectResponse>(
       '/qa/askSubject',
       {
-        subject: props.videoName.slice(0, 21),
+        subject: subjectCode.value,
         question,
         SessionId: sessionId.value,
       },
@@ -306,7 +426,12 @@ const sendQuestion = async () => {
     if (typeof data.session_id === 'string' && data.session_id) {
       sessionId.value = data.session_id
     }
-    messages.value.push(createMessage('assistant', data.answer || EMPTY_ANSWER))
+    const answerMessage: PanelMessage = createMessage('assistant', data.answer || EMPTY_ANSWER)
+    // 答案為空（改用 EMPTY_ANSWER）時不附出處
+    const hasAnswer = typeof data.answer === 'string' && data.answer.trim() !== ''
+    const sources = hasAnswer ? parseSources(data.segments) : []
+    if (sources.length > 0) answerMessage.sources = sources
+    messages.value.push(answerMessage)
   } catch (error: unknown) {
     if (seq !== askSeq) return
     console.error('AI 助教發問失敗:', error)
@@ -415,6 +540,8 @@ const resetConversation = () => {
 // 按鈕不存在或被隱藏時不處理。用 preventScroll 是因為看課頁的頂部列不固定，窄螢幕開啟面板時
 // 頁面已捲到面板、按鈕在畫面外，預設的 focus 會把頁面瞬間捲回頂端
 const handleClose = async () => {
+  // 面板關閉後不能留著切換課堂的確認窗
+  closeConfirm()
   uiStore.closeAiPanel()
   await nextTick()
   const aiButton = document.querySelector<HTMLElement>('[data-testid="topbar-ai"]')
@@ -422,8 +549,21 @@ const handleClose = async () => {
   aiButton.focus({ preventScroll: true })
 }
 
-// 切換課堂：上一堂的對話與歷史都不能留在新課堂裡
-watch(() => props.videoName, resetConversation)
+// 科目改變：上一科的對話與歷史都不能留在新科目裡
+watch(subjectCode, () => {
+  closeConfirm()
+  resetConversation()
+})
+
+// 同科目換課堂：保留訊息、SessionId、輸入與進行中的發問；
+// 歷史是每堂課各自的，開著就關掉；切換課堂確認窗也一併關閉
+watch(
+  () => props.videoName,
+  () => {
+    closeConfirm()
+    if (isHistoryView.value) leaveHistory()
+  },
+)
 
 // 新訊息加入、或「思考中」出現／消失時，捲到對話區底部
 watch([() => messages.value.length, isSending], scrollToBottom)
@@ -730,6 +870,62 @@ watch(
   }
 }
 
+/* 出處清單：位於助教泡泡內、答案下方 */
+.ai-sources {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--c-border);
+}
+
+.ai-sources__title {
+  margin-bottom: 0.25rem;
+  color: var(--c-text-2);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.ai-sources__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-source {
+  display: block;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--c-ai-light);
+  color: var(--c-ai);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: var(--tr-fast);
+
+  &:hover:not(:disabled) {
+    border-color: var(--c-ai);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--c-primary);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    background: transparent;
+    color: var(--c-text-muted);
+    cursor: not-allowed;
+  }
+}
+
 /* 輸入列 */
 .ai-panel__input-row {
   display: flex;
@@ -846,6 +1042,10 @@ watch(
 
   .ai-panel__btn--icon {
     width: 2.5rem;
+  }
+
+  .ai-source {
+    min-height: 2.5rem;
   }
 }
 </style>

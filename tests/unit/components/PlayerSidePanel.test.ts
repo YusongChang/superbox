@@ -69,7 +69,9 @@ vi.mock('~/components/player/AiAssistantPanel.vue', async () => {
         videoName: { type: String, default: '' },
         courseSeq: { type: String, default: '' },
         subjectName: { type: String, default: '' },
+        videoFiles: { type: Array, default: () => [] },
       },
+      emits: ['play-source'],
       setup() {
         mounted.ai++
         return () => h('div', { 'data-testid': 'ai-panel-stub' })
@@ -504,6 +506,7 @@ describe('PlayerSidePanel', () => {
         videoName: 'V2',
         courseSeq: '100',
         subjectName: '會計學 王老師',
+        videoFiles: ['V1', 'V2'],
       })
       expect(wrapper.find(q('side-ai')).find(q('ai-panel-stub')).exists()).toBe(true)
     })
@@ -758,6 +761,64 @@ describe('PlayerSidePanel', () => {
       await navigateFromList('V1')
       expect(scrollTo).toHaveBeenCalledTimes(2)
       expect(wrapper.emitted('navigate')).toEqual([['V2'], ['V2'], ['V1']])
+    })
+  })
+
+  describe('AI 面板引用來源跳轉（play-source）', () => {
+    const openAi = async () => {
+      const { ui } = mountPanel()
+      ui.openAiPanel()
+      await flushPromises()
+      return wrapper.findComponent({ name: 'AiAssistantPanel' })
+    }
+
+    it('videoFiles 為 videos 依序取出的 VideoFile，並跟著 videos 變動', async () => {
+      const ai = await openAi()
+      expect(ai.props('videoFiles')).toEqual(['V1', 'V2'])
+
+      await wrapper.setProps({ videos: [...videos, { ...videos[1]!, CourID: 3, VideoFile: 'V3' }] })
+      expect(ai.props('videoFiles')).toEqual(['V1', 'V2', 'V3'])
+
+      await wrapper.setProps({ videos: [] })
+      expect(ai.props('videoFiles')).toEqual([])
+    })
+
+    it('AI 面板發出 play-source(V2, 125)：元件以兩個參數原樣轉發', async () => {
+      const ai = await openAi()
+
+      ai.vm.$emit('play-source', 'V2', 125)
+
+      expect(wrapper.emitted('play-source')).toEqual([['V2', 125]])
+    })
+
+    it('秒數為 0 也原樣轉發（不被當成空值丟掉）', async () => {
+      const ai = await openAi()
+
+      ai.vm.$emit('play-source', 'V1', 0)
+
+      expect(wrapper.emitted('play-source')).toEqual([['V1', 0]])
+    })
+
+    it('窄螢幕：轉發 play-source 並以 { top: 0, behavior: "smooth" } 捲回頁面頂端一次', async () => {
+      mobileMatches = true
+      const ai = await openAi()
+      scrollTo.mockClear()
+
+      ai.vm.$emit('play-source', 'V2', 125)
+
+      expect(wrapper.emitted('play-source')).toEqual([['V2', 125]])
+      expect(scrollTo).toHaveBeenCalledTimes(1)
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    })
+
+    it('桌面：只轉發 play-source，不捲動', async () => {
+      mobileMatches = false
+      const ai = await openAi()
+
+      ai.vm.$emit('play-source', 'V2', 125)
+
+      expect(wrapper.emitted('play-source')).toEqual([['V2', 125]])
+      expect(scrollTo).not.toHaveBeenCalled()
     })
   })
 })

@@ -7,13 +7,23 @@ import { useUiStore } from '~/stores/ui'
 import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 // === 依賴的模擬 ===
-const { api } = vi.hoisted(() => ({ api: { post: vi.fn(), get: vi.fn() } }))
+const { api, confirmRequire, confirmClose } = vi.hoisted(() => ({
+  api: { post: vi.fn(), get: vi.fn() },
+  confirmRequire: vi.fn(),
+  confirmClose: vi.fn(),
+}))
 vi.mock('~/composables/useBackendApi', () => ({ useBackendApi: () => api }))
 
 // 面板可能沿用 useToast；測試不安裝 ToastService，換成空實作
 vi.mock('primevue/usetoast', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   return { ...actual, useToast: () => ({ add: vi.fn() }) }
+})
+
+// 切換課堂前的確認：換成可檢查的 require
+vi.mock('primevue/useconfirm', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return { ...actual, useConfirm: () => ({ require: confirmRequire, close: confirmClose }) }
 })
 
 const ProgressSpinnerStub = defineComponent({
@@ -52,6 +62,27 @@ const askOk = (answer?: string, sessionId?: string) => ({
   },
 })
 
+interface Segment {
+  course_id?: unknown
+  lesson?: string
+  title?: string
+  start_seconds?: unknown
+  start_hms?: string
+}
+
+const seg = (course_id: unknown, start_seconds: unknown, extra: Partial<Segment> = {}): Segment => ({
+  course_id,
+  lesson: '12',
+  title: '標題',
+  start_seconds,
+  start_hms: '0:00:10',
+  ...extra,
+})
+
+const askWithSegments = (segments: Segment[], answer = '帶引用的答案', sessionId = 'S1') => ({
+  data: { session_id: sessionId, subject: 'V1', answer, segments },
+})
+
 const historyOk = (data: unknown) => ({ data: { error_code: 0, data } })
 
 interface HistoryItem {
@@ -84,9 +115,18 @@ describe('AiAssistantPanel', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     wrapper = mount(AiAssistantPanel, {
-      props: { videoName: 'V1', courseSeq: '100', subjectName: '會計學 王老師', ...props },
+      props: {
+        videoName: 'V1',
+        courseSeq: '100',
+        subjectName: '會計學 王老師',
+        videoFiles: ['V1', 'V2'],
+        ...props,
+      },
       attachTo: document.body,
-      global: { plugins: [pinia], stubs: { ProgressSpinner: ProgressSpinnerStub } },
+      global: {
+        plugins: [pinia],
+        stubs: { ProgressSpinner: ProgressSpinnerStub, ConfirmDialog: true },
+      },
     })
     await flushPromises()
     return { w: wrapper, ui: useUiStore() }
@@ -132,6 +172,8 @@ describe('AiAssistantPanel', () => {
   beforeEach(() => {
     api.post.mockReset()
     api.get.mockReset()
+    confirmRequire.mockReset()
+    confirmClose.mockReset()
     api.post.mockImplementation(async (url: string) => {
       if (url === ASK) return askOk('預設答案')
       if (url === HISTORY) return historyOk([])
@@ -389,6 +431,282 @@ describe('AiAssistantPanel', () => {
       expect(ai.find('strong').text()).toBe('重點')
       expect(ai.find('br').exists()).toBe(true)
       expect(ai.find('del').exists()).toBe(true)
+    })
+  })
+
+  describe('答案出處', () => {
+    const sources = () => wrapper.findAll(q('ai-source'))
+    const emitted = () => wrapper.emitted('play-source') ?? []
+
+    it('有效的 segments 依序成為該則回答的出處按鈕，下有「出處」標題；文字含堂次、時間與標題', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments([
+          seg('V1', 73, { lesson: '12', start_hms: '1:13:22', title: '折舊方法' }),
+          seg('V2', 5, { lesson: '3', start_hms: '0:00:05', title: '存貨' }),
+        ]),
+      )
+      await mountPanel()
+      await send('問題一')
+
+      const answer = messages()[2]!
+      expect(answer.text()).toContain('出處')
+      const list = sources()
+      expect(list).toHaveLength(2)
+      expect(list[0]!.element.tagName).toBe('BUTTON')
+      expect(answer.findAll(q('ai-source'))).toHaveLength(2)
+      expect(list[0]!.text()).toContain('第 12 堂')
+      expect(list[0]!.text()).toContain('1:13:22')
+      expect(list[0]!.text()).toContain('折舊方法')
+      expect(list[1]!.text()).toContain('第 3 堂')
+      expect(list[1]!.text()).toContain('0:00:05')
+      expect(list[1]!.text()).toContain('存貨')
+    })
+
+    it('lesson 不是純數字（如「補充」）時顯示原文，不加「第 … 堂」', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 1, { lesson: '補充' })]))
+      await mountPanel()
+      await send('問題一')
+
+      expect(sources()[0]!.text()).toContain('補充')
+      expect(sources()[0]!.text()).not.toContain('第 補充 堂')
+      expect(sources()[0]!.text()).not.toContain('第 ')
+    })
+
+    it('沒有 segments、空陣列、或缺少該欄位：沒有 ai-source 也沒有「出處」標題', async () => {
+      api.post.mockResolvedValueOnce({ data: { session_id: 'S1', answer: '答案甲', segments: [] } })
+      api.post.mockResolvedValueOnce({ data: { answer: '答案乙' } })
+      await mountPanel()
+      await send('問題一')
+      await send('問題二')
+
+      expect(messages()).toHaveLength(5)
+      expect(sources()).toHaveLength(0)
+      expect(wrapper.text()).not.toContain('出處')
+    })
+
+    it.each([
+      ['course_id 為空字串', seg('', 5)],
+      ['course_id 缺少', seg(undefined, 5)],
+      ['course_id 不是字串', seg(123, 5)],
+      ['start_seconds 為負數', seg('V1', -1)],
+      ['start_seconds 為 NaN', seg('V1', Number.NaN)],
+      ['start_seconds 為 Infinity', seg('V1', Number.POSITIVE_INFINITY)],
+      ['start_seconds 為字串', seg('V1', '5')],
+      ['start_seconds 缺少', seg('V1', undefined)],
+    ])('無效的 segment（%s）被略過，有效的仍保留', async (_name, bad) => {
+      api.post.mockResolvedValueOnce(askWithSegments([bad, seg('V2', 7, { title: '有效的一段' })]))
+      await mountPanel()
+      await send('問題一')
+
+      expect(sources()).toHaveLength(1)
+      expect(sources()[0]!.text()).toContain('有效的一段')
+    })
+
+    it('start_seconds 為 0 是有效邊界', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 0)]))
+      await mountPanel()
+      await send('問題一')
+
+      expect(sources()).toHaveLength(1)
+    })
+
+    it('全部 segments 都無效：沒有出處區塊', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('', 1), seg('V1', -5)]))
+      await mountPanel()
+      await send('問題一')
+
+      expect(sources()).toHaveLength(0)
+      expect(wrapper.text()).not.toContain('出處')
+    })
+
+    it('出處只掛在該則回答上：後一則沒有 segments 的回答沒有出處', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 1, { title: '甲段' })]))
+      api.post.mockResolvedValueOnce(askOk('第二個答案'))
+      await mountPanel()
+      await send('問題一')
+      await send('問題二')
+
+      const list = messages()
+      expect(list).toHaveLength(5)
+      expect(list[2]!.findAll(q('ai-source'))).toHaveLength(1)
+      expect(list[4]!.findAll(q('ai-source'))).toHaveLength(0)
+      expect(list[0]!.findAll(q('ai-source'))).toHaveLength(0)
+    })
+
+    it('問候語、失敗訊息、空答案沒有出處', async () => {
+      api.post.mockResolvedValueOnce({
+        data: { error_code: 75, segments: [seg('V1', 1)], answer: 'x' },
+      })
+      api.post.mockResolvedValueOnce({ data: { answer: '', segments: [seg('V1', 1)] } })
+      await mountPanel()
+      expect(sources()).toHaveLength(0)
+      await send('問題一')
+      await send('問題二')
+
+      expect(messages()).toHaveLength(5)
+      expect(messages()[2]!.text()).toContain('抱歉，請稍後再嘗試發問。')
+      expect(messages()[4]!.text()).toContain('抱歉，我無法回答這個問題。')
+      expect(sources()).toHaveLength(0)
+    })
+
+    it('歷史檢視的項目沒有出處', async () => {
+      api.post.mockImplementation(async () =>
+        historyOk([student('問'), { role: 1, context: '答', segments: [seg('V1', 1)] }]),
+      )
+      await mountPanel()
+      await click('ai-history-toggle')
+
+      expect(historyItems()).toHaveLength(2)
+      expect(historyItems().flatMap((item) => item.findAll(q('ai-source')))).toHaveLength(0)
+    })
+
+    it('course_id 不在 videoFiles：按鈕 disabled、title 為「這段不在你的課程中」、顯示「（不在你的課程中）」，點擊無作用', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('X9', 5)]))
+      await mountPanel()
+      await send('問題一')
+
+      const btn = sources()[0]!
+      expect(btn.attributes('disabled')).toBeDefined()
+      expect(btn.attributes('title')).toBe('這段不在你的課程中')
+      expect(btn.text()).toContain('（不在你的課程中）')
+
+      await btn.trigger('click')
+      await flushPromises()
+      expect(confirmRequire).not.toHaveBeenCalled()
+      expect(emitted()).toHaveLength(0)
+    })
+
+    it('在 videoFiles 內的出處不是 disabled，也沒有「不在你的課程中」', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V2', 5)]))
+      await mountPanel()
+      await send('問題一')
+
+      expect(sources()[0]!.attributes('disabled')).toBeUndefined()
+      expect(sources()[0]!.text()).not.toContain('不在你的課程中')
+      expect(sources()[0]!.attributes('title')).not.toBe('這段不在你的課程中')
+    })
+
+    it('videoFiles 事後改變會更新 disabled 狀態', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V2', 5)]))
+      await mountPanel()
+      await send('問題一')
+      expect(sources()[0]!.attributes('disabled')).toBeUndefined()
+
+      await wrapper.setProps({ videoFiles: ['V1'] })
+
+      expect(sources()[0]!.attributes('disabled')).toBeDefined()
+    })
+
+    it('點目前課堂（course_id 等於 videoName）的出處：立刻 emit play-source(course_id, start_seconds)，不呼叫 confirm', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 4402)]))
+      await mountPanel()
+      await send('問題一')
+
+      await wrapper.find(q('ai-source')).trigger('click')
+      await flushPromises()
+
+      expect(emitted()).toHaveLength(1)
+      expect(emitted()[0]).toEqual(['V1', 4402])
+      expect(confirmRequire).not.toHaveBeenCalled()
+    })
+
+    it('start_seconds 為 0 的目前課堂出處也會 emit', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 0)]))
+      await mountPanel()
+      await send('問題一')
+
+      await wrapper.find(q('ai-source')).trigger('click')
+
+      expect(emitted()).toEqual([['V1', 0]])
+    })
+
+    it('點其他課堂的出處：confirm.require 恰好一次，參數正確，確認前不 emit', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments([seg('V2', 73, { lesson: '12', start_hms: '1:13:22' })]),
+      )
+      await mountPanel()
+      await send('問題一')
+
+      await wrapper.find(q('ai-source')).trigger('click')
+      await flushPromises()
+
+      expect(confirmRequire).toHaveBeenCalledTimes(1)
+      const opts = confirmRequire.mock.calls[0]![0] as Record<string, unknown>
+      expect(opts.group).toBe('ai-source')
+      expect(opts.header).toBe('切換課堂')
+      expect(opts.acceptLabel).toBe('切換')
+      expect(opts.rejectLabel).toBe('取消')
+      expect(String(opts.message)).toContain('12')
+      expect(String(opts.message)).toContain('1:13:22')
+      expect(typeof opts.accept).toBe('function')
+      expect(emitted()).toHaveLength(0)
+    })
+
+    it('confirm 的 message 含非數字 lesson 的原文', async () => {
+      api.post.mockResolvedValueOnce(
+        askWithSegments([seg('V2', 9, { lesson: '補充', start_hms: '0:00:09' })]),
+      )
+      await mountPanel()
+      await send('問題一')
+
+      await wrapper.find(q('ai-source')).trigger('click')
+
+      const opts = confirmRequire.mock.calls[0]![0] as { message: string }
+      expect(opts.message).toContain('補充')
+      expect(opts.message).toContain('0:00:09')
+    })
+
+    it('呼叫 accept：emit 一次 play-source(course_id, start_seconds)', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V2', 73)]))
+      await mountPanel()
+      await send('問題一')
+      await wrapper.find(q('ai-source')).trigger('click')
+      const opts = confirmRequire.mock.calls[0]![0] as { accept: () => void }
+
+      opts.accept()
+      await flushPromises()
+
+      expect(emitted()).toHaveLength(1)
+      expect(emitted()[0]).toEqual(['V2', 73])
+    })
+
+    it('取消（不呼叫 accept）：require 之後不 emit；選項中只有 accept 會 emit', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V2', 73)]))
+      await mountPanel()
+      await send('問題一')
+      await wrapper.find(q('ai-source')).trigger('click')
+      await flushPromises()
+      expect(emitted()).toHaveLength(0)
+
+      const opts = confirmRequire.mock.calls[0]![0] as Record<string, unknown>
+      for (const [key, value] of Object.entries(opts)) {
+        if (typeof value === 'function' && key !== 'accept') (value as () => void)()
+      }
+      await flushPromises()
+      expect(emitted()).toHaveLength(0)
+
+      ;(opts.accept as () => void)()
+      expect(emitted()).toEqual([['V2', 73]])
+    })
+
+    it('點出處不送任何請求，也不改變 SessionId：下一個問題仍帶上一次的 session', async () => {
+      api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 5), seg('V2', 6)], '答案', 'S-keep'))
+      api.post.mockResolvedValueOnce(askOk('第二個答案'))
+      await mountPanel()
+      await send('問題一')
+      const callsBefore = api.post.mock.calls.length
+
+      await sources()[0]!.trigger('click')
+      await sources()[1]!.trigger('click')
+      ;(confirmRequire.mock.calls[0]![0] as { accept: () => void }).accept()
+      await flushPromises()
+
+      expect(api.post.mock.calls.length).toBe(callsBefore)
+      expect(api.get).not.toHaveBeenCalled()
+
+      await send('問題二')
+      expect(askCalls()).toHaveLength(2)
+      expect(askCalls()[1]![1]).toMatchObject({ question: '問題二', SessionId: 'S-keep' })
     })
   })
 
@@ -651,6 +969,154 @@ describe('AiAssistantPanel', () => {
       expect(messages()).toHaveLength(3)
     })
 
+    it('videoName 改成前 21 字元不同的另一個科目（27 字元編碼）：只剩問候語、輸入清空、SessionId 為 null', async () => {
+      api.post.mockResolvedValue(askOk('答案', 'S1'))
+      await mountPanel({ videoName: 'A6B0A6C012D083E905B01A12000' })
+      await send('問題一')
+      await type('沒送出的字')
+
+      await wrapper.setProps({ videoName: 'A6B0A6C012D083E905B02A12000' })
+      await flushPromises()
+
+      expect(messages()).toHaveLength(1)
+      expect(messages()[0]!.text()).toContain(GREETING)
+      expect(inputEl().value).toBe('')
+
+      await send('問題二')
+      expect(askCalls().at(-1)![1]).toEqual({
+        subject: 'A6B0A6C012D083E905B02',
+        question: '問題二',
+        SessionId: null,
+      })
+    })
+
+    describe('同一科目內換課堂（前 21 字元相同）', () => {
+      const LESSON_A = 'A6B0A6C012D083E905B01A12000'
+      const LESSON_B = 'A6B0A6C012D083E905B01A13000'
+      const SUBJECT = 'A6B0A6C012D083E905B01'
+
+      it('訊息（含答案與出處按鈕）都保留，下一個問題帶上一次的 session_id 與同樣的 subject', async () => {
+        api.post.mockResolvedValueOnce(
+          askWithSegments([seg(LESSON_A, 5, { title: '舊課堂出處' })], '答案一', 'S-same'),
+        )
+        api.post.mockResolvedValueOnce(askOk('答案二'))
+        await mountPanel({ videoName: LESSON_A, videoFiles: [LESSON_A, LESSON_B] })
+        await send('問題一')
+        const before = messageTexts()
+        expect(before).toHaveLength(3)
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+
+        expect(messageTexts()).toEqual(before)
+        expect(messageTexts()[2]).toContain('答案一')
+        expect(wrapper.findAll(q('ai-source'))).toHaveLength(1)
+
+        await send('問題二')
+        expect(askCalls()).toHaveLength(2)
+        expect(askCalls()[1]![1]).toEqual({
+          subject: SUBJECT,
+          question: '問題二',
+          SessionId: 'S-same',
+        })
+      })
+
+      it('沒送出的輸入文字不受影響（只有換科目才清空）', async () => {
+        await mountPanel({ videoName: LESSON_A, videoFiles: [LESSON_A, LESSON_B] })
+        await type('寫到一半')
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+
+        expect(inputEl().value).toBe('寫到一半')
+      })
+
+      it('歷史檢視開著時換課堂：歷史檢視關閉，回到對話區', async () => {
+        await mountPanel({ videoName: LESSON_A, videoFiles: [LESSON_A, LESSON_B] })
+        await click('ai-history-toggle')
+        expect(historyShown()).toBe(true)
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+
+        expect(wrapper.find(q('ai-history')).exists()).toBe(false)
+        expect(wrapper.find(q('ai-chat')).exists()).toBe(true)
+        expect(wrapper.find(q('ai-chat')).isVisible()).toBe(true)
+        expect(wrapper.find(q('ai-history-toggle')).attributes('aria-pressed')).not.toBe('true')
+      })
+
+      it('發問後（回應暫停）換課堂，回應之後才回來：仍顯示答案並存下 session_id', async () => {
+        const asks = holdRequests(ASK)
+        await mountPanel({ videoName: LESSON_A, videoFiles: [LESSON_A, LESSON_B] })
+        await send('問題一')
+        expect(thinking().exists()).toBe(true)
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+        asks[0]!.resolve(askOk('換課堂前送出的答案', 'S-pending'))
+        await flushPromises()
+
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.text()).toContain('換課堂前送出的答案')
+        expect(thinking().exists()).toBe(false)
+        expect(sendEl().disabled).toBe(false)
+
+        api.post.mockImplementation(async () => askOk('下一個答案'))
+        await send('問題二')
+        expect(askCalls().at(-1)![1]).toMatchObject({ subject: SUBJECT, SessionId: 'S-pending' })
+      })
+
+      it('換課堂後，新課堂（course_id 等於新的 videoName）的出處立刻 emit play-source，不呼叫 confirm', async () => {
+        api.post.mockResolvedValueOnce(askWithSegments([seg(LESSON_B, 321)]))
+        await mountPanel({ videoName: LESSON_A, videoFiles: [LESSON_A, LESSON_B] })
+        await send('問題一')
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+        await wrapper.find(q('ai-source')).trigger('click')
+        await flushPromises()
+
+        expect(wrapper.emitted('play-source')).toEqual([[LESSON_B, 321]])
+        expect(confirmRequire).not.toHaveBeenCalled()
+      })
+
+      it('換課堂後，舊課堂的出處變成需要確認，不直接 emit', async () => {
+        api.post.mockResolvedValueOnce(askWithSegments([seg(LESSON_A, 12)]))
+        await mountPanel({ videoName: LESSON_A, videoFiles: [LESSON_A, LESSON_B] })
+        await send('問題一')
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+        await wrapper.find(q('ai-source')).trigger('click')
+        await flushPromises()
+
+        expect(confirmRequire).toHaveBeenCalledTimes(1)
+        expect(wrapper.emitted('play-source') ?? []).toHaveLength(0)
+      })
+    })
+
+    it.each([
+      ['同一科目換課堂', 'A6B0A6C012D083E905B01A13000'],
+      ['換到不同科目', 'V2'],
+    ])('videoName 改變（%s）：呼叫 confirm.close，關掉開著的切換課堂確認', async (_name, next) => {
+      await mountPanel({ videoName: 'A6B0A6C012D083E905B01A12000' })
+      expect(confirmClose).not.toHaveBeenCalled()
+
+      await wrapper.setProps({ videoName: next })
+      await flushPromises()
+
+      expect(confirmClose).toHaveBeenCalled()
+    })
+
+    it('videoName 設成相同的值不呼叫 confirm.close', async () => {
+      await mountPanel()
+
+      await wrapper.setProps({ videoName: 'V1' })
+      await flushPromises()
+
+      expect(confirmClose).not.toHaveBeenCalled()
+    })
+
     it.each([
       ['videoName 改變', () => wrapper.setProps({ videoName: 'V2' })],
       ['點 ai-new-chat', () => wrapper.find(q('ai-new-chat')).trigger('click')],
@@ -778,6 +1244,15 @@ describe('AiAssistantPanel', () => {
 
       expect(ui.isAiPanelOpen).toBe(false)
       expect(messages()).toHaveLength(3)
+    })
+
+    it('點 ai-close：呼叫 confirm.close 一次，關掉開著的切換課堂確認', async () => {
+      await mountPanel()
+      expect(confirmClose).not.toHaveBeenCalled()
+
+      await click('ai-close')
+
+      expect(confirmClose).toHaveBeenCalledTimes(1)
     })
 
     describe('焦點交還給頂部列的 AI助教 按鈕', () => {
