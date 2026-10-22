@@ -20,4 +20,6 @@ export interface StoredAiMessage {
   role: 'user' | 'assistant'
   content: string
   sources?: AiSource[]
+  /** 科目問答找不到資料、改以單堂問答（/ai-talk/ask）回答時為 true；其餘情況不帶這個鍵 */
+  lessonFallback?: true
 }
