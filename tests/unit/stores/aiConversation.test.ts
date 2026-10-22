@@ -279,6 +279,177 @@ describe('AI Conversation Store', () => {
     })
   })
 
+  describe('lessonFallback 旗標', () => {
+    const BAD_VALUES: Array<[string, unknown]> = [
+      ['false', false],
+      ['字串 "true"', 'true'],
+      ['數字 1', 1],
+      ['數字 0', 0],
+      ['null', null],
+      ['物件', {}],
+    ]
+
+    it('save：只有嚴格等於 true 的 lessonFallback 會保留', () => {
+      const store = useAiConversationStore()
+      store.save(
+        'SUB-A',
+        OWNER,
+        's',
+        [
+          { role: 'user', content: '問' },
+          { role: 'assistant', content: '答', lessonFallback: true },
+        ],
+        T0,
+      )
+
+      expect(store.messages[1]).toEqual({ role: 'assistant', content: '答', lessonFallback: true })
+      expect(store.messages[1]!.lessonFallback).toBe(true)
+    })
+
+    it.each(BAD_VALUES)('save：lessonFallback 為 %s 時丟掉，不帶這個鍵', (_name, value) => {
+      const store = useAiConversationStore()
+      store.save(
+        'SUB-A',
+        OWNER,
+        's',
+        [
+          { role: 'assistant', content: '答', lessonFallback: value },
+        ] as unknown as StoredAiMessage[],
+        T0,
+      )
+
+      expect(store.messages[0]).toEqual({ role: 'assistant', content: '答' })
+      expect(store.messages[0]).not.toHaveProperty('lessonFallback')
+    })
+
+    it('save：沒有 lessonFallback 的訊息沒有這個鍵（包含帶 sources 的）', () => {
+      const store = useAiConversationStore()
+      store.save(
+        'SUB-A',
+        OWNER,
+        's',
+        [
+          { role: 'user', content: '問' },
+          { role: 'assistant', content: '答', sources: [makeSource()] },
+        ],
+        T0,
+      )
+
+      for (const m of store.messages) expect(m).not.toHaveProperty('lessonFallback')
+      expect(Object.keys(store.messages[1]!).sort()).toEqual(['content', 'role', 'sources'])
+    })
+
+    it('save：lessonFallback 與 sources 可以並存，鍵恰好是 content、lessonFallback、role、sources', () => {
+      const store = useAiConversationStore()
+      store.save(
+        'SUB-A',
+        OWNER,
+        's',
+        [{ role: 'assistant', content: '答', sources: [makeSource()], lessonFallback: true }],
+        T0,
+      )
+
+      expect(Object.keys(store.messages[0]!).sort()).toEqual([
+        'content',
+        'lessonFallback',
+        'role',
+        'sources',
+      ])
+    })
+
+    it('conversationFor：儲存的 lessonFallback 為 true 時還原', () => {
+      const store = useAiConversationStore()
+      store.save(
+        'SUB-A',
+        OWNER,
+        's',
+        [
+          { role: 'user', content: '問' },
+          { role: 'assistant', content: '答', lessonFallback: true },
+        ],
+        T0,
+      )
+
+      const got = store.conversationFor('SUB-A', OWNER, T0)!
+      expect(got.messages).toEqual([
+        { role: 'user', content: '問' },
+        { role: 'assistant', content: '答', lessonFallback: true },
+      ])
+    })
+
+    it.each(BAD_VALUES)(
+      'conversationFor：被竄改成 %s 的 lessonFallback 丟掉，其餘內容保留',
+      (_name, value) => {
+        const store = useAiConversationStore()
+        corrupt(store, [{ role: 'assistant', content: '答', lessonFallback: value }])
+
+        const msgs = store.conversationFor('SUB-A', OWNER, T0)!.messages
+        expect(msgs).toEqual([{ role: 'assistant', content: '答' }])
+        expect(msgs[0]).not.toHaveProperty('lessonFallback')
+      },
+    )
+
+    it('conversationFor：沒有 lessonFallback 的訊息沒有這個鍵；混合清單逐則判斷', () => {
+      const store = useAiConversationStore()
+      corrupt(store, [
+        { role: 'user', content: '問' },
+        { role: 'assistant', content: 'a', lessonFallback: true },
+        { role: 'assistant', content: 'b', lessonFallback: 'true' },
+        { role: 'assistant', content: 'c' },
+      ])
+
+      const msgs = store.conversationFor('SUB-A', OWNER, T0)!.messages
+      expect(msgs.map((m) => m.lessonFallback)).toEqual([undefined, true, undefined, undefined])
+      expect(msgs[0]).not.toHaveProperty('lessonFallback')
+      expect(msgs[2]).not.toHaveProperty('lessonFallback')
+      expect(msgs[3]).not.toHaveProperty('lessonFallback')
+    })
+
+    it('conversationFor 回傳的是複本：改動回傳的訊息不影響 store 內的 lessonFallback', () => {
+      const store = useAiConversationStore()
+      store.save(
+        'SUB-A',
+        OWNER,
+        's',
+        [{ role: 'assistant', content: '答', lessonFallback: true }],
+        T0,
+      )
+
+      const got = store.conversationFor('SUB-A', OWNER, T0)!
+      delete got.messages[0]!.lessonFallback
+
+      expect(store.conversationFor('SUB-A', OWNER, T0)!.messages[0]!.lessonFallback).toBe(true)
+    })
+
+    it('寫入 localStorage 的 messages 含 lessonFallback: true', async () => {
+      localStorage.removeItem('aiConversation')
+      const pinia = createPinia()
+      pinia.use(createPersistedState())
+      createApp({ render: () => null }).use(pinia)
+      setActivePinia(pinia)
+      const store = useAiConversationStore()
+
+      store.save(
+        'SUB-A',
+        OWNER,
+        's',
+        [
+          { role: 'user', content: '問' },
+          { role: 'assistant', content: '答', lessonFallback: true },
+        ],
+        T0,
+      )
+      await nextTick()
+
+      const saved = JSON.parse(localStorage.getItem('aiConversation')!)
+      expect(saved.messages).toEqual([
+        { role: 'user', content: '問' },
+        { role: 'assistant', content: '答', lessonFallback: true },
+      ])
+      localStorage.removeItem('aiConversation')
+    })
+  })
+
   describe('寫入者代號（v4）', () => {
     it('claimWriter 回傳遞增的正數', () => {
       const store = useAiConversationStore()

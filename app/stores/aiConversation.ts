@@ -66,6 +66,7 @@ export const useAiConversationStore = defineStore('aiConversation', () => {
         if (raw.role !== 'user' && raw.role !== 'assistant') return null
         if (typeof raw.content !== 'string') return null
         const message: StoredAiMessage = { role: raw.role, content: raw.content }
+        if (raw.lessonFallback === true) message.lessonFallback = true
         if (raw.sources !== undefined && Array.isArray(raw.sources)) {
             const sources = raw.sources
                 .filter(
@@ -149,6 +150,7 @@ export const useAiConversationStore = defineStore('aiConversation', () => {
         sessionId.value = newSessionId
         messages.value = newMessages.slice(-AI_CONVERSATION_MAX_MESSAGES).map((m) => {
             const stored: StoredAiMessage = { role: m.role, content: m.content }
+            if (m.lessonFallback === true) stored.lessonFallback = true
             if (Array.isArray(m.sources) && m.sources.length > 0) {
                 stored.sources = m.sources.map((s) => ({
                     videoFile: s.videoFile,

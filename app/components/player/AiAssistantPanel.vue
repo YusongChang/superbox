@@ -60,6 +60,9 @@
         >
           <template v-if="message.role === 'user'">{{ message.content }}</template>
           <template v-else>
+            <div v-if="message.lessonFallback" class="ai-fallback-note">
+              本科目找不到相關資料，以下依本堂課內容回答
+            </div>
             <div class="markdown-body" v-html="renderMarkdown(message.content)" />
             <!-- 出處：點擊後請父層播放該堂課的該秒數 -->
             <div v-if="message.sources && message.sources.length > 0" class="ai-sources">
@@ -220,6 +223,9 @@ import type {
  *   被較新的面板（重新掛載、其他科目頁）取代後，舊面板晚到的回覆不會蓋掉已儲存的對話。
  * - 還原不會更新存檔時間，24 小時從最後一則訊息算起；掛載到另一個科目且沒有該科目的紀錄時，
  *   會以空對話取代儲存區裡舊科目的紀錄（A→B 不提問→A 是全新對話）。
+ * - 科目問答的答案含「找不到相關資料」時，同一次發問內改打 /ai-talk/ask 問目前這堂課，
+ *   顯示該答案並附小提示（lessonFallback，會存檔還原）；單堂問答失敗或沒答案就維持科目問答原本的答案。
+ *   單堂問答的 session_id 另存於記憶體並綁定課堂，與科目 SessionId 同時清空。
  * - 關閉由本元件呼叫 uiStore.closeAiPanel()，不使用 emit。
  * - 發問與歷史各有一組序號計數器：重設、離開歷史檢視、重試時遞增，
  *   較舊的回應回來時序號已不相符，直接丟棄，不得蓋掉較新的畫面。
@@ -259,7 +265,12 @@ interface AskSubjectResponse {
 }
 
 /** 對話訊息；只有助教的回答可能帶出處；isGreeting 標記問候語（不存入儲存區） */
-type PanelMessage = AiAssistantMessage & { sources?: AiSource[]; isGreeting?: boolean }
+type PanelMessage = AiAssistantMessage & {
+  sources?: AiSource[]
+  isGreeting?: boolean
+  /** 科目問答找不到資料，答案改由單堂問答提供 */
+  lessonFallback?: true
+}
 
 /** 歷史檢視中的一則訊息 */
 interface HistoryItem {
@@ -268,11 +279,20 @@ interface HistoryItem {
   content: string
 }
 
+/** /ai-talk/ask（單堂問答）的回應 */
+interface AiTalkAskResponse {
+  error_code: number
+  message?: string
+  data?: { answer?: string; session_id?: string }
+}
+
 type HistoryStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 const GREETING = '你好！我是你的 AI 助教。有任何關於課程內容的問題都可以問我喔！'
 const EMPTY_ANSWER = '抱歉，我無法回答這個問題。'
 const ASK_FAILED = '抱歉，請稍後再嘗試發問。'
+/** 科目問答的答案含此字串，表示在課程中找不到相關資料 */
+const NO_ANSWER_MARKER = '找不到相關資料'
 
 const uiStore = useUiStore()
 const conversationStore = useAiConversationStore()
@@ -290,6 +310,8 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const inputValue = ref('')
 const isSending = ref(false)
 const sessionId = ref<string | null>(null)
+/** 單堂問答的 session_id 與它所屬的課堂（不存檔）；只在同一堂課沿用，與科目 SessionId 同時清空 */
+let lessonSession: { videoName: string; id: string } | null = null
 
 // 訊息編號用遞增計數器：Date.now() 在同一毫秒內會重複，造成 v-for 的 key 衝突
 let messageCounter = 0
@@ -424,6 +446,7 @@ const persistConversation = () => {
     .map((message) => {
       const item: StoredAiMessage = { role: message.role, content: message.content }
       if (message.sources && message.sources.length > 0) item.sources = message.sources
+      if (message.lessonFallback === true) item.lessonFallback = true
       return item
     })
   conversationStore.save(subjectCode.value, conversationOwner, sessionId.value, stored)
@@ -451,6 +474,7 @@ const tryRestore = () => {
         ...saved.messages.map((item): PanelMessage => {
           const message: PanelMessage = createMessage(item.role, item.content)
           if (item.sources && item.sources.length > 0) message.sources = item.sources
+          if (item.lessonFallback === true) message.lessonFallback = true
           return message
         }),
       ]
@@ -480,6 +504,43 @@ watch(currentOwner, (owner, oldOwner) => {
 })
 
 // --- 發問 ---
+/**
+ * 問目前這堂課的單堂問答（/ai-talk/ask）；回傳可用的答案，任何失敗或無答案回傳 null（只記錄，不通知使用者）。
+ * 單堂問答的 session_id 與科目問答各自獨立，並記下它屬於哪一堂課，換課堂後不沿用。
+ */
+const askCurrentLesson = async (question: string, seq: number): Promise<string | null> => {
+  const videoName = props.videoName
+  const reuseId = lessonSession?.videoName === videoName ? lessonSession.id : null
+  try {
+    const response = await api.post<AiTalkAskResponse>(
+      '/ai-talk/ask',
+      {
+        video_name: videoName,
+        course_seq: props.courseSeq,
+        question,
+        session_id: reuseId,
+      },
+      { timeout: API_TIMEOUT.ai },
+    )
+    const body = response.data
+    if (body?.error_code !== 0) {
+      throw new Error(body?.message || '單堂問答回應異常')
+    }
+    const answer = body.data?.answer
+    if (typeof answer !== 'string' || answer.trim() === '') return null
+    if (answer.includes(NO_ANSWER_MARKER)) return null
+    // 只有拿到可用答案的回應才記下 session_id（失敗的回應不沿用）
+    const newId = body.data?.session_id
+    if (seq === askSeq && typeof newId === 'string' && newId) {
+      lessonSession = { videoName, id: newId }
+    }
+    return answer
+  } catch (error: unknown) {
+    console.error('AI 助教單堂問答失敗:', error)
+    return null
+  }
+}
+
 const sendQuestion = async () => {
   const question = inputValue.value.trim()
   if (!question || isSending.value || subjectCode.value === '') return
@@ -521,9 +582,27 @@ const sendQuestion = async () => {
     if (typeof data.session_id === 'string' && data.session_id) {
       sessionId.value = data.session_id
     }
+    const hasAnswer = typeof data.answer === 'string' && data.answer.trim() !== ''
+
+    // 科目問答找不到資料：改問目前這堂課的單堂問答；失敗時回到科目問答原本的答案
+    if (hasAnswer && (data.answer as string).includes(NO_ANSWER_MARKER)) {
+      const askedVideoName = props.videoName
+      const lessonAnswer = await askCurrentLesson(question, seq)
+      // 單堂問答期間對話已被重設：丟棄
+      if (seq !== askSeq) return
+      // 等待期間已換到別堂課：這份答案是針對舊課堂，不能當成目前課堂的答案顯示，
+      // 改用科目問答原本的答案（session_id 仍記在它所屬的課堂上）
+      if (lessonAnswer !== null && props.videoName === askedVideoName) {
+        const fallbackMessage: PanelMessage = createMessage('assistant', lessonAnswer)
+        fallbackMessage.lessonFallback = true
+        messages.value.push(fallbackMessage)
+        persistConversation()
+        return
+      }
+    }
+
     const answerMessage: PanelMessage = createMessage('assistant', data.answer || EMPTY_ANSWER)
     // 答案為空（改用 EMPTY_ANSWER）時不附出處；其餘只附答案內文有引用到的出處
-    const hasAnswer = typeof data.answer === 'string' && data.answer.trim() !== ''
     const sources = hasAnswer
       ? filterCitedSources(data.answer as string, parseSources(data.segments))
       : []
@@ -631,6 +710,7 @@ const resetConversation = () => {
   askSeq++
   messages.value = [createGreeting()]
   sessionId.value = null
+  lessonSession = null
   inputValue.value = ''
   isSending.value = false
   leaveHistory()
@@ -673,6 +753,7 @@ watch(subjectCode, (code, oldCode) => {
     askSeq++
     messages.value = [createGreeting()]
     sessionId.value = null
+    lessonSession = null
     isSending.value = false
     tryRestore()
     return
@@ -993,6 +1074,14 @@ watch(
     border: none;
     border-top: 1px solid var(--c-border);
   }
+}
+
+/* 單堂問答備援的提示：位於答案上方 */
+.ai-fallback-note {
+  margin-bottom: 0.5rem;
+  color: var(--c-text-2);
+  font-size: 0.75rem;
+  line-height: 1.5;
 }
 
 /* 出處清單：位於助教泡泡內、答案下方 */

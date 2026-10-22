@@ -2634,4 +2634,594 @@ describe('AiAssistantPanel', () => {
       })
     })
   })
+
+  describe('科目問答找不到資料時改問本堂課（fallback）', () => {
+    const LESSON_ASK = '/ai-talk/ask'
+    const NOT_FOUND = '目前在課程中找不到相關資料'
+    const NOTE = '本科目找不到相關資料，以下依本堂課內容回答'
+    const ASK_FAILED = '抱歉，請稍後再嘗試發問。'
+    const LESSON_ANSWER = '本堂課的答案'
+    const SUBJECT = 'A6B0A6C012D083E905B01'
+    const LESSON_A = 'A6B0A6C012D083E905B01A12000'
+    const LESSON_B = 'A6B0A6C012D083E905B01A13000'
+    const FILES = [LESSON_A, LESSON_B]
+
+    const lessonOk = (answer?: string, sessionId?: string) => ({
+      data: {
+        error_code: 0,
+        data: { ...(answer === undefined ? {} : { answer }), session_id: sessionId },
+      },
+    })
+
+    /**
+     * 依路徑分流：askSubject 預設一律回「找不到」；/ai-talk/ask 預設回成功。
+     * ask / lesson 傳函式可依呼叫次序（從 1 起算）決定回應，函式丟錯或回傳被拒絕的 Promise 即為失敗
+     */
+    const routeApi = (
+      opts: {
+        ask?: (n: number) => unknown
+        lesson?: (n: number, body: Record<string, unknown>) => unknown
+      } = {},
+    ) => {
+      let askN = 0
+      let lessonN = 0
+      api.post.mockImplementation(async (url: string, body: Record<string, unknown>) => {
+        if (url === ASK) {
+          askN += 1
+          return opts.ask ? opts.ask(askN) : askOk(NOT_FOUND, 'S-ask')
+        }
+        if (url === LESSON_ASK) {
+          lessonN += 1
+          return opts.lesson ? opts.lesson(lessonN, body) : lessonOk(LESSON_ANSWER, 'L1')
+        }
+        if (url === HISTORY) return historyOk([])
+        throw new Error(`unexpected POST ${url}`)
+      })
+    }
+
+    const lessonCalls = () => api.post.mock.calls.filter((call) => call[0] === LESSON_ASK)
+    const lessonSessionIds = () =>
+      lessonCalls().map((call) => (call[1] as { session_id: unknown }).session_id)
+    const note = () => wrapper.find('.ai-fallback-note')
+
+    describe('觸發條件與請求內容', () => {
+      it('答案含「找不到相關資料」：POST /ai-talk/ask 一次，body 為 video_name 等四個欄位', async () => {
+        routeApi()
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(1)
+        expect(lessonCalls()[0]![0]).toBe(LESSON_ASK)
+        expect(lessonCalls()[0]![1]).toEqual({
+          video_name: 'V1',
+          course_seq: '100',
+          question: '問題一',
+          session_id: null,
+        })
+      })
+
+      it('video_name 是完整的 videoName（不是前 21 碼的科目代碼），course_seq 是 courseSeq', async () => {
+        routeApi()
+        await mountPanel({ videoName: LESSON_A, videoFiles: FILES, courseSeq: '777' })
+        await send('問題一')
+
+        expect(lessonCalls()[0]![1]).toEqual({
+          video_name: LESSON_A,
+          course_seq: '777',
+          question: '問題一',
+          session_id: null,
+        })
+      })
+
+      it('「找不到相關資料」夾在較長的答案中間也會觸發', async () => {
+        routeApi({ ask: () => askOk(`抱歉，${NOT_FOUND}，請換個問法。`, 'S-ask') })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(1)
+      })
+
+      it('先呼叫 askSubject，再呼叫 /ai-talk/ask', async () => {
+        routeApi()
+        await mountPanel()
+        await send('問題一')
+
+        expect(api.post.mock.calls.map((call) => call[0])).toEqual([ASK, LESSON_ASK])
+      })
+
+      it.each([
+        ['一般答案', askOk('這是科目裡的答案', 'S1')],
+        ['空答案', askOk('', 'S1')],
+        ['缺少 answer', askOk(undefined, 'S1')],
+        ['error_code 不為 0', { data: { error_code: 75, answer: NOT_FOUND } }],
+      ])('答案不觸發（%s）：不呼叫 /ai-talk/ask', async (_name, response) => {
+        routeApi({ ask: () => response })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(0)
+        expect(note().exists()).toBe(false)
+      })
+
+      it('askSubject 請求本身失敗：不呼叫 /ai-talk/ask，照舊顯示發問失敗', async () => {
+        routeApi({ ask: () => Promise.reject(new Error('down')) })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(0)
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.text()).toContain(ASK_FAILED)
+      })
+    })
+
+    describe('fallback 成功', () => {
+      it('只加入一則助教訊息：顯示本堂課的答案與提示，沒有出處，也不顯示原本的「找不到」文字', async () => {
+        routeApi({ ask: () => askWithSegments([seg('V1', 5)], `${NOT_FOUND}${CITE_12}`, 'S-ask') })
+        await mountPanel()
+        await send('問題一')
+
+        expect(messages()).toHaveLength(3)
+        const answer = messages()[2]!
+        expect(answer.classes()).toContain('is-assistant')
+        expect(answer.text()).toContain(LESSON_ANSWER)
+        expect(wrapper.text()).not.toContain(NOT_FOUND)
+        expect(answer.findAll(q('ai-source'))).toHaveLength(0)
+        expect(answer.find('.ai-sources').exists()).toBe(false)
+        expect(answer.text()).not.toContain('出處')
+      })
+
+      it('提示元素 .ai-fallback-note 在該則助教訊息內，文字恰為固定說明；整個面板只有一個', async () => {
+        routeApi()
+        await mountPanel()
+        await send('問題一')
+
+        expect(wrapper.findAll('.ai-fallback-note')).toHaveLength(1)
+        expect(messages()[2]!.find('.ai-fallback-note').exists()).toBe(true)
+        expect(note().text()).toBe(NOTE)
+        expect(messages()[0]!.find('.ai-fallback-note').exists()).toBe(false)
+        expect(messages()[1]!.find('.ai-fallback-note').exists()).toBe(false)
+      })
+
+      it('本堂課的答案以 markdown 轉成 HTML', async () => {
+        routeApi({ lesson: () => lessonOk('**重點**\n第二行', 'L1') })
+        await mountPanel()
+        await send('問題一')
+
+        expect(messages()[2]!.find('strong').text()).toBe('重點')
+        expect(messages()[2]!.find('br').exists()).toBe(true)
+      })
+
+      it('發問中狀態在整段結束後解除，可以再發問', async () => {
+        routeApi()
+        await mountPanel()
+        await send('問題一')
+
+        expect(thinking().exists()).toBe(false)
+        expect(sendEl().disabled).toBe(false)
+        expect(inputEl().readOnly).toBe(false)
+      })
+
+      it('一般答案的訊息沒有提示；fallback 之後的一般答案也沒有', async () => {
+        routeApi({ ask: (n) => (n === 1 ? askOk(NOT_FOUND, 'S-ask') : askOk('科目答案', 'S-ask')) })
+        await mountPanel()
+        await send('問題一')
+        await send('問題二')
+
+        expect(messages()).toHaveLength(5)
+        expect(messages()[2]!.find('.ai-fallback-note').exists()).toBe(true)
+        expect(messages()[4]!.find('.ai-fallback-note').exists()).toBe(false)
+        expect(wrapper.findAll('.ai-fallback-note')).toHaveLength(1)
+      })
+
+      it('askSubject 的 session 不受影響：fallback 之後的下一題仍帶 askSubject 的 SessionId', async () => {
+        routeApi()
+        await mountPanel()
+        await send('問題一')
+        await send('問題二')
+
+        expect(askCalls().map((call) => (call[1] as { SessionId: unknown }).SessionId)).toEqual([
+          null,
+          'S-ask',
+        ])
+      })
+    })
+
+    describe('fallback 失敗：維持原本 askSubject 的答案', () => {
+      it.each([
+        ['請求被拒絕', () => Promise.reject(new Error('逾時'))],
+        ['error_code 不為 0', () => ({ data: { error_code: 5, message: '內部訊息' } })],
+        ['答案是空字串', () => lessonOk('', 'L1')],
+        ['答案是空白', () => lessonOk('   ', 'L1')],
+        ['缺少 answer', () => lessonOk(undefined, 'L1')],
+        ['缺少 data', () => ({ data: { error_code: 0 } })],
+        ['答案又含「找不到相關資料」', () => lessonOk('本堂課也找不到相關資料', 'L1')],
+      ])('%s：只加入一則原始答案，沒有提示，也不是通用失敗文字', async (_name, lesson) => {
+        routeApi({ lesson })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(1)
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.classes()).toContain('is-assistant')
+        expect(messages()[2]!.text()).toContain(NOT_FOUND)
+        expect(note().exists()).toBe(false)
+        expect(wrapper.text()).not.toContain(ASK_FAILED)
+        expect(wrapper.text()).not.toContain('內部訊息')
+        expect(thinking().exists()).toBe(false)
+        expect(sendEl().disabled).toBe(false)
+        expect(inputEl().readOnly).toBe(false)
+      })
+
+      it('失敗後可以再發問（失敗的請求沒有 session_id 可存，下一次仍送 null）', async () => {
+        routeApi({
+          lesson: (n) =>
+            n === 1 ? Promise.reject(new Error('逾時')) : lessonOk(LESSON_ANSWER, 'L2'),
+        })
+        await mountPanel()
+        await send('問題一')
+        await send('問題二')
+
+        expect(lessonSessionIds()).toEqual([null, null])
+        expect(messages()).toHaveLength(5)
+        expect(messages()[4]!.text()).toContain(LESSON_ANSWER)
+      })
+
+      it('失敗時存進 store 的是原始答案，不帶 lessonFallback', async () => {
+        routeApi({ lesson: () => Promise.reject(new Error('逾時')) })
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+
+        const stored = useAiConversationStore(pinia).messages
+        expect(stored).toEqual([
+          { role: 'user', content: '問題一' },
+          { role: 'assistant', content: NOT_FOUND },
+        ])
+        expect(stored[1]).not.toHaveProperty('lessonFallback')
+      })
+    })
+
+    describe('單堂問答的 session_id', () => {
+      it('第一次 fallback 送 null；同一 videoName 的第二次 fallback 送第一次回傳的 session_id', async () => {
+        routeApi({ lesson: (n) => lessonOk(LESSON_ANSWER, `L${n}`) })
+        await mountPanel()
+        await send('問題一')
+        await send('問題二')
+        await send('問題三')
+
+        expect(lessonSessionIds()).toEqual([null, 'L1', 'L2'])
+      })
+
+      it('回應沒有 session_id 時，沿用先前存下的', async () => {
+        routeApi({ lesson: (n) => lessonOk(LESSON_ANSWER, n === 1 ? 'L1' : undefined) })
+        await mountPanel()
+        await send('問題一')
+        await send('問題二')
+        await send('問題三')
+
+        expect(lessonSessionIds()).toEqual([null, 'L1', 'L1'])
+      })
+
+      it('同科目換課堂（videoName 改變、前 21 碼相同）：下一次 fallback 送 null 與新的 video_name', async () => {
+        routeApi({ lesson: (n) => lessonOk(LESSON_ANSWER, `L${n}`) })
+        await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+        await send('問題一')
+        await send('問題二')
+        expect(lessonSessionIds()).toEqual([null, 'L1'])
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+        await send('問題三')
+
+        expect(lessonSessionIds()).toEqual([null, 'L1', null])
+        expect(lessonCalls()[2]![1]).toMatchObject({ video_name: LESSON_B })
+        // askSubject 仍沿用同一個科目對話
+        expect(askCalls().at(-1)![1]).toMatchObject({ subject: SUBJECT, SessionId: 'S-ask' })
+      })
+
+      it('換回原本的課堂也不會找回舊的單堂 session_id', async () => {
+        routeApi({ lesson: (n) => lessonOk(LESSON_ANSWER, `L${n}`) })
+        await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+        await send('問題一')
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+        await send('問題二')
+        await wrapper.setProps({ videoName: LESSON_A })
+        await flushPromises()
+        await send('問題三')
+
+        expect(lessonSessionIds()).toEqual([null, null, null])
+      })
+
+      it('點「新對話」之後送 null', async () => {
+        routeApi({ lesson: (n) => lessonOk(LESSON_ANSWER, `L${n}`) })
+        await mountPanel()
+        await send('問題一')
+        await send('問題二')
+        expect(lessonSessionIds()).toEqual([null, 'L1'])
+
+        await click('ai-new-chat')
+        await send('問題三')
+
+        expect(lessonSessionIds()).toEqual([null, 'L1', null])
+      })
+
+      it('換科目之後送 null', async () => {
+        routeApi({ lesson: (n) => lessonOk(LESSON_ANSWER, `L${n}`) })
+        await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+        await send('問題一')
+
+        await wrapper.setProps({ videoName: 'A6B0A6C012D083E905B02A12000' })
+        await flushPromises()
+        await send('問題二')
+
+        expect(lessonSessionIds()).toEqual([null, null])
+      })
+    })
+
+    describe('過期的回應', () => {
+      it('/ai-talk/ask 等待中點「新對話」：之後的成功回應不加入訊息、不顯示提示', async () => {
+        routeApi()
+        const lessons = holdRequests(LESSON_ASK)
+        await mountPanel()
+        await send('問題一')
+        expect(lessons).toHaveLength(1)
+
+        await click('ai-new-chat')
+        expect(messages()).toHaveLength(1)
+
+        lessons[0]!.resolve(lessonOk(LESSON_ANSWER, 'L-old'))
+        await flushPromises()
+
+        expect(messages()).toHaveLength(1)
+        expect(wrapper.text()).not.toContain(LESSON_ANSWER)
+        expect(note().exists()).toBe(false)
+        expect(thinking().exists()).toBe(false)
+      })
+
+      it('/ai-talk/ask 等待中點「新對話」：之後失敗的回應也不加入訊息（連原始答案都不加）', async () => {
+        routeApi()
+        const lessons = holdRequests(LESSON_ASK)
+        await mountPanel()
+        await send('問題一')
+
+        await click('ai-new-chat')
+        lessons[0]!.reject(new Error('逾時'))
+        await flushPromises()
+
+        expect(messages()).toHaveLength(1)
+        expect(wrapper.text()).not.toContain(NOT_FOUND)
+        expect(wrapper.text()).not.toContain(ASK_FAILED)
+      })
+
+      it('過期的回應不會寫進 store，也不會污染新對話的 session_id', async () => {
+        routeApi()
+        const lessons = holdRequests(LESSON_ASK)
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+        await click('ai-new-chat')
+
+        lessons[0]!.resolve(lessonOk(LESSON_ANSWER, 'L-old'))
+        await flushPromises()
+
+        expect(useAiConversationStore(pinia).messages).toEqual([])
+
+        // 新對話的 fallback 不得帶舊請求回傳的 session_id
+        routeApi({ lesson: () => lessonOk(LESSON_ANSWER, 'L-new') })
+        await send('問題二')
+        expect(lessonSessionIds().at(-1)).toBeNull()
+      })
+
+      it('重設後立刻發新問題：舊請求完成不會解除新請求的發問中狀態，也不會加入訊息', async () => {
+        routeApi()
+        const lessons = holdRequests(LESSON_ASK)
+        await mountPanel()
+        await send('問題一')
+        await click('ai-new-chat')
+        await send('問題二')
+        expect(lessons).toHaveLength(2)
+        expect(thinking().exists()).toBe(true)
+
+        lessons[0]!.resolve(lessonOk('舊的單堂答案', 'L-old'))
+        await flushPromises()
+
+        expect(thinking().exists()).toBe(true)
+        expect(sendEl().disabled).toBe(true)
+        expect(wrapper.text()).not.toContain('舊的單堂答案')
+        expect(messages()).toHaveLength(2)
+
+        lessons[1]!.resolve(lessonOk('新的單堂答案', 'L-new'))
+        await flushPromises()
+
+        expect(thinking().exists()).toBe(false)
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.text()).toContain('新的單堂答案')
+        expect(wrapper.findAll('.ai-fallback-note')).toHaveLength(1)
+      })
+
+      it('同科目換課堂：等待中換課堂，單堂答案不顯示，改顯示原本的答案與出處，沒有提示', async () => {
+        routeApi({
+          ask: () => askWithSegments([seg(LESSON_A, 5)], `${NOT_FOUND}${CITE_12}`, 'S-ask'),
+        })
+        const lessons = holdRequests(LESSON_ASK)
+        const { pinia } = await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+        await send('問題一')
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+        lessons[0]!.resolve(lessonOk(LESSON_ANSWER, 'L1'))
+        await flushPromises()
+
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.text()).toContain(NOT_FOUND)
+        expect(messages()[2]!.findAll(q('ai-source'))).toHaveLength(1)
+        expect(wrapper.text()).not.toContain(LESSON_ANSWER)
+        expect(note().exists()).toBe(false)
+        expect(thinking().exists()).toBe(false)
+        expect(useAiConversationStore(pinia).messages.at(-1)).not.toHaveProperty('lessonFallback')
+      })
+    })
+
+    describe('發問中狀態', () => {
+      it('/ai-talk/ask 等待中仍是發問中：ai-thinking 存在、輸入框 readonly、發送停用，Enter 不會送第二次', async () => {
+        routeApi()
+        const lessons = holdRequests(LESSON_ASK)
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessons).toHaveLength(1)
+        expect(thinking().exists()).toBe(true)
+        expect(wrapper.find(q('ai-input')).attributes('readonly')).toBeDefined()
+        expect(wrapper.find(q('ai-send')).attributes('disabled')).toBeDefined()
+        // askSubject 已回來但還沒有任何助教訊息
+        expect(messages()).toHaveLength(2)
+
+        inputEl().value = '問題二'
+        inputEl().dispatchEvent(new Event('input', { bubbles: true }))
+        await pressKey({ key: 'Enter', isComposing: false, keyCode: 13 })
+        expect(askCalls()).toHaveLength(1)
+        expect(lessons).toHaveLength(1)
+
+        lessons[0]!.resolve(lessonOk(LESSON_ANSWER, 'L1'))
+        await flushPromises()
+
+        expect(thinking().exists()).toBe(false)
+        expect(wrapper.find(q('ai-input')).attributes('readonly')).toBeUndefined()
+        expect(wrapper.find(q('ai-send')).attributes('disabled')).toBeUndefined()
+        expect(messages()).toHaveLength(3)
+      })
+
+      it('/ai-talk/ask 失敗時同樣在失敗後才解除', async () => {
+        routeApi()
+        const lessons = holdRequests(LESSON_ASK)
+        await mountPanel()
+        await send('問題一')
+        expect(sendEl().disabled).toBe(true)
+
+        lessons[0]!.reject(new Error('逾時'))
+        await flushPromises()
+
+        expect(thinking().exists()).toBe(false)
+        expect(sendEl().disabled).toBe(false)
+        expect(inputEl().readOnly).toBe(false)
+        expect(messages()).toHaveLength(3)
+      })
+
+      it('/ai-talk/ask 的請求帶 API_TIMEOUT.ai 的逾時設定', async () => {
+        routeApi()
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()[0]![2]).toEqual({ timeout: API_TIMEOUT.ai })
+      })
+    })
+
+    describe('保存與還原', () => {
+      it('store 裡 fallback 的助教訊息帶 lessonFallback: true；使用者訊息沒有這個鍵', async () => {
+        routeApi()
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+
+        const stored = useAiConversationStore(pinia).messages
+        expect(stored).toEqual([
+          { role: 'user', content: '問題一' },
+          { role: 'assistant', content: LESSON_ANSWER, lessonFallback: true },
+        ])
+        expect(stored[0]).not.toHaveProperty('lessonFallback')
+        expect(stored[1]!.lessonFallback).toBe(true)
+        expect(stored[1]).not.toHaveProperty('sources')
+      })
+
+      it('一般答案存進 store 沒有 lessonFallback 鍵', async () => {
+        routeApi({ ask: () => askOk('科目答案', 'S-ask') })
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+
+        expect(useAiConversationStore(pinia).messages[1]).not.toHaveProperty('lessonFallback')
+      })
+
+      it('store 的 sessionId 仍是 askSubject 的 session_id，不是單堂問答的', async () => {
+        routeApi()
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+
+        expect(useAiConversationStore(pinia).sessionId).toBe('S-ask')
+      })
+
+      it('重新掛載（同 Pinia）還原後：fallback 訊息仍有提示，其他訊息沒有', async () => {
+        routeApi({ ask: (n) => (n === 1 ? askOk(NOT_FOUND, 'S-ask') : askOk('科目答案', 'S-ask')) })
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+        await send('問題二')
+
+        wrapper.unmount()
+        await mountPanel({ videoName: LESSON_A }, pinia)
+
+        expect(messages()).toHaveLength(5)
+        expect(wrapper.findAll('.ai-fallback-note')).toHaveLength(1)
+        expect(messages()[2]!.find('.ai-fallback-note').text()).toBe(NOTE)
+        expect(messages()[2]!.text()).toContain(LESSON_ANSWER)
+        expect(messages()[4]!.find('.ai-fallback-note').exists()).toBe(false)
+        expect(messages()[0]!.find('.ai-fallback-note').exists()).toBe(false)
+      })
+
+      it('由 store 預先放入 lessonFallback 訊息再掛載：顯示提示', async () => {
+        const pinia = createPinia()
+        setActivePinia(pinia)
+        useAuthStore(pinia).user = { studentpid: 's001' } as never
+        useAiConversationStore().save(SUBJECT, 'S001', 'S-saved', [
+          { role: 'user', content: '舊問題' },
+          { role: 'assistant', content: '舊的單堂答案', lessonFallback: true },
+        ])
+        await mountPanel({ videoName: LESSON_A, videoFiles: FILES }, pinia)
+
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.text()).toContain('舊的單堂答案')
+        expect(note().text()).toBe(NOTE)
+      })
+
+      it('還原後再發問，store 仍保留先前訊息的 lessonFallback', async () => {
+        routeApi({ ask: (n) => (n === 1 ? askOk(NOT_FOUND, 'S-ask') : askOk('科目答案', 'S-ask')) })
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+        wrapper.unmount()
+        await mountPanel({ videoName: LESSON_A }, pinia)
+        await send('問題二')
+
+        const stored = useAiConversationStore(pinia).messages
+        expect(stored).toHaveLength(4)
+        expect(stored[1]).toEqual({
+          role: 'assistant',
+          content: LESSON_ANSWER,
+          lessonFallback: true,
+        })
+        expect(stored[3]).not.toHaveProperty('lessonFallback')
+      })
+
+      it('點「新對話」後 store 清空，重新掛載沒有提示', async () => {
+        routeApi()
+        const { pinia } = await mountPanel({ videoName: LESSON_A })
+        await send('問題一')
+        await click('ai-new-chat')
+        expect(useAiConversationStore(pinia).messages).toEqual([])
+
+        wrapper.unmount()
+        await mountPanel({ videoName: LESSON_A }, pinia)
+
+        expect(messages()).toHaveLength(1)
+        expect(note().exists()).toBe(false)
+      })
+
+      it('同科目換課堂保留 fallback 訊息與提示', async () => {
+        routeApi()
+        await mountPanel({ videoName: LESSON_A, videoFiles: FILES })
+        await send('問題一')
+
+        await wrapper.setProps({ videoName: LESSON_B })
+        await flushPromises()
+
+        expect(messages()).toHaveLength(3)
+        expect(note().text()).toBe(NOTE)
+      })
+    })
+  })
 })
