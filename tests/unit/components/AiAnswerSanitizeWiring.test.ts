@@ -91,13 +91,20 @@ describe('AI 回答消毒接線（renderSafeMarkdown 以哨兵取代）', () => 
 
     it('即時回答：氣泡內容恰為渲染器的輸出，且以原始答案呼叫；使用者氣泡不經過渲染器', async () => {
       api.post.mockResolvedValue({
-        data: { session_id: 'S1', subject: 'V1', answer: PAYLOAD, segments: [] },
+        data: {
+          session_id: 'S1',
+          subject: 'V1',
+          answer: PAYLOAD,
+          segments: [{ course_id: 'V1', start_seconds: 10 }],
+        },
       })
       await mountPanel()
       await wrapper.find(q('ai-input')).setValue(USER_TEXT)
       await wrapper.find(q('ai-send')).trigger('click')
       await flushPromises()
 
+      // 有可用的 segments，不應退回本堂課問答
+      expect(api.post.mock.calls.some((c) => c[0] === '/ai-talk/ask')).toBe(false)
       const bubbles = wrapper.findAll(q('ai-message'))
       expect(bubbles).toHaveLength(3)
       expectSentinel(bubbles[2]!)

@@ -223,7 +223,7 @@ import type {
  *   被較新的面板（重新掛載、其他科目頁）取代後，舊面板晚到的回覆不會蓋掉已儲存的對話。
  * - 還原不會更新存檔時間，24 小時從最後一則訊息算起；掛載到另一個科目且沒有該科目的紀錄時，
  *   會以空對話取代儲存區裡舊科目的紀錄（A→B 不提問→A 是全新對話）。
- * - 科目問答的答案含「找不到相關資料」時，同一次發問內改打 /ai-talk/ask 問目前這堂課，
+ * - 科目問答的答案含「找不到相關資料」，或回應沒有 segments（缺少或空陣列）時，同一次發問內改打 /ai-talk/ask 問目前這堂課，
  *   顯示該答案並附小提示（lessonFallback，會存檔還原）；單堂問答失敗或沒答案就維持科目問答原本的答案。
  *   單堂問答的 session_id 另存於記憶體並綁定課堂，與科目 SessionId 同時清空。
  * - 關閉由本元件呼叫 uiStore.closeAiPanel()，不使用 emit。
@@ -293,6 +293,17 @@ const EMPTY_ANSWER = '抱歉，我無法回答這個問題。'
 const ASK_FAILED = '抱歉，請稍後再嘗試發問。'
 /** 科目問答的答案含此字串，表示在課程中找不到相關資料 */
 const NO_ANSWER_MARKER = '找不到相關資料'
+
+/**
+ * 科目問答是否要改問目前這堂課（僅在答案為非空字串時呼叫）：
+ * 1. 答案含「找不到相關資料」；
+ * 2. 回應的 segments 不是非空陣列（缺少、null、非陣列或 []），表示沒有任何出處可佐證。
+ * 以原始 segments 長度判斷，不看解析、過濾後的出處。
+ */
+const needsLessonFallback = (data: AskSubjectResponse): boolean =>
+  (data.answer as string).includes(NO_ANSWER_MARKER) ||
+  !Array.isArray(data.segments) ||
+  data.segments.length === 0
 
 const uiStore = useUiStore()
 const conversationStore = useAiConversationStore()
@@ -584,8 +595,8 @@ const sendQuestion = async () => {
     }
     const hasAnswer = typeof data.answer === 'string' && data.answer.trim() !== ''
 
-    // 科目問答找不到資料：改問目前這堂課的單堂問答；失敗時回到科目問答原本的答案
-    if (hasAnswer && (data.answer as string).includes(NO_ANSWER_MARKER)) {
+    // 科目問答找不到資料或沒有出處片段：改問目前這堂課的單堂問答；失敗時回到科目問答原本的答案
+    if (hasAnswer && needsLessonFallback(data)) {
       const askedVideoName = props.videoName
       const lessonAnswer = await askCurrentLesson(question, seq)
       // 單堂問答期間對話已被重設：丟棄

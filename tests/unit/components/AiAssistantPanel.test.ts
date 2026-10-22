@@ -55,13 +55,16 @@ const ASK = '/qa/askSubject'
 const HISTORY = '/ai-talk/history'
 const GREETING = '你好！我是你的 AI 助教。有任何關於課程內容的問題都可以問我喔！'
 
-// 成功回應是上游原樣的物件：欄位在最上層，沒有 error_code 也沒有 data 包裝
+// 成功回應是上游原樣的物件：欄位在最上層，沒有 error_code 也沒有 data 包裝。
+// 預設帶一筆有效的 segment：segments 不是非空陣列會觸發改問本堂課，一般答案不該觸發
 const askOk = (answer?: string, sessionId?: string) => ({
   data: {
     ...(sessionId ? { session_id: sessionId, is_new_session: true } : {}),
     subject: 'V1',
     answer,
-    segments: [],
+    segments: [
+      { course_id: 'V1', lesson: '12', title: '標題', start_seconds: 10, start_hms: '0:00:10' },
+    ],
   },
 })
 
@@ -358,7 +361,9 @@ describe('AiAssistantPanel', () => {
     })
 
     it('error_code 為 0 的 body 視為成功', async () => {
-      api.post.mockResolvedValueOnce({ data: { error_code: 0, answer: '照常顯示', session_id: 's-0' } })
+      api.post.mockResolvedValueOnce({
+        data: { error_code: 0, answer: '照常顯示', session_id: 's-0', segments: [seg('V1', 5)] },
+      })
       await mountPanel()
       await send('問題一')
 
@@ -540,8 +545,11 @@ describe('AiAssistantPanel', () => {
     })
 
     it('沒有 segments、空陣列、或缺少該欄位：沒有 ai-source 也沒有「出處」標題', async () => {
+      // 沒有 segments 會先試本堂課問答；這個測試只看出處，讓本堂課問答失敗、回到原始答案
       api.post.mockResolvedValueOnce({ data: { session_id: 'S1', answer: '答案甲', segments: [] } })
+      api.post.mockRejectedValueOnce(new Error('lesson down'))
       api.post.mockResolvedValueOnce({ data: { answer: '答案乙' } })
+      api.post.mockRejectedValueOnce(new Error('lesson down'))
       await mountPanel()
       await send('問題一')
       await send('問題二')
@@ -588,13 +596,16 @@ describe('AiAssistantPanel', () => {
 
     it('出處只掛在該則回答上：後一則沒有 segments 的回答沒有出處', async () => {
       api.post.mockResolvedValueOnce(askWithSegments([seg('V1', 1, { title: '甲段' })]))
-      api.post.mockResolvedValueOnce(askOk('第二個答案'))
+      // 第二個回答沒有 segments 會先試本堂課問答；讓它失敗、回到原始答案
+      api.post.mockResolvedValueOnce({ data: { answer: '第二個答案' } })
+      api.post.mockRejectedValueOnce(new Error('lesson down'))
       await mountPanel()
       await send('問題一')
       await send('問題二')
 
       const list = messages()
       expect(list).toHaveLength(5)
+      expect(list[4]!.text()).toContain('第二個答案')
       expect(list[2]!.findAll(q('ai-source'))).toHaveLength(1)
       expect(list[4]!.findAll(q('ai-source'))).toHaveLength(0)
       expect(list[0]!.findAll(q('ai-source'))).toHaveLength(0)
@@ -2741,6 +2752,81 @@ describe('AiAssistantPanel', () => {
 
         expect(lessonCalls()).toHaveLength(0)
         expect(note().exists()).toBe(false)
+      })
+
+      const plainAnswer = (segments: unknown) => ({
+        data: { session_id: 'S-ask', subject: 'V1', answer: '科目裡的答案', segments },
+      })
+
+      it.each([
+        ['缺少 segments', undefined],
+        ['segments 為 null', null],
+        ['segments 為空陣列', []],
+        ['segments 不是陣列（物件）', { course_id: 'V1', start_seconds: 5 }],
+        ['segments 不是陣列（字串）', 'abc'],
+      ])('答案沒有標記但%s：改問本堂課，顯示本堂課的答案與提示', async (_name, segments) => {
+        routeApi({ ask: () => plainAnswer(segments) })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(1)
+        expect(lessonCalls()[0]![1]).toEqual({
+          video_name: 'V1',
+          course_seq: '100',
+          question: '問題一',
+          session_id: null,
+        })
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.text()).toContain(LESSON_ANSWER)
+        expect(messages()[2]!.text()).not.toContain('科目裡的答案')
+        expect(note().text()).toBe(NOTE)
+      })
+
+      it.each([
+        ['一筆', [seg('V1', 5)]],
+        ['兩筆', [seg('V1', 5), seg('V2', 6)]],
+      ])('答案沒有標記且有 %s segments：不呼叫 /ai-talk/ask，顯示原始答案', async (_name, segs) => {
+        routeApi({ ask: () => plainAnswer(segs) })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(0)
+        expect(note().exists()).toBe(false)
+        expect(messages()[2]!.text()).toContain('科目裡的答案')
+      })
+
+      it('segments 有內容但全部無效（沒有 course_id）：以陣列長度計，不呼叫 /ai-talk/ask', async () => {
+        routeApi({ ask: () => plainAnswer([seg(undefined, 5), seg('', 6)]) })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(0)
+        expect(note().exists()).toBe(false)
+        expect(messages()[2]!.text()).toContain('科目裡的答案')
+      })
+
+      it('答案沒有標記、segments 為空，且本堂課問答失敗：顯示原始答案，沒有提示也沒有失敗文字', async () => {
+        routeApi({
+          ask: () => plainAnswer([]),
+          lesson: () => Promise.reject(new Error('逾時')),
+        })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(1)
+        expect(messages()).toHaveLength(3)
+        expect(messages()[2]!.text()).toContain('科目裡的答案')
+        expect(note().exists()).toBe(false)
+        expect(wrapper.text()).not.toContain(ASK_FAILED)
+      })
+
+      it('空答案且 segments 為空：仍只顯示「無法回答」，不呼叫 /ai-talk/ask', async () => {
+        routeApi({ ask: () => ({ data: { answer: '', segments: [] } }) })
+        await mountPanel()
+        await send('問題一')
+
+        expect(lessonCalls()).toHaveLength(0)
+        expect(messages()[2]!.text()).toContain('抱歉，我無法回答這個問題。')
       })
 
       it('askSubject 請求本身失敗：不呼叫 /ai-talk/ask，照舊顯示發問失敗', async () => {
