@@ -140,6 +140,22 @@ describe('BaseVideoPlayer - 畫質切換保留播放位置（resumeState）', ()
 
   const globalOpts = { stubs: { Teleport: true, Transition: false } }
 
+  // 使用者按下播放 / 暫停，以及擬真的 Chromium code 2 錯誤順序：
+  // error 觸發時 paused() 已為 true，約 1 ms 後才有 'pause' 事件
+  const userPlay = (f: any) => {
+    f.setPaused(false)
+    f.trigger('play')
+  }
+  const userPause = (f: any) => {
+    f.setPaused(true)
+    f.trigger('pause')
+  }
+  const realisticError = (f: any) => {
+    f.setPaused(true)
+    f.trigger('error')
+    f.trigger('pause')
+  }
+
   const setup = async (resumeState?: Resume, src = HD, extraProps: Record<string, any> = {}) => {
     const props: Record<string, any> = { src, videoCode: 'VID1', courseName: '課程', courseSeq: 1, ...extraProps }
     if (resumeState !== undefined) props.resumeState = resumeState
@@ -432,9 +448,10 @@ describe('BaseVideoPlayer - 畫質切換保留播放位置（resumeState）', ()
         const { wrapper, fake, vm } = await setup()
         vi.useFakeTimers()
         fake.setTime(3600)
-        fake.setPaused(false)
+        userPlay(fake)
         fake.error.mockImplementation(() => ({ code: 2 }))
-        fake.trigger('error')
+        // 擬真 Chromium 順序：error 時 paused 已為 true，之後才有 pause 事件
+        realisticError(fake)
 
         // 模擬重試重載來源：目前時間歸零且處於暫停
         fake.setTime(0)
@@ -510,6 +527,17 @@ describe('BaseVideoPlayer - 畫質切換保留播放位置（resumeState）', ()
       return { wrapper, url, resume, switchQuality, switchLesson }
     }
 
+    // 擬真的重試序列：error（paused 已 true）→ pause 事件 → 退避；重載來源後 paused 靜默為 true
+    const errorAndRetry = (f: any, delayMs: number) => {
+      realisticError(f)
+      vi.advanceTimersByTime(delayMs)
+      f.setPaused(true)
+    }
+    const exhaustRetries = (f: any) => {
+      ;[2000, 4000, 8000, 16000, 32000].forEach(d => errorAndRetry(f, d))
+      realisticError(f)
+    }
+
     it('HD 播放中於 3600 切換：建立第二個 player，其 loadedmetadata 後 seek 3600 並 play', async () => {
       const { switchQuality } = await mountHost()
       expect(h.state.fakes.length).toBe(1)
@@ -552,17 +580,11 @@ describe('BaseVideoPlayer - 畫質切換保留播放位置（resumeState）', ()
         const { switchQuality, resume } = await mountHost()
         const hd = h.state.fakes[0]
         hd.setTime(0)
-        hd.setPaused(false)
+        userPlay(hd) // 按下播放，但尚未載入任何內容
         vi.useFakeTimers()
         hd.error.mockImplementation(() => ({ code: 2 }))
 
-        const delays = [2000, 4000, 8000, 16000, 32000]
-        delays.forEach((d, i) => {
-          hd.trigger('error')
-          vi.advanceTimersByTime(d)
-          if (i === 0) hd.setPaused(true) // 重載來源後處於暫停
-        })
-        hd.trigger('error') // 第 6 次：放棄
+        exhaustRetries(hd)
         vi.useRealTimers()
 
         await switchQuality(SD)
@@ -574,6 +596,99 @@ describe('BaseVideoPlayer - 畫質切換保留播放位置（resumeState）', ()
 
         expect(sd.setCalls).toEqual([])
         expect(sd.play).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.clearAllTimers()
+        vi.useRealTimers()
+        warnSpy.mockRestore()
+        errSpy.mockRestore()
+      }
+    })
+
+    it('使用者在轉圈期間暫停後重試用盡：getPlaybackState().playing 為 false，新 player seek 但不 play', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const { switchQuality, resume } = await mountHost()
+        const hd = h.state.fakes[0]
+        hd.setTime(120)
+        userPlay(hd)
+        vi.useFakeTimers()
+        hd.error.mockImplementation(() => ({ code: 2 }))
+
+        // 第一次錯誤與重試之後，使用者在轉圈期間先播放再暫停，其後重試仍全部失敗
+        errorAndRetry(hd, 2000)
+        userPlay(hd)
+        userPause(hd)
+        ;[4000, 8000, 16000, 32000].forEach(d => errorAndRetry(hd, d))
+        realisticError(hd)
+        vi.useRealTimers()
+
+        await switchQuality(SD)
+        expect(resume.value).toEqual({ time: 120, playing: false })
+        const sd = h.state.fakes[1]
+        sd.setDuration(7200)
+        sd.trigger('loadedmetadata')
+
+        expect(sd.setCalls).toEqual([120])
+        expect(sd.play).not.toHaveBeenCalled()
+      } finally {
+        vi.clearAllTimers()
+        vi.useRealTimers()
+        warnSpy.mockRestore()
+        errSpy.mockRestore()
+      }
+    })
+
+    it('從未播放的 HD 重試用盡後切換：resume 為 {0, playing:false}，新 player 不 play', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const { switchQuality, resume } = await mountHost()
+        const hd = h.state.fakes[0]
+        hd.setTime(0)
+        vi.useFakeTimers()
+        hd.error.mockImplementation(() => ({ code: 2 }))
+
+        exhaustRetries(hd)
+        vi.useRealTimers()
+
+        await switchQuality(SD)
+        expect(resume.value).toEqual({ time: 0, playing: false })
+        const sd = h.state.fakes[1]
+        sd.setDuration(7200)
+        sd.trigger('loadedmetadata')
+
+        expect(sd.setCalls).toEqual([])
+        expect(sd.play).not.toHaveBeenCalled()
+      } finally {
+        vi.clearAllTimers()
+        vi.useRealTimers()
+        warnSpy.mockRestore()
+        errSpy.mockRestore()
+      }
+    })
+
+    it('繼承的意圖：以 {3600, playing:true} 建立的新 player 在 loadedmetadata 前發生網路錯誤，重試後 canplay 仍 play', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const { switchQuality } = await mountHost()
+        const hd = h.state.fakes[0]
+        hd.setTime(3600)
+        userPlay(hd)
+        await switchQuality(SD)
+        const sd = h.state.fakes[1]
+        // 新 player 沒有收到任何 play 事件，也尚未 loadedmetadata
+        sd.setTime(0)
+        vi.useFakeTimers()
+        sd.error.mockImplementation(() => ({ code: 2 }))
+
+        errorAndRetry(sd, 2000)
+        sd.trigger('canplay')
+        vi.useRealTimers()
+        await flushPromises()
+
+        expect(sd.play).toHaveBeenCalled()
       } finally {
         vi.clearAllTimers()
         vi.useRealTimers()

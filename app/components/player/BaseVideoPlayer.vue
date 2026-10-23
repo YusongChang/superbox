@@ -1137,8 +1137,6 @@ const isNetworkReconnecting = ref(false)
 const networkRetryCount = ref(0)
 const MAX_NETWORK_RETRIES = 5
 let networkRetryTimeout: ReturnType<typeof setTimeout> | null = null
-// 重連成功後是否要自動播放（錯誤發生當下正在播放才為 true；null 表示尚未記錄）
-let retryShouldPlay: boolean | null = null
 // 待接續的進度與播放狀態（一次性、非響應式）
 // time 為 0 但曾按下播放（playing: true）時也要接續，否則切換畫質後會停在暫停狀態
 let pendingResume: { time: number, playing: boolean } | null =
@@ -1147,6 +1145,13 @@ let pendingResume: { time: number, playing: boolean } | null =
   && (props.resumeState.time > 0 || (props.resumeState.time === 0 && props.resumeState.playing === true))
     ? { time: props.resumeState.time, playing: !!props.resumeState.playing }
     : null
+// 使用者最近一次的播放意圖，由 play/pause 事件追蹤（錯誤當下 paused() 已為 true，不能拿來判斷）
+// 接手畫質切換的新播放器沿用待接續紀錄的播放狀態
+let userWantsPlay = pendingResume?.playing ?? false
+// 是否處於網路重連序列（期間以 userWantsPlay 決定要不要接續播放）
+let inRetrySequence = false
+// 網路錯誤後瀏覽器會補送 pause 事件，在使用者再次按下播放前忽略它
+let suppressPauseUntilPlay = false
 
 // 防呆機制相關
 const watermarkVisible = ref(true)
@@ -1411,11 +1416,22 @@ onMounted(() => {
         // 目標已在片尾時不呼叫 play()，否則已結束的媒體會從 0:00 重新播放
         const atEnd =
           typeof duration === 'number' && Number.isFinite(duration) && duration > 0 && target >= duration
-        if (resume.playing && !atEnd) {
+        const shouldPlay = inRetrySequence ? userWantsPlay : resume.playing
+        if (shouldPlay && !atEnd) {
           player.play()?.catch(() => {})
         }
       }
       emit('loadedmetadata', player?.duration() || 0)
+    })
+
+    // 追蹤使用者的播放意圖
+    player.on('play', () => {
+      userWantsPlay = true
+      suppressPauseUntilPlay = false
+    })
+
+    player.on('pause', () => {
+      if (!suppressPauseUntilPlay) userWantsPlay = false
     })
 
     // 強化 play/pause 狀態同步，避免圖示卡住無法切換
@@ -1439,6 +1455,8 @@ onMounted(() => {
       if (!error) return
       // MediaError.MEDIA_ERR_NETWORK === 2
       if (error.code === 2) {
+        // 錯誤後瀏覽器會補送 pause 事件，先擋住以免誤判成使用者暫停
+        suppressPauseUntilPlay = true
         handleNetworkError()
       } else {
         // 非網路錯誤（解碼失敗、格式不支援等），直接通知父層嘗試其他畫質
@@ -1567,13 +1585,10 @@ const addCustomButtons = () => {
 const handleNetworkError = () => {
   // 重試會重新載入來源，先保留錯誤前的進度與播放狀態
   if (!pendingResume && player && (player.currentTime() ?? 0) > 0) {
-    pendingResume = { time: player.currentTime() ?? 0, playing: !player.paused() }
+    pendingResume = { time: player.currentTime() ?? 0, playing: userWantsPlay }
   }
 
-  // 只在重試序列的第一次錯誤記錄，避免重試失敗時覆蓋
-  if (retryShouldPlay === null && player) {
-    retryShouldPlay = !player.paused()
-  }
+  inRetrySequence = true
 
   if (networkRetryCount.value >= MAX_NETWORK_RETRIES) {
     // 已達最大重試次數，通知父層嘗試其他畫質
@@ -1613,12 +1628,12 @@ const handleNetworkError = () => {
     player.one('canplay', () => {
       isNetworkReconnecting.value = false
       networkRetryCount.value = 0
-      if (retryShouldPlay) {
+      if (userWantsPlay) {
         player?.play()?.catch(() => {
           // 忽略自動播放限制
         })
       }
-      retryShouldPlay = null
+      inRetrySequence = false
     })
 
     // 若再次失敗，error 事件會再觸發 handleNetworkError
@@ -1631,7 +1646,8 @@ const cleanUpNetworkRetry = () => {
     clearTimeout(networkRetryTimeout)
     networkRetryTimeout = null
   }
-  retryShouldPlay = null
+  inRetrySequence = false
+  suppressPauseUntilPlay = false
 }
 
 const pause = () => {
@@ -1649,9 +1665,11 @@ const seek = (time: number) => {
 // 取得目前播放進度與狀態（尚未套用待接續進度時，回傳該待接續紀錄）
 const getPlaybackState = (): { time: number, playing: boolean } | null => {
   if (!player) return null
-  if (pendingResume) return { ...pendingResume }
-  // 重試期間 src()+load() 會讓 paused() 變回 true，故優先採用重試開始時記錄的播放意圖
-  return { time: player.currentTime() ?? 0, playing: retryShouldPlay ?? !player.paused() }
+  // 重試期間 src()+load() 會讓 paused() 變回 true，故改採事件追蹤的播放意圖
+  if (pendingResume) {
+    return { time: pendingResume.time, playing: inRetrySequence ? userWantsPlay : pendingResume.playing }
+  }
+  return { time: player.currentTime() ?? 0, playing: inRetrySequence ? userWantsPlay : !player.paused() }
 }
 
 defineExpose({
@@ -1693,6 +1711,7 @@ watch(() => props.src, (newSrc: string) => {
   if (player) {
     // 切換影片來源時，清除網路重連狀態
     cleanUpNetworkRetry()
+    userWantsPlay = false
     isNetworkReconnecting.value = false
     networkRetryCount.value = 0
 
