@@ -1137,6 +1137,8 @@ const isNetworkReconnecting = ref(false)
 const networkRetryCount = ref(0)
 const MAX_NETWORK_RETRIES = 5
 let networkRetryTimeout: ReturnType<typeof setTimeout> | null = null
+// 重連成功後是否要自動播放（錯誤發生當下正在播放才為 true；null 表示尚未記錄）
+let retryShouldPlay: boolean | null = null
 // 待接續的進度與播放狀態（一次性、非響應式）
 let pendingResume: { time: number, playing: boolean } | null =
   typeof props.resumeState?.time === 'number'
@@ -1566,6 +1568,11 @@ const handleNetworkError = () => {
     pendingResume = { time: player.currentTime() ?? 0, playing: !player.paused() }
   }
 
+  // 只在重試序列的第一次錯誤記錄，避免重試失敗時覆蓋
+  if (retryShouldPlay === null && player) {
+    retryShouldPlay = !player.paused()
+  }
+
   if (networkRetryCount.value >= MAX_NETWORK_RETRIES) {
     // 已達最大重試次數，通知父層嘗試其他畫質
     isNetworkReconnecting.value = true
@@ -1604,9 +1611,12 @@ const handleNetworkError = () => {
     player.one('canplay', () => {
       isNetworkReconnecting.value = false
       networkRetryCount.value = 0
-      player?.play()?.catch(() => {
-        // 忽略自動播放限制
-      })
+      if (retryShouldPlay) {
+        player?.play()?.catch(() => {
+          // 忽略自動播放限制
+        })
+      }
+      retryShouldPlay = null
     })
 
     // 若再次失敗，error 事件會再觸發 handleNetworkError
@@ -1619,6 +1629,7 @@ const cleanUpNetworkRetry = () => {
     clearTimeout(networkRetryTimeout)
     networkRetryTimeout = null
   }
+  retryShouldPlay = null
 }
 
 const pause = () => {
