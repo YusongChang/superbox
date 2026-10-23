@@ -338,6 +338,66 @@ describe('BaseVideoPlayer - 網路錯誤重連後是否自動播放', () => {
     expect(fake.play).not.toHaveBeenCalled()
   })
 
+  // 走完 5 次退避重試並觸發第 6 次錯誤；第一次重試重載來源後，將 paused() 設為 true（模擬真實情況）
+  const exhaustRetries = (fake: any) => {
+    ;[2000, 4000, 8000, 16000, 32000].forEach((d, i) => {
+      errorAndRetry(fake, d)
+      if (i === 0) fake.setPaused(true)
+    })
+    fake.trigger('error')
+  }
+
+  it('使用者已按下播放但尚未載入，重試用盡：emit play-error，getPlaybackState 為 {0, playing:true}', async () => {
+    const { wrapper: mounted, fake } = await setup()
+    fake.setPaused(false)
+    fake.setTime(0)
+
+    exhaustRetries(fake)
+
+    expect(mounted.emitted('play-error')!.length).toBe(1)
+    expect((mounted.vm as any).getPlaybackState()).toEqual({ time: 0, playing: true })
+  })
+
+  it('從未開始播放的影片，重試用盡：emit play-error，getPlaybackState 為 {0, playing:false}', async () => {
+    const { wrapper: mounted, fake } = await setup()
+    fake.setPaused(true)
+    fake.setTime(0)
+
+    exhaustRetries(fake)
+
+    expect(mounted.emitted('play-error')!.length).toBe(1)
+    expect((mounted.vm as any).getPlaybackState()).toEqual({ time: 0, playing: false })
+  })
+
+  it('重置：retry 的 canplay 後，getPlaybackState 回到即時值（不再沿用錯誤當時的 playing）', async () => {
+    const { wrapper: mounted, fake } = await setup()
+    fake.setPaused(false)
+    fake.setTime(120)
+
+    errorAndRetry(fake, 2000)
+    // 重載完成：loadedmetadata 消耗待接續記錄，canplay 重置 retryShouldPlay
+    fake.trigger('loadedmetadata')
+    fake.trigger('canplay')
+    await flushPromises()
+    fake.setPaused(true)
+
+    expect((mounted.vm as any).getPlaybackState()).toEqual({ time: 120, playing: false })
+  })
+
+  it('重置：src 改變後，getPlaybackState 回到即時值', async () => {
+    const { wrapper: mounted, fake } = await setup()
+    fake.setPaused(false)
+    fake.setTime(0)
+    fake.trigger('error')
+
+    await mounted.setProps({ src: LESSON2 })
+    await flushPromises()
+    fake.setPaused(true)
+    fake.setTime(0)
+
+    expect((mounted.vm as any).getPlaybackState()).toEqual({ time: 0, playing: false })
+  })
+
   it('重置：元件卸載後不再有重試計時器觸發 src / load', async () => {
     const { wrapper: mounted, fake } = await setup()
     fake.setPaused(false)

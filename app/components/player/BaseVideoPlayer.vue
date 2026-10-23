@@ -1140,10 +1140,11 @@ let networkRetryTimeout: ReturnType<typeof setTimeout> | null = null
 // 重連成功後是否要自動播放（錯誤發生當下正在播放才為 true；null 表示尚未記錄）
 let retryShouldPlay: boolean | null = null
 // 待接續的進度與播放狀態（一次性、非響應式）
+// time 為 0 但曾按下播放（playing: true）時也要接續，否則切換畫質後會停在暫停狀態
 let pendingResume: { time: number, playing: boolean } | null =
   typeof props.resumeState?.time === 'number'
   && Number.isFinite(props.resumeState.time)
-  && props.resumeState.time > 0
+  && (props.resumeState.time > 0 || (props.resumeState.time === 0 && props.resumeState.playing === true))
     ? { time: props.resumeState.time, playing: !!props.resumeState.playing }
     : null
 
@@ -1405,7 +1406,8 @@ onMounted(() => {
           typeof duration === 'number' && Number.isFinite(duration) && duration > 0
             ? Math.min(resume.time, duration)
             : resume.time
-        player.currentTime(target)
+        // 進度為 0 時不需要 seek
+        if (resume.time > 0) player.currentTime(target)
         // 目標已在片尾時不呼叫 play()，否則已結束的媒體會從 0:00 重新播放
         const atEnd =
           typeof duration === 'number' && Number.isFinite(duration) && duration > 0 && target >= duration
@@ -1648,7 +1650,8 @@ const seek = (time: number) => {
 const getPlaybackState = (): { time: number, playing: boolean } | null => {
   if (!player) return null
   if (pendingResume) return { ...pendingResume }
-  return { time: player.currentTime() ?? 0, playing: !player.paused() }
+  // 重試期間 src()+load() 會讓 paused() 變回 true，故優先採用重試開始時記錄的播放意圖
+  return { time: player.currentTime() ?? 0, playing: retryShouldPlay ?? !player.paused() }
 }
 
 defineExpose({

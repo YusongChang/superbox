@@ -187,13 +187,45 @@ describe('BaseVideoPlayer - 畫質切換保留播放位置（resumeState）', ()
       expect(fake.play).not.toHaveBeenCalled()
     })
 
-    it('resumeState.time 為 0（即使 playing:true）：不 seek 也不 play', async () => {
+    it('resumeState.time 為 0 且 playing:true：不 seek，但呼叫 play()', async () => {
       const { fake } = await setup({ time: 0, playing: true })
       fake.setDuration(7200)
       fake.trigger('loadedmetadata')
 
       expect(fake.setCalls).toEqual([])
+      expect(fake.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('resumeState.time 為 0 且 playing:false：不 seek 也不 play', async () => {
+      const { fake } = await setup({ time: 0, playing: false })
+      fake.setDuration(7200)
+      fake.trigger('loadedmetadata')
+
+      expect(fake.setCalls).toEqual([])
       expect(fake.play).not.toHaveBeenCalled()
+    })
+
+    it('resumeState.time 為負數且 playing:true：視為無效，不 seek 也不 play', async () => {
+      const { fake } = await setup({ time: -5, playing: true })
+      fake.setDuration(7200)
+      fake.trigger('loadedmetadata')
+
+      expect(fake.setCalls).toEqual([])
+      expect(fake.play).not.toHaveBeenCalled()
+    })
+
+    it('resumeState 的 time 為負數（playing:false）或 NaN（playing:true）：視為無效，不 seek 也不 play', async () => {
+      const neg = await setup({ time: -5, playing: false })
+      neg.fake.setDuration(7200)
+      neg.fake.trigger('loadedmetadata')
+      expect(neg.fake.setCalls).toEqual([])
+      expect(neg.fake.play).not.toHaveBeenCalled()
+
+      const nan = await setup({ time: NaN, playing: true })
+      nan.fake.setDuration(7200)
+      nan.fake.trigger('loadedmetadata')
+      expect(nan.fake.setCalls).toEqual([])
+      expect(nan.fake.play).not.toHaveBeenCalled()
     })
 
     it('新來源較短（duration 3000）：seek 位置不超過 3000 且大於 0', async () => {
@@ -495,6 +527,59 @@ describe('BaseVideoPlayer - 畫質切換保留播放位置（resumeState）', ()
 
       expect(sd.setCalls).toEqual([3600])
       expect(sd.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('HD 按下播放但尚未載入（paused false、time 0）切換：新 player 不 seek，但 loadedmetadata 後 play', async () => {
+      const { switchQuality } = await mountHost()
+      const hd = h.state.fakes[0]
+      hd.setTime(0)
+      hd.setPaused(false)
+
+      await switchQuality(SD)
+      expect(h.state.fakes.length).toBe(2)
+      const sd = h.state.fakes[1]
+      sd.setDuration(7200)
+      sd.trigger('loadedmetadata')
+
+      expect(sd.setCalls).toEqual([])
+      expect(sd.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('重試用盡後的後備狀態 {0, playing:true} 作為 resumeState 傳給新 player：loadedmetadata 後 play', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const { switchQuality, resume } = await mountHost()
+        const hd = h.state.fakes[0]
+        hd.setTime(0)
+        hd.setPaused(false)
+        vi.useFakeTimers()
+        hd.error.mockImplementation(() => ({ code: 2 }))
+
+        const delays = [2000, 4000, 8000, 16000, 32000]
+        delays.forEach((d, i) => {
+          hd.trigger('error')
+          vi.advanceTimersByTime(d)
+          if (i === 0) hd.setPaused(true) // 重載來源後處於暫停
+        })
+        hd.trigger('error') // 第 6 次：放棄
+        vi.useRealTimers()
+
+        await switchQuality(SD)
+        expect(resume.value).toEqual({ time: 0, playing: true })
+        expect(h.state.fakes.length).toBe(2)
+        const sd = h.state.fakes[1]
+        sd.setDuration(7200)
+        sd.trigger('loadedmetadata')
+
+        expect(sd.setCalls).toEqual([])
+        expect(sd.play).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.clearAllTimers()
+        vi.useRealTimers()
+        warnSpy.mockRestore()
+        errSpy.mockRestore()
+      }
     })
 
     it('來回切換 HD→SD→HD：各自還原當時位置（3600 與 3700）', async () => {
