@@ -159,6 +159,18 @@ async function onRegrade() {
     detail.value = { ...current, status: 'grading', can_regrade: false, report: null }
     schedulePoll()
   } catch (error) {
+    // 逾時或網路中斷（status 0）時，後端可能已受理：結果未確定，重新讀取狀態
+    // （若已是批改中，load 會接著每 5 秒輪詢）
+    if (error instanceof EssayApiError && error.status === 0) {
+      if (unmounted || submissionId.value !== current.id) return
+      toast.add({
+        severity: 'info',
+        summary: '重新批改結果未確定，正在重新整理狀態',
+        life: 4000,
+      })
+      void load(true)
+      return
+    }
     toast.add({
       severity: 'error',
       summary: '重新批改失敗',
