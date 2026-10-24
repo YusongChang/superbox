@@ -215,13 +215,13 @@ answer_edits?: EssayAnswerEdit[]
 1. 批改呼叫：`EssayPrompt::instructions()` 回到 8bf6367 的內容（逐字相同，沒有【作答修改建議】一節）；`GradingReport::schema()` 不含 `answer_edits`，`GradingReport::normalize(array $ai, array $criteria)` 不處理 `answer_edits`（AI 輸出若有也忽略）。
 2. 存報告：`saveReport` 照舊（status 轉 done、寫 total_score、graded_at）。修改功能開啟時，report 先帶 `answer_edits_status: "pending"`，沒有 `answer_edits`。
 3. 存檔成功後才做第二段：呼叫 `EssayEditPrompt`（§12.3），結果經 `AnswerEdits::normalize` 驗證定位、`AnswerEdits::withoutModelAnswerCopies` 擋照抄擬答，再以 `saveAnswerEdits` 寫入 `answer_edits_status: "done"` 與 `answer_edits`。
-4. 第二段任何例外（呼叫、逾時、驗證例外）：`Log::warning`（不記錄作答、修改或擬答內容），在自己的 try/catch 內呼叫 `saveAnswerEdits(…, 'failed')`。寫入 done 回傳 false（被新一輪取代、或已不是 pending）時只記 `Log::warning`，不再寫 failed。兩種情況都**不得** `markFailed`，報告維持 done，`total_score` 不變。`saveReport` 回傳 false（被新一輪取代）時不做第二段。
+4. 第二段任何例外（呼叫、逾時、驗證例外）：`Log::warning`（不記錄作答、修改或擬答內容；例外是 `RuntimeException` 或 `InvalidGradingReportException` 時另記 `error` = 訊息前 200 字，這兩種的訊息不含作答內容；但 `\PDOException` 的子類別（包括 Laravel 的 `QueryException`，訊息含整條 SQL 與綁定值，可能帶出修改內容）與其他例外只記類別名），在自己的 try/catch 內呼叫 `saveAnswerEdits(…, 'failed')`。寫入 done 回傳 false（被新一輪取代、或已不是 pending）時只記 `Log::warning`，不再寫 failed。兩種情況都**不得** `markFailed`，報告維持 done，`total_score` 不變。`saveReport` 回傳 false（被新一輪取代）時不做第二段。
 5. `ESSAY_EDITS_ENABLED` 為 false 時不做第二段，report 也不帶 `answer_edits_status`（與修改功能上線前完全相同）。
 6. 第二段在同一個背景行程裡、批改完成之後執行；`ESSAY_MAX_CONCURRENT` 只計算 status 為 grading 的紀錄，所以第二段的呼叫不佔名額（接受）。
 
 ### 12.3 修改呼叫（`EssayEditPrompt`）
 
-- 模型與批改相同（`services.openai.essay_model`）；思考程度 `services.openai.essay_edits_reasoning`（`ESSAY_EDITS_REASONING`，空值時等於批改的 `essay_reasoning`）。
+- 模型與批改相同（`services.openai.essay_model`）；思考程度 `services.openai.essay_edits_reasoning`（`ESSAY_EDITS_REASONING`，空值時等於批改的 `essay_reasoning`）。`EssayGrader` 讀到的設定去掉前後空白後是空字串或 null 時傳 `null` 給 `gradeJson`（由 client 改用 `essay_reasoning`），不得傳空字串。
 - `instructions()` 逐字等於下列文字（評測的 A/B 結果只對這段文字成立；改了就要重新評測）：
 
 ```
@@ -261,7 +261,7 @@ answer_edits?: EssayAnswerEdit[]
 
 ```
 
-  也就是區塊之間照 `EssayPrompt::input` 用一個空行分隔，順序為 question、model_answer、criteria、grading_result、student_answer。每行裡的 `<grading_result>`、`</grading_result>`（不分大小寫、允許空白）先轉成 `&lt;…&gt;`，避免提早結束區塊。
+  也就是區塊之間照 `EssayPrompt::input` 用一個空行分隔，順序為 question、model_answer、criteria、grading_result、student_answer。每行裡的區塊標記 `question`、`model_answer`、`criteria`、`grading_result`、`student_answer` 的開頭與結尾標記（不分大小寫、允許空白）先把 `<`、`>` 轉成 `&lt;`、`&gt;`，避免評語打亂區塊（Wave 5 審查後由只轉 `grading_result` 擴大）。
 - schema（strict）：`{"answer_edits": [ {type, quote, text, reason} ]}`，項目定義與 §4.1 相同，`answer_edits` 為 required。
 
 ### 12.4 後端類別與介面（凍結）
