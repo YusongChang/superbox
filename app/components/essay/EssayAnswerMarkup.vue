@@ -203,7 +203,9 @@ del {
 
 ins {
   padding: 0 2px;
-  text-decoration: none;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
   border-radius: var(--r-xs);
 }
 
@@ -213,7 +215,7 @@ ins {
 }
 
 .markup-mark.is-rewrite ins {
-  color: var(--c-ai);
+  color: var(--c-ai-dark);
   background: var(--c-ai-light);
 }
 
@@ -244,7 +246,7 @@ ins {
   }
 
   &.is-rewrite {
-    background: var(--c-ai);
+    background: var(--c-ai-dark);
   }
 
   &:focus-visible {
@@ -328,7 +330,7 @@ ins {
 
   &.is-rewrite {
     background: var(--c-ai-light);
-    color: var(--c-ai);
+    color: var(--c-ai-dark);
   }
 }
 

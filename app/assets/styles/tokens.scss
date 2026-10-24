@@ -24,7 +24,7 @@
  * - 綠：文字與圖示 → --c-success；填色 → --c-success-mid；淡底 → --c-success-light、--c-success-xl
  * - 琥珀、黃 → --c-warning；淡底 → --c-warning-light、--c-warning-xl
  * - 藍 → --c-info；淡底 → --c-info-light
- * - AI 相關的天藍、靛、紫 → --c-ai、--c-ai-light
+ * - AI 相關的天藍、靛、紫 → --c-ai、--c-ai-light；小字或白字底色 → --c-ai-dark
  * - 帶透明度的色彩 → rgba(var(--c-*-rgb), 透明度)，透明度沿用原值
  * - 寫在 JS 裡的色彩（例如圖表）於掛載後以 getComputedStyle 讀取變數，不在 JS 留色碼
  */
@@ -68,6 +68,7 @@
 
   --c-ai: #0284c7;
   --c-ai-light: #f0f9ff;
+  --c-ai-dark: #0369a1;
 
   /* 文字用的深色變體：--c-highlight、--c-warning 作為文字時對比不足，文字請用這兩個 */
   --c-highlight-dark: #c2410c;
