@@ -94,30 +94,45 @@
       <div class="soft-box markdown-body" v-html="renderSafeMarkdown(detail.question_text)" />
     </section>
 
-    <!-- 5. 學生作答：純文字，不經 Markdown；太長時先只顯示 6 行 -->
+    <!-- 5. 學生作答：純文字，不經 Markdown；有有效的 AI 修改時改用修改標記，否則太長先只顯示 6 行 -->
     <section data-testid="report-answer" class="report-card">
       <div class="card-head-row">
-        <h2 class="card-heading"><i class="pi pi-pencil" aria-hidden="true" />學生作答</h2>
-        <span data-testid="answer-count" class="count-badge">約 {{ answerChars }} 字</span>
+        <div class="head-title">
+          <h2 class="card-heading"><i class="pi pi-pencil" aria-hidden="true" />學生作答</h2>
+          <span data-testid="answer-count" class="count-badge">約 {{ answerChars }} 字</span>
+        </div>
+        <div v-if="answerMarkup" data-testid="markup-legend" class="markup-legend">
+          <span class="legend-chip legend-del">刪修建議</span>
+          <span class="legend-chip legend-add">AI 補充</span>
+          <span class="legend-chip legend-rewrite">AI 改寫</span>
+        </div>
       </div>
-      <p
-        :id="answerId"
-        data-testid="answer-text"
-        class="soft-box answer-text"
-        :class="{ 'is-clamped': answerClamped }"
-      >{{ detail.answer_text }}</p>
-      <button
-        v-if="answerIsLong"
-        type="button"
-        data-testid="answer-toggle"
-        class="text-btn toggle-btn"
-        :aria-expanded="answerClamped ? 'false' : 'true'"
-        :aria-controls="answerId"
-        @click="answerClamped = !answerClamped"
-      >
-        {{ answerClamped ? '展開全文' : '收合' }}
-        <i class="pi pi-chevron-down" :class="{ 'is-up': !answerClamped }" aria-hidden="true" />
-      </button>
+      <EssayAnswerMarkup
+        v-if="answerMarkup"
+        :key="detail.id"
+        :answer="detail.answer_text"
+        :markup="answerMarkup"
+      />
+      <template v-else>
+        <p
+          :id="answerId"
+          data-testid="answer-text"
+          class="soft-box answer-text"
+          :class="{ 'is-clamped': answerClamped }"
+        >{{ detail.answer_text }}</p>
+        <button
+          v-if="answerIsLong"
+          type="button"
+          data-testid="answer-toggle"
+          class="text-btn toggle-btn"
+          :aria-expanded="answerClamped ? 'false' : 'true'"
+          :aria-controls="answerId"
+          @click="answerClamped = !answerClamped"
+        >
+          {{ answerClamped ? '展開全文' : '收合' }}
+          <i class="pi pi-chevron-down" :class="{ 'is-up': !answerClamped }" aria-hidden="true" />
+        </button>
+      </template>
     </section>
 
     <!-- 6. 各面向評分分析 -->
@@ -269,6 +284,7 @@
 <script setup lang="ts">
 import type { EssayCriterionScore, EssayReport, EssaySubmissionDetail } from '~/types/essay'
 import { countChars, scoreBand, scoreTone } from '~/utils/essay'
+import { buildAnswerSegments } from '~/utils/essayMarkup'
 import { renderSafeMarkdown } from '~/utils/safeMarkdown'
 
 /**
@@ -336,6 +352,11 @@ const ringOffset = computed(() => RING_CIRCUMFERENCE * (1 - scoreRatio.value))
 const gradedAtText = computed(() => props.detail.graded_at?.slice(0, 16) || '—')
 
 const answerChars = computed(() => countChars(props.detail.answer_text))
+
+// AI 修改標記：answer_edits 缺漏或與作答對不上時為 null，維持原本的純文字顯示
+const answerMarkup = computed(() =>
+  buildAnswerSegments(props.detail.answer_text, report.value.answer_edits),
+)
 
 const answerIsLong = computed(
   () =>
@@ -737,6 +758,43 @@ const fullId = `${idPrefix}-full`
 }
 
 // ---------- 5. 學生作答 ----------
+.head-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.markup-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.legend-chip {
+  padding: 0.0625rem 0.625rem;
+  border-radius: var(--r-pill);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.legend-del {
+  background: var(--c-danger-light);
+  color: var(--c-danger);
+}
+
+.legend-add {
+  background: var(--c-success-light);
+  color: var(--c-success);
+}
+
+.legend-rewrite {
+  background: var(--c-ai-light);
+  color: var(--c-ai-dark);
+}
+
 .count-badge {
   flex: none;
   padding: 0.0625rem 0.625rem;
@@ -1104,6 +1162,7 @@ const fullId = `${idPrefix}-full`
   .report-hero,
   .band-badge,
   .count-badge,
+  .legend-chip,
   .criterion-bar,
   .criterion-fill,
   .marker,

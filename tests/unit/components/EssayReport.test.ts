@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { VueWrapper } from '@vue/test-utils'
 import EssayReport from '~/components/essay/EssayReport.vue'
-import type { EssaySubmissionDetail } from '~/types/essay'
+import EssayAnswerMarkup from '~/components/essay/EssayAnswerMarkup.vue'
+import { buildAnswerSegments } from '~/utils/essayMarkup'
+import type { EssayAnswerEdit, EssaySubmissionDetail } from '~/types/essay'
 
 // 接線測試：happy-dom 下 DOMPurify 無法真正消毒，所以把 renderSafeMarkdown 換成哨兵，
 // 只驗證「只有題目、解題分析、參考解答經過它，其餘字串一律以文字插值顯示」
@@ -355,6 +357,198 @@ describe('EssayReport', () => {
       expect(wrapper.find(q('answer-count')).text()).toBe('約 181 字')
       expect(wrapper.find(q('answer-text')).classes()).toContain('is-clamped')
       expect(wrapper.find(q('answer-toggle')).attributes('aria-expanded')).toBe('false')
+    })
+  })
+
+  describe('學生作答修改標記', () => {
+    // 第一行 0..9 為「新公共管理強調效率。」，「強調」位於 start 5、length 2
+    const MARKED_FIRST_LINE = '新公共管理強調效率。'
+    const MARKED_ANSWER = `${MARKED_FIRST_LINE}\n其餘不贅述。`
+    const LONG_MARKED_ANSWER = [
+      MARKED_FIRST_LINE,
+      ...Array.from({ length: 7 }, (_, i) => `第${i + 2}行`),
+    ].join('\n')
+    const EDIT: EssayAnswerEdit = {
+      type: 'rewrite',
+      start: 5,
+      length: 2,
+      quote: '強調',
+      text: '著重',
+      reason: '用詞更精確',
+    }
+
+    const withEdits = (
+      answer: string,
+      edits: unknown,
+      id = 5,
+    ): EssaySubmissionDetail => {
+      const detail = makeDetail({ id, answer_text: answer })
+      ;(detail.report as unknown as Record<string, unknown>).answer_edits = edits
+      return detail
+    }
+
+    const LEGEND_LABELS = ['刪修建議', 'AI 補充', 'AI 改寫']
+
+    it('有有效修改時改用修改標記：EssayAnswerMarkup 收到作答與 buildAnswerSegments 的結果', async () => {
+      await mountReport(withEdits(MARKED_ANSWER, [EDIT]))
+      const comp = wrapper.findComponent(EssayAnswerMarkup)
+      expect(comp.exists()).toBe(true)
+      expect(wrapper.find(q('report-answer')).findComponent(EssayAnswerMarkup).exists()).toBe(true)
+      const expected = buildAnswerSegments(MARKED_ANSWER, [EDIT])
+      expect(expected).not.toBeNull()
+      expect(comp.props('answer')).toBe(MARKED_ANSWER)
+      expect(comp.props('markup')).toEqual(expected)
+      // 實際畫面：標記、編號、理由都在
+      expect(wrapper.findAll(q('markup-mark'))).toHaveLength(1)
+      expect(wrapper.findAll(q('markup-reason'))).toHaveLength(1)
+      expect(wrapper.find(q('markup-reason')).text()).toContain('用詞更精確')
+    })
+
+    it('有有效修改時：卡片標題列出現 markup-legend，三個圖例文字齊全', async () => {
+      await mountReport(withEdits(MARKED_ANSWER, [EDIT]))
+      const section = wrapper.find(q('report-answer'))
+      const legend = section.find(q('markup-legend'))
+      expect(legend.exists()).toBe(true)
+      expect(wrapper.findAll(q('markup-legend'))).toHaveLength(1)
+      for (const label of LEGEND_LABELS) expect(legend.text()).toContain(label)
+      // 圖例在標題列：位於「學生作答」標題之後、修改標記內容之前，且不在標記元件內
+      expect(section.text()).toContain('學生作答')
+      expect(legend.element.closest(q('markup-marked'))).toBeNull()
+      expect(wrapper.findComponent(EssayAnswerMarkup).find(q('markup-legend')).exists()).toBe(false)
+      const markupEl = wrapper.findComponent(EssayAnswerMarkup).element
+      expect(
+        legend.element.compareDocumentPosition(markupEl) & Node.DOCUMENT_POSITION_FOLLOWING,
+        '圖例應在修改標記之前（標題列）',
+      ).toBeTruthy()
+      expect(section.find(q('answer-count')).exists()).toBe(true)
+    })
+
+    it('有有效修改時：沒有 answer-text 與 answer-toggle，字數徽章照舊', async () => {
+      await mountReport(withEdits(MARKED_ANSWER, [EDIT]))
+      expect(wrapper.find(q('answer-text')).exists()).toBe(false)
+      expect(wrapper.find(q('answer-toggle')).exists()).toBe(false)
+      expect(wrapper.find(q('answer-count')).text()).toBe(
+        `約 ${Array.from(MARKED_ANSWER).length} 字`,
+      )
+    })
+
+    it('有有效修改時：超過 6 行的長作答也不收合', async () => {
+      await mountReport(withEdits(LONG_MARKED_ANSWER, [EDIT]))
+      expect(wrapper.find(q('answer-text')).exists()).toBe(false)
+      expect(wrapper.find(q('answer-toggle')).exists()).toBe(false)
+      expect(wrapper.find(q('report-answer')).find('.is-clamped').exists()).toBe(false)
+      expect(wrapper.findComponent(EssayAnswerMarkup).exists()).toBe(true)
+      // 全文都在「原文」畫面
+      expect(wrapper.find(q('markup-original')).text()).toBe(LONG_MARKED_ANSWER)
+    })
+
+    it('部分項目無效時，只用有效的項目；全部無效才回到原本顯示', async () => {
+      const badQuote: EssayAnswerEdit = { ...EDIT, start: 0, length: 2, quote: '不符' }
+      await mountReport(withEdits(MARKED_ANSWER, [badQuote, EDIT]))
+      const comp = wrapper.findComponent(EssayAnswerMarkup)
+      expect(comp.exists()).toBe(true)
+      expect(comp.props('markup')).toEqual(buildAnswerSegments(MARKED_ANSWER, [badQuote, EDIT]))
+      expect(wrapper.findAll(q('markup-reason'))).toHaveLength(1)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(true)
+    })
+
+    it('修改標記內的作答與 AI 欄位都以文字顯示，不經 renderSafeMarkdown', async () => {
+      const answer = '甲<b>乙</b>丙丁戊'
+      // 「乙</b>」不易定位，改用 code point 位移：<b>乙</b> 共 8 字元，位於 start 1
+      const edit: EssayAnswerEdit = {
+        type: 'rewrite',
+        start: 1,
+        length: 8,
+        quote: '<b>乙</b>',
+        text: '<i>新</i>',
+        reason: '理由<u>底線</u>',
+      }
+      await mountReport(withEdits(answer, [edit]))
+      const section = wrapper.find(q('report-answer'))
+      expect(section.findComponent(EssayAnswerMarkup).exists()).toBe(true)
+      // 標題列的圖示本身是 <i>，所以只查標記元件內部
+      const markup = section.findComponent(EssayAnswerMarkup)
+      for (const tag of ['b', 'i', 'u']) expect(markup.find(tag).exists(), `<${tag}>`).toBe(false)
+      expect(section.text()).toContain('<i>新</i>')
+      expect(section.text()).toContain('理由<u>底線</u>')
+      expect(section.find('.md-sentinel').exists()).toBe(false)
+      expect(render.mock.calls.some((c) => c[0] === answer)).toBe(false)
+    })
+
+    it('沒有 answer_edits（舊報告）：維持原本顯示', async () => {
+      const detail = makeDetail({ answer_text: LONG_MARKED_ANSWER })
+      expect('answer_edits' in detail.report!).toBe(false)
+      await mountReport(detail)
+      expect(wrapper.findComponent(EssayAnswerMarkup).exists()).toBe(false)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(false)
+      expect(wrapper.find(q('answer-text')).text()).toBe(LONG_MARKED_ANSWER)
+      expect(wrapper.find(q('answer-text')).classes()).toContain('is-clamped')
+      expect(wrapper.find(q('answer-toggle')).text()).toContain('展開全文')
+    })
+
+    it.each([
+      ['null', null],
+      ['空陣列', []],
+      ['不是陣列的物件', { type: 'delete' }],
+      ['字串', '壞掉'],
+      ['項目位移不符 quote', [{ ...EDIT, start: 0 }]],
+      ['項目超出作答範圍', [{ ...EDIT, start: 9999 }]],
+      ['項目缺欄位', [{ type: 'delete', start: 5, length: 2 }]],
+      ['項目不是物件', [null, 'x', 3]],
+      ['未知的種類', [{ ...EDIT, type: 'move' }]],
+    ])('answer_edits 格式不對（%s）時維持原本顯示', async (_name, edits) => {
+      await mountReport(withEdits(LONG_MARKED_ANSWER, edits))
+      expect(wrapper.findComponent(EssayAnswerMarkup).exists()).toBe(false)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(false)
+      expect(wrapper.find(q('markup-reasons')).exists()).toBe(false)
+      const text = wrapper.find(q('answer-text'))
+      expect(text.exists()).toBe(true)
+      expect(text.text()).toBe(LONG_MARKED_ANSWER)
+      expect(text.classes()).toContain('is-clamped')
+      const toggle = wrapper.find(q('answer-toggle'))
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(toggle.text()).toContain('展開全文')
+      await toggle.trigger('click')
+      expect(wrapper.find(q('answer-text')).classes()).not.toContain('is-clamped')
+    })
+
+    it('換到另一筆作答時重設：標記元件重新掛載，回到「AI 修改」且無標亮', async () => {
+      await mountReport(withEdits(MARKED_ANSWER, [EDIT], 5))
+      const before = wrapper.findComponent(EssayAnswerMarkup).vm
+
+      await wrapper.find(q('markup-tab-original')).trigger('click')
+      expect(wrapper.find(q('markup-tab-marked')).attributes('aria-pressed')).toBe('false')
+      expect(wrapper.find(q('markup-tab-original')).attributes('aria-pressed')).toBe('true')
+      await wrapper.find(q('markup-marker')).trigger('click')
+      expect(wrapper.find('.is-active').exists()).toBe(true)
+
+      await wrapper.setProps({ detail: withEdits(MARKED_ANSWER, [EDIT], 6) })
+
+      const after = wrapper.findComponent(EssayAnswerMarkup)
+      expect(after.exists()).toBe(true)
+      expect(after.vm).not.toBe(before)
+      expect(wrapper.find(q('markup-tab-marked')).attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find(q('markup-tab-original')).attributes('aria-pressed')).toBe('false')
+      expect(wrapper.find(q('markup-tab-marked')).classes()).not.toContain('is-active')
+      expect(wrapper.find(q('report-answer')).find('.is-active').exists()).toBe(false)
+      expect(wrapper.find(q('markup-marked')).classes()).not.toContain('is-hidden')
+      expect(wrapper.find(q('markup-original')).classes()).toContain('is-hidden')
+    })
+
+    it('同一筆作答換成沒有修改的報告時，回到原本顯示；反之亦然', async () => {
+      await mountReport(withEdits(LONG_MARKED_ANSWER, undefined, 5))
+      expect(wrapper.find(q('answer-text')).exists()).toBe(true)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(false)
+
+      await wrapper.setProps({ detail: withEdits(LONG_MARKED_ANSWER, [EDIT], 6) })
+      expect(wrapper.find(q('answer-text')).exists()).toBe(false)
+      expect(wrapper.find(q('answer-toggle')).exists()).toBe(false)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(true)
+
+      await wrapper.setProps({ detail: withEdits(LONG_MARKED_ANSWER, null, 7) })
+      expect(wrapper.findComponent(EssayAnswerMarkup).exists()).toBe(false)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(false)
+      expect(wrapper.find(q('answer-text')).classes()).toContain('is-clamped')
     })
   })
 
