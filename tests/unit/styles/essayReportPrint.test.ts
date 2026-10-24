@@ -159,4 +159,69 @@ describe('EssayReport 列印樣式', () => {
       expect(printViolations(broken, ['export-btn', 'text-btn'])).toEqual(['export-btn'])
     })
   })
+
+  describe('@media print 隱藏修改標記的狀態行', () => {
+    const STATE_IDS = ['markup-pending', 'markup-failed']
+
+    /** 樣板中帶有指定 data-testid 的標籤所用的靜態 class（不假設選擇器叫什麼名字） */
+    const classesOf = (sfc: string, testid: string): string[] => {
+      const template = sfc.slice(0, sfc.indexOf('<script'))
+      const tag = template.match(new RegExp(`<[a-zA-Z][^>]*data-testid="${testid}"[^>]*>`))
+      if (!tag) return []
+      const cls = tag[0].match(/(?:^|\s)class="([^"]*)"/)
+      return cls ? cls[1]!.split(/\s+/).filter(Boolean) : []
+    }
+
+    /** 該元素的 class 之中，是否有任何一個在 @media print 內被 display: none 隱藏 */
+    const hiddenInPrint = (style: string, classes: string[]): boolean => {
+      const rules = parseRules(style).filter((r) => inMedia(r, 'print'))
+      return classes.some((cls) =>
+        rules.some(
+          (r) => mentions(r, cls) && /^none(\s*!important)?$/.test(r.declarations.display ?? ''),
+        ),
+      )
+    }
+
+    /** 該元素的 class 之中，是否有任何一個在 @media print 以外被 display: none 隱藏 */
+    const hiddenOutsidePrint = (style: string, classes: string[]): boolean =>
+      parseRules(style)
+        .filter((r) => !inMedia(r, 'print'))
+        .some(
+          (r) =>
+            classes.some((cls) => mentions(r, cls)) &&
+            /^none(\s*!important)?$/.test(r.declarations.display ?? ''),
+        )
+
+    it.each(STATE_IDS)('樣板中的 %s 帶有 class，且該 class 在 @media print 內 display: none', (id) => {
+      const classes = classesOf(readSfc(), id)
+      expect(classes, `${id} 應有 class`).not.toHaveLength(0)
+      expect(hiddenInPrint(readStyle(), classes), `${id} 的 class：${classes.join(' ')}`).toBe(true)
+    })
+
+    it.each(STATE_IDS)('%s 在螢幕上沒有被 display: none 隱藏（只有列印才藏）', (id) => {
+      const classes = classesOf(readSfc(), id)
+      expect(hiddenOutsidePrint(readStyle(), classes)).toBe(false)
+    })
+
+    it('反例：@media print 內沒有隱藏規則時，檢查器回報未隱藏', () => {
+      const sfc = readSfc()
+      const classes = classesOf(sfc, 'markup-pending')
+      const cls = classes[0]!
+      const broken = `@media screen { .${cls} { display: none; } }\n@media print { .${cls} { display: block; } }`
+      expect(hiddenInPrint(broken, classes)).toBe(false)
+      expect(hiddenOutsidePrint(broken, classes)).toBe(true)
+    })
+
+    it('反例：只隱藏 markup-pending 的 class 而漏掉 markup-failed 的 class 時，檢查器能分辨', () => {
+      const sfc = readSfc()
+      const pending = classesOf(sfc, 'markup-pending')
+      const failed = classesOf(sfc, 'markup-failed')
+      const only = failed.filter((c) => !pending.includes(c))
+      // 兩行共用同一個 class 時沒有可分辨的 class，這個反例就不適用
+      if (only.length === 0) return
+      const broken = `@media print { .${pending[0]} { display: none; } }`
+      expect(hiddenInPrint(broken, pending)).toBe(true)
+      expect(hiddenInPrint(broken, only)).toBe(false)
+    })
+  })
 })

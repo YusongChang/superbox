@@ -114,6 +114,10 @@
         :markup="answerMarkup"
       />
       <template v-else>
+        <p v-if="editsStatus === 'pending'" role="status" data-testid="markup-pending" class="markup-state">
+          <i class="pi pi-spin pi-spinner" aria-hidden="true" />AI 正在標記修改建議…
+        </p>
+        <p v-else-if="editsStatus === 'failed'" data-testid="markup-failed" class="markup-state markup-state--muted">這次沒能產生修改標記</p>
         <p
           :id="answerId"
           data-testid="answer-text"
@@ -357,6 +361,9 @@ const answerChars = computed(() => countChars(props.detail.answer_text))
 const answerMarkup = computed(() =>
   buildAnswerSegments(props.detail.answer_text, report.value.answer_edits),
 )
+
+// 修改標記的產生狀態：pending／failed 時在純文字作答上方顯示一行說明
+const editsStatus = computed(() => report.value.answer_edits_status)
 
 const answerIsLong = computed(
   () =>
@@ -795,6 +802,19 @@ const fullId = `${idPrefix}-full`
   color: var(--c-ai-dark);
 }
 
+.markup-state {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  color: var(--c-text-2);
+
+  &--muted {
+    color: var(--c-text-muted);
+  }
+}
+
 .count-badge {
   flex: none;
   padding: 0.0625rem 0.625rem;
@@ -1105,6 +1125,10 @@ const fullId = `${idPrefix}-full`
 // 版面外框（側邊欄、頂部列、頁尾）由 layouts/default.vue 的 @media print 隱藏
 @media print {
   :global(.essay-report-actions) {
+    display: none !important;
+  }
+
+  .markup-state {
     display: none !important;
   }
 

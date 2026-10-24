@@ -55,6 +55,8 @@ definePageMeta({
 
 /** 批改中時重新讀取的間隔（毫秒） */
 const POLL_INTERVAL_MS = 5000
+/** done 但修改標記仍是 pending 時，連續輪詢的上限次數（72 × 5 秒 = 6 分鐘） */
+const EDITS_POLL_LIMIT = 72
 const DEFAULT_ERROR_MESSAGE = '系統忙碌中請稍後再試'
 
 const route = useRoute()
@@ -70,6 +72,8 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let loadSeq = 0
 // 元件卸載後為 true；之後不再讀取、不再排程輪詢
 let unmounted = false
+// done＋pending 的連續輪詢次數；非 silent 載入時歸零
+let editsPolls = 0
 
 const submissionId = computed(() => Number(route.params.id))
 
@@ -88,6 +92,7 @@ async function load(silent = false) {
   if (unmounted) return
   clearTimer()
   const seq = ++loadSeq
+  if (!silent) editsPolls = 0
   const id = submissionId.value
   if (!Number.isInteger(id) || id <= 0) {
     detail.value = null
@@ -117,7 +122,21 @@ async function load(silent = false) {
     if (seq === loadSeq) loading.value = false
   }
   if (seq !== loadSeq) return
-  if (detail.value?.status === 'grading') schedulePoll()
+  const current = detail.value
+  if (!current) return
+  if (current.status === 'grading') {
+    schedulePoll()
+  } else if (current.status === 'done' && current.report?.answer_edits_status === 'pending') {
+    editsPolls++
+    if (editsPolls >= EDITS_POLL_LIMIT) {
+      // 放棄等待：畫面改為 failed（換新物件，不改 API 回來的原物件）
+      detail.value = { ...current, report: { ...current.report, answer_edits_status: 'failed' } }
+    } else {
+      schedulePoll()
+    }
+  } else {
+    editsPolls = 0
+  }
 }
 
 function schedulePoll() {

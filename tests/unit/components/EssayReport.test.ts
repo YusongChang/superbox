@@ -552,6 +552,195 @@ describe('EssayReport', () => {
     })
   })
 
+  describe('學生作答修改標記的進度（answer_edits_status）', () => {
+    const FIRST_LINE = '新公共管理強調效率。'
+    const ANSWER_TEXT = `${FIRST_LINE}\n其餘不贅述。`
+    const LONG_ANSWER = [FIRST_LINE, ...Array.from({ length: 7 }, (_, i) => `第${i + 2}行`)].join(
+      '\n',
+    )
+    const EDIT: EssayAnswerEdit = {
+      type: 'rewrite',
+      start: 5,
+      length: 2,
+      quote: '強調',
+      text: '著重',
+      reason: '用詞更精確',
+    }
+    const PENDING_TEXT = 'AI 正在標記修改建議…'
+    const FAILED_TEXT = '這次沒能產生修改標記'
+
+    const withStatus = (
+      answer: string,
+      status: string | undefined,
+      edits?: unknown,
+      id = 5,
+    ): EssaySubmissionDetail => {
+      const detail = makeDetail({ id, answer_text: answer })
+      const report = detail.report as unknown as Record<string, unknown>
+      if (status !== undefined) report.answer_edits_status = status
+      if (edits !== undefined) report.answer_edits = edits
+      return detail
+    }
+
+    const noStateLines = () => {
+      expect(wrapper.find(q('markup-pending')).exists()).toBe(false)
+      expect(wrapper.find(q('markup-failed')).exists()).toBe(false)
+      expect(wrapper.text()).not.toContain(PENDING_TEXT)
+      expect(wrapper.text()).not.toContain(FAILED_TEXT)
+    }
+
+    const plainAnswerShown = (answer: string) => {
+      expect(wrapper.findComponent(EssayAnswerMarkup).exists()).toBe(false)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(false)
+      expect(wrapper.find(q('markup-mark')).exists()).toBe(false)
+      expect(wrapper.find(q('markup-marker')).exists()).toBe(false)
+      expect(wrapper.find(q('markup-reasons')).exists()).toBe(false)
+      expect(wrapper.find(q('answer-text')).text()).toBe(answer)
+    }
+
+    it('pending：role="status" 的「AI 正在標記修改建議…」，附裝飾用轉圈圖示', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'pending'))
+      const line = wrapper.find(q('markup-pending'))
+      expect(line.exists()).toBe(true)
+      expect(wrapper.findAll(q('markup-pending'))).toHaveLength(1)
+      expect(line.attributes('role')).toBe('status')
+      expect(line.text()).toBe(PENDING_TEXT)
+      const spinner = line.find('i.pi-spinner')
+      expect(spinner.exists()).toBe(true)
+      expect(spinner.classes()).toContain('pi-spin')
+      expect(spinner.attributes('aria-hidden')).toBe('true')
+      expect(wrapper.find(q('markup-failed')).exists()).toBe(false)
+    })
+
+    it('pending：仍顯示純文字作答，狀態行在作答上方，沒有修改標記', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'pending'))
+      plainAnswerShown(ANSWER_TEXT)
+      const follows =
+        wrapper.find(q('markup-pending')).element.compareDocumentPosition(el('answer-text')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+      expect(follows, '狀態行應在作答文字之前').toBeTruthy()
+      // 狀態行在學生作答卡片內
+      expect(wrapper.find(q('report-answer')).find(q('markup-pending')).exists()).toBe(true)
+      // 字數徽章照舊
+      expect(wrapper.find(q('answer-count')).text()).toBe(
+        `約 ${Array.from(ANSWER_TEXT).length} 字`,
+      )
+    })
+
+    it('pending：長作答照原本規則截斷，可展開', async () => {
+      await mountReport(withStatus(LONG_ANSWER, 'pending'))
+      expect(wrapper.find(q('markup-pending')).exists()).toBe(true)
+      expect(wrapper.find(q('answer-text')).classes()).toContain('is-clamped')
+      expect(wrapper.find(q('answer-toggle')).text()).toContain('展開全文')
+    })
+
+    it('pending：作答裡的 HTML 仍只是文字', async () => {
+      await mountReport(withStatus('甲<b>乙</b>', 'pending'))
+      const text = wrapper.find(q('answer-text'))
+      expect(text.text()).toBe('甲<b>乙</b>')
+      expect(text.find('b').exists()).toBe(false)
+    })
+
+    it('failed：淡色「這次沒能產生修改標記」與純文字作答，沒有轉圈狀態行', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'failed'))
+      const line = wrapper.find(q('markup-failed'))
+      expect(line.exists()).toBe(true)
+      expect(wrapper.findAll(q('markup-failed'))).toHaveLength(1)
+      expect(line.text()).toBe(FAILED_TEXT)
+      expect(line.attributes('role')).not.toBe('status')
+      expect(line.find('.pi-spinner').exists()).toBe(false)
+      expect(wrapper.find(q('markup-pending')).exists()).toBe(false)
+      plainAnswerShown(ANSWER_TEXT)
+      const follows =
+        line.element.compareDocumentPosition(el('answer-text')) & Node.DOCUMENT_POSITION_FOLLOWING
+      expect(follows, '狀態行應在作答文字之前').toBeTruthy()
+    })
+
+    it('done 且有有效修改：顯示修改標記，沒有任何狀態行', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'done', [EDIT]))
+      const comp = wrapper.findComponent(EssayAnswerMarkup)
+      expect(comp.exists()).toBe(true)
+      expect(comp.props('markup')).toEqual(buildAnswerSegments(ANSWER_TEXT, [EDIT]))
+      expect(wrapper.findAll(q('markup-mark'))).toHaveLength(1)
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(true)
+      expect(wrapper.find(q('answer-text')).exists()).toBe(false)
+      noStateLines()
+    })
+
+    it('done 但 answer_edits 是空陣列：純文字，沒有說明也沒有狀態行', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'done', []))
+      plainAnswerShown(ANSWER_TEXT)
+      noStateLines()
+    })
+
+    it('done 但缺 answer_edits：純文字，沒有狀態行', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'done'))
+      plainAnswerShown(ANSWER_TEXT)
+      noStateLines()
+    })
+
+    it('done 但修改全部對不上作答：純文字，沒有狀態行', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'done', [{ ...EDIT, start: 0 }]))
+      plainAnswerShown(ANSWER_TEXT)
+      noStateLines()
+    })
+
+    it('沒有 answer_edits_status（舊報告、功能關閉）：與現狀相同，沒有狀態行', async () => {
+      const detail = withStatus(LONG_ANSWER, undefined)
+      expect('answer_edits_status' in detail.report!).toBe(false)
+      await mountReport(detail)
+      plainAnswerShown(LONG_ANSWER)
+      noStateLines()
+      expect(wrapper.find(q('answer-text')).classes()).toContain('is-clamped')
+      expect(wrapper.find(q('answer-toggle')).text()).toContain('展開全文')
+    })
+
+    it('沒有 answer_edits_status 但有有效修改：照現狀顯示修改標記', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, undefined, [EDIT]))
+      expect(wrapper.findComponent(EssayAnswerMarkup).exists()).toBe(true)
+      noStateLines()
+    })
+
+    it('同一個 id 的 props 從 pending 換成 done：切到修改標記，狀態行消失，停在「AI 修改」', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'pending', undefined, 5))
+      expect(wrapper.find(q('markup-pending')).exists()).toBe(true)
+      expect(wrapper.findComponent(EssayAnswerMarkup).exists()).toBe(false)
+
+      await wrapper.setProps({ detail: withStatus(ANSWER_TEXT, 'done', [EDIT], 5) })
+
+      noStateLines()
+      expect(wrapper.find(q('answer-text')).exists()).toBe(false)
+      const comp = wrapper.findComponent(EssayAnswerMarkup)
+      expect(comp.exists()).toBe(true)
+      expect(comp.props('markup')).toEqual(buildAnswerSegments(ANSWER_TEXT, [EDIT]))
+      expect(wrapper.find(q('markup-legend')).exists()).toBe(true)
+      expect(wrapper.findAll(q('markup-mark'))).toHaveLength(1)
+      expect(wrapper.find(q('markup-tab-marked')).attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find(q('markup-tab-original')).attributes('aria-pressed')).toBe('false')
+    })
+
+    it('同一個 id 的 props 從 pending 換成 failed：換成「這次沒能產生修改標記」', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'pending', undefined, 5))
+      await wrapper.setProps({ detail: withStatus(ANSWER_TEXT, 'failed', undefined, 5) })
+      expect(wrapper.find(q('markup-pending')).exists()).toBe(false)
+      expect(wrapper.find(q('markup-failed')).text()).toBe(FAILED_TEXT)
+      plainAnswerShown(ANSWER_TEXT)
+    })
+
+    it('換成另一筆 pending 的作答：只有一行狀態，作答文字更新', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'pending', undefined, 5))
+      await wrapper.setProps({ detail: withStatus('另一份作答', 'pending', undefined, 6) })
+      expect(wrapper.findAll(q('markup-pending'))).toHaveLength(1)
+      expect(wrapper.find(q('answer-text')).text()).toBe('另一份作答')
+    })
+
+    it('狀態文字是固定字串，不經 renderSafeMarkdown', async () => {
+      await mountReport(withStatus(ANSWER_TEXT, 'pending'))
+      expect(render.mock.calls.some((c) => String(c[0]).includes('標記修改建議'))).toBe(false)
+      expect(wrapper.find(q('markup-pending')).find('.md-sentinel').exists()).toBe(false)
+    })
+  })
+
   describe('各面向評分分析', () => {
     it('每個規準一張卡片，依原順序，顯示編號與說明', async () => {
       await mountReport()
