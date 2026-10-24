@@ -140,6 +140,7 @@ essay_exams (status='approved') JOIN essay_exam_subjects ON exam_id WHERE subjec
 - 任何例外 → `status='failed'`、`error_message`（截斷 500 字）。
 - **卡住保護**：讀取紀錄時（list/detail），`status='grading'` 且 `grading_started_at` 超過 10 分鐘的，一律視為並更新成 `failed`，學生就能按「重新批改」。
 - 每位學生同時最多 2 筆 `grading`，超過回 429「已有作答正在批改中，請稍候」。
+- （2026-10-24 審查後補充）上限同樣套用在重新批改；檢查與建立／重設放在 MySQL `GET_LOCK('essay_submit_gate', 5)` 內，避免同時送出繞過上限。另加全站上限 `ESSAY_MAX_CONCURRENT`（預設 30，429/84「目前批改人數較多，請稍後再試」）。逾時判斷用 `COALESCE(grading_started_at, updated_at)`，重新批改會更新 `updated_at`。批改行程以 claim 到的 `attempts` 值作為寫入條件，晚到的舊行程不會覆蓋較新的批改。背景行程輸出附加到 `storage/logs/essay-grade.log`。
 - 執行時間：CLI 沒有 `max_execution_time` 限制；OpenAI HTTP timeout 240 秒，connect timeout 10 秒。
 - 模型：`gpt-6-luna`，reasoning effort `medium`（使用者指定，2026-10-24 由 gpt-6.1 low 改為此設定）。
 
