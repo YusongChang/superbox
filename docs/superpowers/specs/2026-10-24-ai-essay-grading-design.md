@@ -55,7 +55,7 @@
 2. 依序選 **科目 → 試卷 → 題目**。
 3. 顯示題目全文（Markdown，含表格），下方作答文字框，顯示字數，上限 3,000 字。
 4. 送出 → 作答紀錄立刻多一筆「批改中」；學生可離開。
-5. 背景以 gpt-6.1（reasoning effort low）批改；完成 →「已完成」；失敗 →「批改失敗」＋「重新批改」。
+5. 背景以 gpt-6-luna（reasoning effort medium）批改；完成 →「已完成」；失敗 →「批改失敗」＋「重新批改」。
 6. 點紀錄開啟報告頁；報告頁有「匯出 PDF」。
 7. 同一題可重複作答，每次一筆新紀錄。
 
@@ -141,11 +141,11 @@ essay_exams (status='approved') JOIN essay_exam_subjects ON exam_id WHERE subjec
 - **卡住保護**：讀取紀錄時（list/detail），`status='grading'` 且 `grading_started_at` 超過 10 分鐘的，一律視為並更新成 `failed`，學生就能按「重新批改」。
 - 每位學生同時最多 2 筆 `grading`，超過回 429「已有作答正在批改中，請稍候」。
 - 執行時間：CLI 沒有 `max_execution_time` 限制；OpenAI HTTP timeout 240 秒，connect timeout 10 秒。
-- 模型：`gpt-6.1`，reasoning effort `low`（使用者指定）。
+- 模型：`gpt-6-luna`，reasoning effort `medium`（使用者指定，2026-10-24 由 gpt-6.1 low 改為此設定）。
 
 ### 6.3 AI 呼叫與報告結構
 
-- OpenAI Responses API，`model` 與金鑰由 env 設定：`OPENAI_API_KEY`、`ESSAY_GRADING_MODEL`（預設 `gpt-6.1`）、`ESSAY_GRADING_REASONING`（預設 `low`）。寫進 `config/services.php` 的 `openai` 區塊。
+- OpenAI Responses API，`model` 與金鑰由 env 設定：`OPENAI_API_KEY`、`ESSAY_GRADING_MODEL`（預設 `gpt-6-luna`）、`ESSAY_GRADING_REASONING`（預設 `medium`）。寫進 `config/services.php` 的 `openai` 區塊。
 - 以 Structured Outputs（JSON Schema，strict）要求固定結構，回傳後後端再驗證：
 
 ```json
