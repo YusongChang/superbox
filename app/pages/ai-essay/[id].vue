@@ -22,13 +22,6 @@
       <template v-else>
         <div class="essay-report-actions">
           <NuxtLink to="/ai-essay" class="back-link">返回 AI申論批改</NuxtLink>
-          <Button
-            v-if="detail.status === 'done'"
-            label="匯出 PDF"
-            icon="pi pi-file-pdf"
-            data-testid="essay-export"
-            @click="exportPdf"
-          />
         </div>
 
         <div v-if="detail.status === 'grading'" class="state-box" data-testid="essay-grading">
@@ -37,27 +30,19 @@
         </div>
 
         <div v-else-if="detail.status === 'failed'" class="state-box" data-testid="essay-failed">
-          <p class="state-title state-title--danger">批改失敗</p>
-          <div v-if="detail.can_regrade" class="state-actions">
-            <Button
-              label="重新批改"
-              icon="pi pi-refresh"
-              :loading="regrading"
-              :disabled="regrading"
-              data-testid="essay-regrade"
-              @click="onRegrade"
-            />
-          </div>
+          <p class="state-title state-title--danger">批改失敗，請重新送出作答</p>
+          <NuxtLink to="/ai-essay" class="back-link" data-testid="essay-failed-back">
+            回 AI申論批改作答
+          </NuxtLink>
         </div>
 
-        <EssayReport v-else :detail="detail" />
+        <EssayReport v-else :detail="detail" @export="exportPdf" />
       </template>
     </div>
   </StudentAreaPage>
 </template>
 
 <script setup lang="ts">
-import { useToast } from 'primevue/usetoast'
 import { navLabel } from '~/constants/navigation'
 import StudentAreaPage from '~/components/ui/StudentAreaPage.vue'
 import EssayReport from '~/components/essay/EssayReport.vue'
@@ -73,19 +58,17 @@ const POLL_INTERVAL_MS = 5000
 const DEFAULT_ERROR_MESSAGE = '系統忙碌中請稍後再試'
 
 const route = useRoute()
-const toast = useToast()
-const { getSubmission, regrade } = useEssayApi()
+const { getSubmission } = useEssayApi()
 
 const detail = ref<EssaySubmissionDetail | null>(null)
 const loading = ref(true)
 const notFound = ref(false)
 const errorMessage = ref(DEFAULT_ERROR_MESSAGE)
-const regrading = ref(false)
 
 let timer: ReturnType<typeof setTimeout> | null = null
 // 每次載入遞增；較舊的回應（換筆、卸載後才回來）會被丟棄
 let loadSeq = 0
-// 元件卸載後為 true；之後不再讀取、不再排程輪詢（含卸載後才回來的重新批改請求）
+// 元件卸載後為 true；之後不再讀取、不再排程輪詢
 let unmounted = false
 
 const submissionId = computed(() => Number(route.params.id))
@@ -145,41 +128,6 @@ function schedulePoll() {
 
 function reload() {
   void load()
-}
-
-async function onRegrade() {
-  const current = detail.value
-  if (!current || regrading.value) return
-  regrading.value = true
-  try {
-    await regrade(current.id)
-    // 卸載或已換到別筆作答時，不再套用這次的結果
-    if (unmounted || submissionId.value !== current.id) return
-    // 不依賴馬上重新讀取成功：先在本地切到批改中，再每 5 秒輪詢到 done / failed
-    detail.value = { ...current, status: 'grading', can_regrade: false, report: null }
-    schedulePoll()
-  } catch (error) {
-    // 逾時或網路中斷（status 0）時，後端可能已受理：結果未確定，重新讀取狀態
-    // （若已是批改中，load 會接著每 5 秒輪詢）
-    if (error instanceof EssayApiError && error.status === 0) {
-      if (unmounted || submissionId.value !== current.id) return
-      toast.add({
-        severity: 'info',
-        summary: '重新批改結果未確定，正在重新整理狀態',
-        life: 4000,
-      })
-      void load(true)
-      return
-    }
-    toast.add({
-      severity: 'error',
-      summary: '重新批改失敗',
-      detail: error instanceof EssayApiError ? error.message : DEFAULT_ERROR_MESSAGE,
-      life: 4000,
-    })
-  } finally {
-    regrading.value = false
-  }
 }
 
 // 匯出 PDF：交給瀏覽器的列印對話框另存為 PDF

@@ -26,3 +26,35 @@ export function statusLabel(status: EssaySubmissionStatus): string {
 export function hasGrading(rows: { status: EssaySubmissionStatus }[]): boolean {
   return rows.some((row) => row.status === 'grading')
 }
+
+/** 分數所在的等級：高分、中等、仍需努力 */
+export type EssayScoreTone = 'good' | 'mid' | 'low'
+
+/** 分數等級與對學生顯示的鼓勵說明 */
+export interface EssayScoreBand {
+  tone: EssayScoreTone
+  label: string
+}
+
+/** 各等級的說明文字：用鼓勵的口吻，不使用「不及格」之類的字眼 */
+export const SCORE_BAND_LABELS: Record<EssayScoreTone, string> = {
+  good: '🌟 表現亮眼，持續保持',
+  mid: '👍 穩定進步中，繼續加油',
+  low: '💪 持續努力中，進步可期',
+}
+
+/** 依得分比例分級：>= 80% 為 good，>= 60% 為 mid，其餘為 low；滿分 <= 0 視為 low */
+export function scoreTone(score: number, max: number): EssayScoreTone {
+  if (!(max > 0)) return 'low'
+  const ratio = score / max
+  if (ratio >= 0.8) return 'good'
+  if (ratio >= 0.6) return 'mid'
+  return 'low'
+}
+
+/** 總分的等級與說明；沒有總分或滿分 <= 0 時回傳 null（不顯示等級） */
+export function scoreBand(total: number | null, max: number): EssayScoreBand | null {
+  if (total === null || !(max > 0)) return null
+  const tone = scoreTone(total, max)
+  return { tone, label: SCORE_BAND_LABELS[tone] }
+}

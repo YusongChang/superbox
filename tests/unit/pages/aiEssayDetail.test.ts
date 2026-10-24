@@ -6,7 +6,7 @@ import AiEssayDetailPage from '~/pages/ai-essay/[id].vue'
 import type { EssaySubmissionDetail } from '~/types/essay'
 
 // 以 useEssayApi 為縫隙：輪詢次數就是 getSubmission 的呼叫次數
-const { api, useRouteMock, toastAdd } = vi.hoisted(() => ({
+const { api, useRouteMock } = vi.hoisted(() => ({
   api: {
     fetchSubjects: vi.fn(),
     fetchQuestions: vi.fn(),
@@ -16,7 +16,6 @@ const { api, useRouteMock, toastAdd } = vi.hoisted(() => ({
     regrade: vi.fn(),
   },
   useRouteMock: vi.fn(),
-  toastAdd: vi.fn(),
 }))
 vi.mock('~/composables/useEssayApi', () => ({
   useEssayApi: () => api,
@@ -31,10 +30,10 @@ vi.mock('~/composables/useEssayApi', () => ({
     }
   },
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 mockNuxtImport('useRoute', () => useRouteMock)
 
-// 外框與報告元件以替身取代：外框的同步遮罩不是本頁要測的，報告只需看得出是哪一筆
+// 外框與報告元件以替身取代：外框的同步遮罩不是本頁要測的，報告只需看得出是哪一筆，
+// 並會發出 export 事件（匯出 PDF 按鈕在報告元件內，頁面只接事件）
 vi.mock('~/components/ui/StudentAreaPage.vue', () => ({
   default: defineComponent({
     name: 'StudentAreaPage',
@@ -48,6 +47,7 @@ vi.mock('~/components/essay/EssayReport.vue', () => ({
   default: defineComponent({
     name: 'EssayReport',
     props: { detail: { type: Object, required: true } },
+    emits: ['export'],
     setup(props) {
       return () =>
         h(
@@ -119,7 +119,6 @@ describe('AI 申論批改單筆頁 pages/ai-essay/[id].vue', () => {
   beforeEach(() => {
     api.getSubmission.mockReset()
     api.regrade.mockReset()
-    toastAdd.mockReset()
     route = reactive({ params: { id: '5' } })
     useRouteMock.mockReset()
     useRouteMock.mockImplementation(() => route)
@@ -176,8 +175,6 @@ describe('AI 申論批改單筆頁 pages/ai-essay/[id].vue', () => {
       expect(calls()).toBe(2)
       expect(has('essay-grading')).toBe(false)
       expect(has('report-stub')).toBe(true)
-      expect(has('essay-export')).toBe(true)
-
       await vi.advanceTimersByTimeAsync(60000)
       expect(calls()).toBe(2)
     })
@@ -320,297 +317,102 @@ describe('AI 申論批改單筆頁 pages/ai-essay/[id].vue', () => {
     })
   })
 
-  describe('重新批改', () => {
-    const clickRegrade = async () => {
-      await wrapper!.find('[data-testid="essay-regrade"]').trigger('click')
-    }
-
-    it('failed 且 can_regrade 才顯示重新批改按鈕', async () => {
-      api.getSubmission.mockResolvedValue({ ...FAILED, can_regrade: false })
-      await mountPage()
-      expect(has('essay-failed')).toBe(true)
-      expect(has('essay-regrade')).toBe(false)
-    })
-
-    it('成功後立刻顯示批改中（不等任何重新讀取），按鈕消失，並以送出的 id 呼叫 regrade', async () => {
-      // 重新讀取永遠不回來：畫面只能靠本地狀態變成批改中
-      api.getSubmission.mockResolvedValueOnce(FAILED).mockReturnValue(new Promise(() => {}))
-      api.regrade.mockResolvedValue(undefined)
-      await mountPage()
-      expect(has('essay-failed')).toBe(true)
-
-      await clickRegrade()
-      await settle()
-
-      expect(api.regrade).toHaveBeenCalledTimes(1)
-      expect(api.regrade.mock.calls[0]![0]).toBe(5)
-      expect(has('essay-grading')).toBe(true)
-      expect(wrapper!.text()).toContain('批改中')
-      expect(has('essay-failed')).toBe(false)
-      expect(has('essay-regrade')).toBe(false)
-      expect(toastAdd).not.toHaveBeenCalled()
-    })
-
-    it('成功後即使立即重新讀取失敗，仍維持批改中並繼續每 5 秒輪詢', async () => {
-      api.getSubmission.mockResolvedValueOnce(FAILED).mockRejectedValue(
-        new EssayApiError('系統忙碌中請稍後再試', 0, 0),
-      )
-      api.regrade.mockResolvedValue(undefined)
-      await mountPage()
-
-      await clickRegrade()
-      await settle()
-      expect(has('essay-grading')).toBe(true)
-      expect(has('essay-error')).toBe(false)
-      expect(has('essay-failed')).toBe(false)
-
-      // 不論有沒有立即重新讀取，接下來的 5 秒內恰好多一次輪詢
-      const base = calls()
-      await vi.advanceTimersByTimeAsync(4999)
-      expect(calls()).toBe(base)
-      await vi.advanceTimersByTimeAsync(1)
-      expect(calls()).toBe(base + 1)
-      expect(has('essay-grading')).toBe(true)
-
-      await vi.advanceTimersByTimeAsync(5000)
-      expect(calls()).toBe(base + 2)
-    })
-
-    it('成功後每 5 秒輪詢，直到 done 就顯示報告並停止', async () => {
-      let regraded = false
-      api.regrade.mockImplementation(async () => {
-        regraded = true
-      })
-      let pollsAfterRegrade = 0
-      api.getSubmission.mockImplementation(async () => {
-        if (!regraded) return FAILED
-        pollsAfterRegrade++
-        return pollsAfterRegrade >= 2 ? DONE : GRADING
-      })
-      await mountPage()
-
-      await clickRegrade()
-      await settle()
-      expect(has('essay-grading')).toBe(true)
-
-      // 最多再兩個 5 秒就會讀到 done（可能含一次立即重新讀取）
-      await vi.advanceTimersByTimeAsync(5000)
-      await vi.advanceTimersByTimeAsync(5000)
-      expect(has('report-stub')).toBe(true)
-      expect(has('essay-grading')).toBe(false)
-
-      const done = calls()
-      await vi.advanceTimersByTimeAsync(60000)
-      expect(calls()).toBe(done)
-    })
-
-    it('輪詢到 failed 也停止（再次失敗時顯示批改失敗）', async () => {
-      let regraded = false
-      api.regrade.mockImplementation(async () => {
-        regraded = true
-      })
-      api.getSubmission.mockImplementation(async () => (regraded ? { ...FAILED } : FAILED))
-      await mountPage()
-
-      await clickRegrade()
-      await settle()
-      await vi.advanceTimersByTimeAsync(5000)
-      expect(has('essay-failed')).toBe(true)
-
-      const settled = calls()
-      await vi.advanceTimersByTimeAsync(60000)
-      expect(calls()).toBe(settled)
-    })
-
-    it('regrade 失敗：跳出錯誤提示，維持批改失敗，按鈕可再按，且不輪詢', async () => {
+  describe('批改失敗', () => {
+    it('只顯示「批改失敗，請重新送出作答」與回 /ai-essay 的連結，沒有任何按鈕', async () => {
       api.getSubmission.mockResolvedValue(FAILED)
-      api.regrade.mockRejectedValue(new EssayApiError('今日批改次數已達上限', 429, 84))
       await mountPage()
 
-      await clickRegrade()
-      await settle()
-
-      expect(toastAdd).toHaveBeenCalledTimes(1)
-      expect(toastAdd.mock.calls[0]![0]).toMatchObject({
-        severity: 'error',
-        detail: '今日批改次數已達上限',
-      })
       expect(has('essay-failed')).toBe(true)
-      expect(has('essay-grading')).toBe(false)
-      const btn = wrapper!.find('[data-testid="essay-regrade"]')
-      expect(btn.exists()).toBe(true)
-      expect(btn.attributes('disabled')).toBeUndefined()
+      const box = wrapper!.find('[data-testid="essay-failed"]')
+      expect(box.text()).toContain('批改失敗，請重新送出作答')
+      expect(box.find('button').exists()).toBe(false)
 
-      await vi.advanceTimersByTimeAsync(30000)
-      expect(calls()).toBe(1)
+      const back = wrapper!.find('[data-testid="essay-failed-back"]')
+      expect(back.exists()).toBe(true)
+      expect(back.element.tagName).toBe('A')
+      expect(back.attributes('href')).toBe('/ai-essay')
+      expect(back.text()).toBe('回 AI申論批改作答')
     })
 
-    describe('逾時或網路錯誤（status 0）視為結果不確定', () => {
-      const UNCERTAIN = '重新批改結果未確定，正在重新整理狀態'
-      const toastText = () => JSON.stringify(toastAdd.mock.calls.map((c) => c[0]))
-
-      it('跳出「結果未確定」提示並再讀一次；讀到批改中就繼續每 5 秒輪詢', async () => {
-        api.getSubmission.mockResolvedValueOnce(FAILED).mockResolvedValue(GRADING)
-        api.regrade.mockRejectedValue(new EssayApiError('timeout', 0, 0))
-        await mountPage()
-        expect(calls()).toBe(1)
-
-        await clickRegrade()
-        await settle()
-
-        expect(toastAdd).toHaveBeenCalledTimes(1)
-        expect(toastText()).toContain(UNCERTAIN)
-        expect(calls()).toBe(2)
-        expect(api.getSubmission.mock.calls[1]![0]).toBe(5)
-        expect(has('essay-grading')).toBe(true)
-        expect(has('essay-failed')).toBe(false)
-
-        await vi.advanceTimersByTimeAsync(4999)
-        expect(calls()).toBe(2)
-        await vi.advanceTimersByTimeAsync(1)
-        expect(calls()).toBe(3)
-        await vi.advanceTimersByTimeAsync(5000)
-        expect(calls()).toBe(4)
-        expect(has('essay-grading')).toBe(true)
-      })
-
-      it('重新讀取到 done：顯示報告並停止輪詢', async () => {
-        api.getSubmission.mockResolvedValueOnce(FAILED).mockResolvedValue(DONE)
-        api.regrade.mockRejectedValue(new EssayApiError('network', 0, 0))
+    it('不論 can_regrade 為何，整頁都沒有重新批改按鈕，也不會呼叫 regrade', async () => {
+      for (const canRegrade of [true, false]) {
+        api.getSubmission.mockResolvedValue(detail({ status: 'failed', can_regrade: canRegrade }))
         await mountPage()
 
-        await clickRegrade()
-        await settle()
-
-        expect(toastText()).toContain(UNCERTAIN)
-        expect(calls()).toBe(2)
-        expect(has('report-stub')).toBe(true)
-        await vi.advanceTimersByTimeAsync(60000)
-        expect(calls()).toBe(2)
-      })
-
-      it('重新讀取到仍是 failed：維持批改失敗並停止輪詢', async () => {
-        api.getSubmission.mockResolvedValue(FAILED)
-        api.regrade.mockRejectedValue(new EssayApiError('timeout', 0, 0))
-        await mountPage()
-
-        await clickRegrade()
-        await settle()
-
-        expect(toastText()).toContain(UNCERTAIN)
-        expect(calls()).toBe(2)
         expect(has('essay-failed')).toBe(true)
-        await vi.advanceTimersByTimeAsync(60000)
-        expect(calls()).toBe(2)
-      })
-
-      it('regrade 以 404 失敗：沿用既有錯誤提示，不額外重新讀取', async () => {
-        api.getSubmission.mockResolvedValue(FAILED)
-        api.regrade.mockRejectedValue(new EssayApiError('找不到這筆作答', 404, 0))
-        await mountPage()
-
-        await clickRegrade()
-        await settle()
-
-        expect(toastAdd).toHaveBeenCalledTimes(1)
-        expect(toastAdd.mock.calls[0]![0]).toMatchObject({
-          severity: 'error',
-          detail: '找不到這筆作答',
-        })
-        expect(toastText()).not.toContain(UNCERTAIN)
-        expect(calls()).toBe(1)
-        expect(has('essay-failed')).toBe(true)
-        await vi.advanceTimersByTimeAsync(30000)
-        expect(calls()).toBe(1)
-      })
-
-      it('regrade 以 500 或非 EssayApiError 失敗：同樣不額外重新讀取', async () => {
-        api.getSubmission.mockResolvedValue(FAILED)
-        api.regrade
-          .mockRejectedValueOnce(new EssayApiError('伺服器錯誤', 500, 83))
-          .mockRejectedValueOnce(new Error('boom'))
-        await mountPage()
-
-        await clickRegrade()
-        await settle()
-        expect(toastAdd).toHaveBeenCalledTimes(1)
-        expect(toastAdd.mock.calls[0]![0]).toMatchObject({ severity: 'error', detail: '伺服器錯誤' })
-
-        await clickRegrade()
-        await settle()
-        expect(toastAdd).toHaveBeenCalledTimes(2)
-        expect(toastAdd.mock.calls[1]![0]).toMatchObject({
-          severity: 'error',
-          detail: '系統忙碌中請稍後再試',
-        })
-        expect(toastText()).not.toContain(UNCERTAIN)
-        expect(calls()).toBe(1)
-      })
-
-      it('卸載後才收到 status 0：不提示、不再讀取', async () => {
-        const pending = deferred<undefined>()
-        api.getSubmission.mockResolvedValue(FAILED)
-        api.regrade.mockReturnValue(pending.promise)
-        await mountPage()
-
-        await clickRegrade()
-        await settle()
-        expect(api.regrade).toHaveBeenCalledTimes(1)
+        expect(has('essay-regrade')).toBe(false)
+        const buttons = wrapper!.findAll('button')
+        expect(buttons.some((b) => b.text().includes('重新批改'))).toBe(false)
+        expect(buttons).toHaveLength(0)
+        expect(wrapper!.text()).not.toContain('重新批改')
+        expect(api.regrade).not.toHaveBeenCalled()
 
         wrapper!.unmount()
         wrapper = undefined
-        pending.reject(new EssayApiError('timeout', 0, 0))
-        await settle()
-        await vi.advanceTimersByTimeAsync(60000)
-
-        expect(toastAdd).not.toHaveBeenCalled()
-        expect(calls()).toBe(1)
-      })
-
-      it('已換到別筆作答後才收到 status 0：不提示、不讀取舊的 id', async () => {
-        const pending = deferred<undefined>()
-        api.getSubmission.mockImplementation(async (id: number) =>
-          id === 5 ? FAILED : detail({ id: 6, subject_name: '民法', status: 'done' }),
-        )
-        api.regrade.mockReturnValue(pending.promise)
-        await mountPage()
-
-        await clickRegrade()
-        await settle()
-
-        route.params.id = '6'
-        await settle()
-        const before = calls()
-        expect(api.getSubmission.mock.calls[before - 1]![0]).toBe(6)
-
-        pending.reject(new EssayApiError('timeout', 0, 0))
-        await settle()
-        await vi.advanceTimersByTimeAsync(30000)
-
-        expect(toastAdd).not.toHaveBeenCalled()
-        expect(calls()).toBe(before)
-        expect(wrapper!.text()).toContain('報告:民法')
-      })
+        api.getSubmission.mockReset()
+      }
     })
 
-    it('regrade 還在途中就卸載、之後才成功：不再有任何 getSubmission 呼叫', async () => {
-      const pending = deferred<undefined>()
+    it('最上方仍有「返回 AI申論批改」連結', async () => {
       api.getSubmission.mockResolvedValue(FAILED)
-      api.regrade.mockReturnValue(pending.promise)
       await mountPage()
-      expect(calls()).toBe(1)
 
-      await clickRegrade()
-      await settle()
-      expect(api.regrade).toHaveBeenCalledTimes(1)
+      const top = wrapper!.find('.essay-report-actions a')
+      expect(top.exists()).toBe(true)
+      expect(top.attributes('href')).toBe('/ai-essay')
+      expect(top.text()).toContain('返回 AI申論批改')
+    })
+  })
 
-      wrapper!.unmount()
-      wrapper = undefined
-      pending.resolve(undefined)
-      await settle()
-      await vi.advanceTimersByTimeAsync(60000)
+  describe('完成：報告與匯出 PDF', () => {
+    let originalPrint: typeof window.print
+    let print: ReturnType<typeof vi.fn>
 
-      expect(calls()).toBe(1)
+    beforeEach(() => {
+      originalPrint = window.print
+      print = vi.fn()
+      window.print = print as unknown as typeof window.print
+    })
+
+    afterEach(() => {
+      window.print = originalPrint
+    })
+
+    it('顯示 EssayReport，並把 detail 傳進去；頁面本身沒有匯出或重新批改按鈕', async () => {
+      api.getSubmission.mockResolvedValue(DONE)
+      await mountPage()
+
+      expect(has('report-stub')).toBe(true)
+      expect(wrapper!.text()).toContain('報告:行政學')
+      const report = wrapper!.findComponent({ name: 'EssayReport' })
+      expect(report.exists()).toBe(true)
+      expect((report.props('detail') as EssaySubmissionDetail).id).toBe(5)
+
+      expect(wrapper!.findAll('button')).toHaveLength(0)
+      expect(has('essay-regrade')).toBe(false)
+      expect(wrapper!.text()).not.toContain('重新批改')
+      expect(has('essay-failed')).toBe(false)
+    })
+
+    it('報告發出 export 事件才呼叫 window.print，一次事件一次呼叫', async () => {
+      api.getSubmission.mockResolvedValue(DONE)
+      await mountPage()
+      expect(print).not.toHaveBeenCalled()
+
+      wrapper!.findComponent({ name: 'EssayReport' }).vm.$emit('export')
+      await nextTick()
+      expect(print).toHaveBeenCalledTimes(1)
+
+      wrapper!.findComponent({ name: 'EssayReport' }).vm.$emit('export')
+      await nextTick()
+      expect(print).toHaveBeenCalledTimes(2)
+    })
+
+    it('批改中與批改失敗時不會有報告可匯出', async () => {
+      api.getSubmission.mockResolvedValue(GRADING)
+      await mountPage()
+      expect(wrapper!.findComponent({ name: 'EssayReport' }).exists()).toBe(false)
+      expect(print).not.toHaveBeenCalled()
     })
   })
 })
