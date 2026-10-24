@@ -8,14 +8,27 @@ import {
 } from '~/constants/navigation'
 
 describe('NAV_ITEMS', () => {
-  it('key 依序為契約規定的五項', () => {
+  it('key 依序為契約規定的六項', () => {
     expect(NAV_ITEMS.map((i) => i.key)).toEqual([
       'player',
       'watch-history',
       'favorites',
       'ai-history',
+      'ai-essay',
       'learning-report',
     ])
+  })
+
+  it('ai-essay 項目的欄位符合契約，且排在 ai-history 之後', () => {
+    const index = NAV_ITEMS.findIndex((i) => i.key === 'ai-essay')
+    expect(index).toBe(NAV_ITEMS.findIndex((i) => i.key === 'ai-history') + 1)
+    expect(NAV_ITEMS[index]).toEqual({
+      key: 'ai-essay',
+      label: 'AI申論批改',
+      icon: 'pi pi-pencil',
+      to: '/ai-essay',
+      activePrefix: '/ai-essay',
+    })
   })
 
   it('key 不重複', () => {
@@ -25,7 +38,7 @@ describe('NAV_ITEMS', () => {
 
   it('除了 player 之外，to 以 / 開頭且等於 activePrefix', () => {
     const others = NAV_ITEMS.filter((i) => i.key !== 'player')
-    expect(others.length).toBe(4)
+    expect(others.length).toBe(5)
     for (const item of others) {
       expect(item.to.startsWith('/')).toBe(true)
       expect(item.to).toBe(item.activePrefix)
@@ -85,6 +98,10 @@ describe('STUDENT_AREA_TAB_ROUTES', () => {
 describe('navLabel', () => {
   it('回傳對應的顯示文字', () => {
     expect(navLabel('ai-history')).toBe('問答紀錄')
+  })
+
+  it('ai-essay 的顯示文字為「AI申論批改」', () => {
+    expect(navLabel('ai-essay')).toBe('AI申論批改')
   })
 
   it('找不到時回傳空字串', () => {

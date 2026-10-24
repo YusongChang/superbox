@@ -26,6 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
     { key: 'watch-history', label: '觀看紀錄', icon: 'pi pi-history', to: '/watch-history', activePrefix: '/watch-history' },
     { key: 'favorites', label: '收藏影片', icon: 'pi pi-heart', to: '/favorites', activePrefix: '/favorites' },
     { key: 'ai-history', label: '問答紀錄', icon: 'pi pi-comments', to: '/ai-history', activePrefix: '/ai-history' },
+    { key: 'ai-essay', label: 'AI申論批改', icon: 'pi pi-pencil', to: '/ai-essay', activePrefix: '/ai-essay' },
     { key: 'learning-report', label: '學習報告', icon: 'pi pi-chart-bar', to: '/learning-report', activePrefix: '/learning-report' },
 ]
 

@@ -78,9 +78,9 @@ describe('AppSidebar', () => {
 
   const navLinks = (w: VueWrapper) => w.findAll('[data-testid^="nav-"]')
 
-  it('渲染 5 個導覽項目，順序同 NAV_ITEMS', async () => {
+  it('渲染 6 個導覽項目，順序同 NAV_ITEMS', async () => {
     const { w } = await mountSidebar()
-    expect(navLinks(w)).toHaveLength(5)
+    expect(navLinks(w)).toHaveLength(6)
     expect(navLinks(w).map((l) => l.attributes('data-testid'))).toEqual(
       NAV_ITEMS.map((i) => `nav-${i.key}`),
     )
@@ -110,12 +110,34 @@ describe('AppSidebar', () => {
     expect(withAria.map((l) => l.attributes('data-testid'))).toEqual(['nav-ai-history'])
   })
 
+  it('渲染「AI申論批改」項目，位於問答紀錄之後、學習報告之前，連到 /ai-essay', async () => {
+    const { w } = await mountSidebar()
+    const ids = navLinks(w).map((l) => l.attributes('data-testid'))
+    expect(ids.indexOf('nav-ai-essay')).toBe(ids.indexOf('nav-ai-history') + 1)
+    expect(ids.indexOf('nav-learning-report')).toBe(ids.indexOf('nav-ai-essay') + 1)
+    const link = w.find('[data-testid="nav-ai-essay"]')
+    expect(link.text()).toContain('AI申論批改')
+    expect(link.attributes('href')).toBe('/ai-essay')
+  })
+
+  it.each(['/ai-essay', '/ai-essay/5'])(
+    '路由為 %s 時只有 nav-ai-essay 有 is-active 與 aria-current',
+    async (path) => {
+      setRoute(path)
+      const { w } = await mountSidebar()
+      const active = navLinks(w).filter((l) => l.classes().includes('is-active'))
+      expect(active.map((l) => l.attributes('data-testid'))).toEqual(['nav-ai-essay'])
+      const withAria = navLinks(w).filter((l) => l.attributes('aria-current') === 'page')
+      expect(withAria.map((l) => l.attributes('data-testid'))).toEqual(['nav-ai-essay'])
+    },
+  )
+
   it.each(['/my-notes', '/quiz-history'])(
     '路由為 %s（導覽外保留的頁面）時沒有任何項目有 is-active 或 aria-current',
     async (path) => {
       setRoute(path)
       const { w } = await mountSidebar()
-      expect(navLinks(w)).toHaveLength(5)
+      expect(navLinks(w)).toHaveLength(6)
       expect(navLinks(w).filter((l) => l.classes().includes('is-active'))).toHaveLength(0)
       expect(navLinks(w).filter((l) => l.attributes('aria-current') !== undefined)).toHaveLength(0)
     },
@@ -236,7 +258,7 @@ describe('AppSidebar', () => {
   it('點擊任一導覽項目都會 emit navigate', async () => {
     const { w } = await mountSidebar({ variant: 'drawer' })
     const links = navLinks(w)
-    expect(links).toHaveLength(5)
+    expect(links).toHaveLength(6)
     for (const [index, link] of links.entries()) {
       await link.trigger('click')
       expect(w.emitted('navigate')).toHaveLength(index + 1)
