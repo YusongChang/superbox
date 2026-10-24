@@ -263,3 +263,117 @@ export function buildAnswerSegments(answer: string, edits: unknown): AnswerMarku
 - [ ] **Step 3:** 前端：版本號依日期＋當日序號 bump（implementer），commit，`feat/new-ui-migration` fast-forward，從乾淨的主工作樹 build，用 `deploy-fe-96.sh` 部署（含健康檢查與自動回復）。
 - [ ] **Step 4:** 問使用者是否用測試帳號送一份作答做煙霧測試（會在正式資料庫留下一筆）。
 - [ ] **Step 5:** 更新記憶與部署紀錄；提醒使用者 push（`! git -C D:/superbox/frontend push origin feat/new-ui-migration feat/ai-essay-grading`）。
+
+---
+
+## 兩段式改版（上線前評測後，使用者 2026-10-24 選擇）
+
+規格：spec §12（取代 §4.1 的 schema 位置、§4.2 的類別與簽名、§4.3、§5、§7）。契約：`backend/API說明.md`「AI 申論批改」的 `answer_edits_status`。Task 8 的評測結果改由 §12.1 記錄；Task 9（部署）延到 Task 14 之後。
+
+執行順序：Task 0b（主代理凍結契約）→ Wave 5：Task 10、10t、11、11t、12、12t、13 並行（寫入檔案互不重疊）→ 合併驗證與審查（跨前後端、改契約 → deep-reviewer＋codex-reviewer）→ Task 14（主代理，§12.7）→ 回報使用者 → Task 9 部署（使用者同意後；後端檔案清單改為 §12 涉及的所有檔案）。
+
+後端驗證指令：
+- 單元與功能測試：`MSYS_NO_PATHCONV=1 docker run --rm -v "D:/superbox/backend/backend:/src:ro" essay-php-test run-tests tests/Unit/Essay tests/Feature/Essay`
+- 資料庫整合測試（暫時的 MySQL 8.4）：`bash C:/Users/javab/AppData/Local/Temp/claude/D--superbox/c3f0ba09-e45e-49e9-8ee0-3c84429fa2ed/scratchpad/php83mysql/run-integration.sh tests/Integration/Essay`
+- PHP 8.3 語法：`MSYS_NO_PATHCONV=1 docker run --rm -v "D:/superbox/backend/backend:/src:ro" php:8.3-cli php -l /src/<file>`
+
+### Task 0b: 凍結兩段式契約（主代理）
+
+spec §12、plan 本節、`backend/API說明.md`、`app/types/essay.ts` 新增 `EssayAnswerEditsStatus` 與 `EssayReport.answer_edits_status?`。後端 fix-2 的未提交修改已捨棄（被 §12 取代）。
+
+### Task 10: 修改的驗證類別與修改呼叫的指示（後端，純函式）
+
+**Files:**
+- Create: `app/Services/Essay/AnswerEdits.php`、`app/Services/Essay/EssayEditPrompt.php`
+- Modify: `app/Services/Essay/GradingReport.php`、`app/Services/Essay/EssayPrompt.php`
+
+**Interfaces（spec §12.4，凍結）：**
+- `AnswerEdits::schema(): array`、`AnswerEdits::normalize(array $ai, string $answerText): array`、`AnswerEdits::withoutModelAnswerCopies(array $edits, string $modelAnswer): array`
+- `EssayEditPrompt::instructions(): string`、`EssayEditPrompt::input(array $snapshot, string $modelAnswer, string $answerText, array $report): string`
+- `GradingReport::schema(array $criteria): array`（不含 `answer_edits`）、`GradingReport::normalize(array $ai, array $criteria): array`（不處理 `answer_edits`）
+
+- [ ] `EssayPrompt.php` 整個檔案還原成 8bf6367 的內容：`git show 8bf6367:app/Services/Essay/EssayPrompt.php`（只差【作答修改建議】一節）。
+- [ ] `GradingReport.php`：`schema()` 拿掉 `answer_edits`（properties 與 required）；`normalize` 簽名改回 `(array $ai, array $criteria)`，不再產生 `answer_edits`，AI 輸出裡若有 `answer_edits` 直接忽略；`OUTPUT_ORDER` 拿掉 `answer_edits`；只為修改服務的常數與私有函式、`withoutModelAnswerCopies` 搬到 `AnswerEdits`，不留在 `GradingReport`。其餘行為（分數夾限、欄位驗證、總分加總）完全不變。
+- [ ] `AnswerEdits.php`：從 `GradingReport`（目前 HEAD 638636a）搬來的邏輯，驗證規則、上限、log 內容完全相同；差別只有：`normalize` 讀 `$ai['answer_edits']` 並直接回傳項目 list；`withoutModelAnswerCopies` 的輸入輸出是項目 list（不是整份 report），重新編號 0..n-1，丟掉項目時 log 照舊只記數量。`schema()` 回傳 `{"type":"object","properties":{"answer_edits":<原本的陣列定義>},"required":["answer_edits"],"additionalProperties":false}`。
+- [ ] `EssayEditPrompt.php`：`instructions()` 回傳 spec §12.3 程式碼區塊裡的文字，**逐字相同**（建議用 nowdoc `<<<'TXT'`；結尾不多換行，與規格的區塊內容完全一致）。`input()` 依 §12.3：呼叫 `EssayPrompt::input($snapshot, $modelAnswer, $answerText)`，在最後一個 `"<student_answer>\n"` 之前插入 `"<grading_result>\n" . 各行以 "\n" 連接 . "\n</grading_result>\n\n"`；每行 `"- {description}：{score}/{max_points} 分。{comment}"`（取自 `$report['criteria_scores']`，依原順序；欄位缺漏時用空字串或 0）；每行先把 `<grading_result>`、`</grading_result>`（不分大小寫、`<` 與名稱之間允許空白）轉成 `&lt;grading_result&gt;`、`&lt;/grading_result&gt;`。
+- [ ] PHP 8.3 語法檢查四個檔案。
+
+### Task 10t: Task 10 的測試（後端）
+
+**Files:** Create `tests/Unit/Essay/AnswerEditsTest.php`、`tests/Unit/Essay/EssayEditPromptTest.php`；Modify `tests/Unit/Essay/GradingReportTest.php`、`tests/Unit/Essay/EssayPromptTest.php`
+
+- [ ] `EssayPromptTest.php` 還原成 8bf6367 的版本（`git show 8bf6367:tests/Unit/Essay/EssayPromptTest.php`），再加 `test_instructions_have_no_answer_edit_section`：instructions 不含「【作答修改建議」也不含「answer_edits」。
+- [ ] `AnswerEditsTest.php`：把 `GradingReportTest.php` 裡所有修改相關的測試（answer_edits 的驗證、定位、排序、上限、丟棄原因、log、擬答防護 Fix-1 的 8 個測試）搬過來，改用新介面；斷言的期望值不變。另加：`schema()` 為 strict 根物件、只有 `answer_edits` 且為 required；`normalize` 在 `answer_edits` 缺漏或不是 list 時丟 `InvalidGradingReportException`；`withoutModelAnswerCopies` 收 list 回 list。
+- [ ] `GradingReportTest.php`：刪掉搬走的測試；其餘測試改用 `normalize($ai, $criteria)`；新增 `test_schema_has_no_answer_edits`、`test_normalize_ignores_answer_edits_in_ai_output`（AI 輸出帶 `answer_edits` 時，回傳的 report 沒有 `answer_edits`，分數與其他欄位不受影響）。
+- [ ] `EssayEditPromptTest.php`：
+  - `test_instructions_equal_the_frozen_text`：與 spec §12.3 的文字逐字相同（把該文字原樣放進測試）。
+  - `test_input_inserts_grading_result_before_student_answer`：區塊順序 question、model_answer、criteria、grading_result、student_answer，區塊之間一個空行；每條規準一行，格式 `- {description}：{score}/{max_points} 分。{comment}`。
+  - `test_input_equals_essay_prompt_input_plus_grading_result`：把結果中的 grading_result 區塊（含其後的空行）拿掉後，等於 `EssayPrompt::input(...)`。
+  - `test_grading_result_tags_in_comments_are_escaped`、`test_student_answer_containing_student_answer_tag_still_puts_grading_result_before_the_real_block`。
+- [ ] 跑單元與功能測試。
+
+### Task 11: 兩段式流程（後端）
+
+**Files:** Modify `app/Services/Essay/OpenAiResponsesClient.php`、`config/services.php`、`app/Services/Essay/EssayRepository.php`、`app/Http/Controllers/Api/EssayController.php`、`app/Services/Essay/EssayGrader.php`
+
+**Interfaces（spec §12.4，凍結）：** 使用 Task 10 的 `AnswerEdits`、`EssayEditPrompt`、`GradingReport::normalize(array $ai, array $criteria)`。產出 `OpenAiResponsesClient::gradeJson(..., ?string $reasoning = null)`、`EssayRepository::saveAnswerEdits(int $id, int $attempt, string $status, array $edits = []): bool`、`EssayRepository::EDITS_STALE_MINUTES = 5`、`findSubmission` 回傳的 `edits_stale`、config `essay_edits_enabled`、`essay_edits_reasoning`。
+
+- [ ] `gradeJson` 加 `?string $reasoning = null`，`null` 用 `config('services.openai.essay_reasoning', 'high')`。
+- [ ] `config/services.php`：`essay_edits_enabled` 在未設定或空值時為 true，`false`／`0`／`off`／`no`（不分大小寫、去掉前後空白）為 false；`essay_edits_reasoning` 為 `ESSAY_EDITS_REASONING`，空值或未設定時等於 `essay_reasoning` 的值。
+- [ ] `EssayRepository::saveAnswerEdits`：依 spec §12.4，一條 UPDATE（`JSON_SET`、`updated_at = NOW()`，條件 id、attempts、status done、`answer_edits_status` 為 pending），不動 `graded_at`、`status`、`total_score`；`status` 不是 done／failed 時丟 `InvalidArgumentException`。回傳 affected === 1。
+- [ ] `EssayRepository`：常數 `EDITS_STALE_MINUTES = 5`；`findSubmission` 的回傳多一個 `edits_stale`（bool；SQL `graded_at IS NOT NULL AND graded_at < (NOW() - INTERVAL 5 MINUTE)`）。不要改 `findForGrading`、`paginateSubmissions` 的輸出。
+- [ ] `EssayController::detail`：`report` 是陣列、`report['answer_edits_status'] === 'pending'` 且 `edits_stale` 為真時，回應裡的 `report['answer_edits_status']` 改為 `failed`。`edits_stale` 不出現在回應。
+- [ ] `EssayGrader::grade`：批改呼叫用 `GradingReport::normalize($ai, $criteria)`；`essay_edits_enabled` 為真時 report 加 `answer_edits_status = 'pending'` 再 `saveReport`。`saveReport` 成功且功能開啟時執行第二段（私有方法）：`gradeJson(EssayEditPrompt::instructions(), EssayEditPrompt::input($snapshot, $modelAnswer, $answerText, $report), AnswerEdits::schema(), config('services.openai.essay_edits_reasoning'))` → `AnswerEdits::normalize($ai2, $answerText)` → `AnswerEdits::withoutModelAnswerCopies($edits, $modelAnswer)` → `saveAnswerEdits($id, $attempt, 'done', $edits)`。第二段任何例外：`Log::warning('essay answer_edits failed', ['id' => $id, 'exception' => 類別名])`（不記錄內容），再於獨立 try/catch 內 `saveAnswerEdits($id, $attempt, 'failed')`。`saveAnswerEdits(done)` 回傳 false 時只記 `Log::warning`（被新一輪取代或已不是 pending），不再寫 failed。**不得**呼叫 `markFailed`，不得往外拋。功能關閉時 report 不帶 `answer_edits_status`、只呼叫一次 AI。
+- [ ] PHP 8.3 語法檢查五個檔案。
+
+### Task 11t: Task 11 的測試（後端）
+
+**Files:** Modify `tests/Unit/Essay/EssayGraderTest.php`、`tests/Unit/Essay/ServicesConfigTest.php`、`tests/Feature/Essay/OpenAiResponsesClientTest.php`、`tests/Feature/Essay/EssayControllerTest.php`、`tests/Integration/Essay/EssayRepositoryTest.php`
+
+- [ ] `EssayGraderTest`（AI client 與 repository 用 mock，`AnswerEdits`、`EssayEditPrompt` 用真的）：
+  - 開啟時：client 被呼叫兩次（第二次的 schema 等於 `AnswerEdits::schema()`、reasoning 等於 `essay_edits_reasoning`）；`saveReport` 收到的 report 帶 `answer_edits_status = 'pending'` 且沒有 `answer_edits`；`saveAnswerEdits` 以 `done` 與驗證後的項目被呼叫一次。
+  - 第二段 client 丟例外 → `saveAnswerEdits(..., 'failed')`，沒有 `markFailed`，`saveReport` 的分數不變。
+  - 第二段輸出缺 `answer_edits` → failed。照抄擬答的修改被丟掉後才存。
+  - `saveAnswerEdits(done)` 回傳 false → 不再寫 failed，也不 `markFailed`。
+  - `saveReport` 回傳 false → 不呼叫第二段。
+  - 關閉（`essay_edits_enabled` false）→ client 只呼叫一次、report 沒有 `answer_edits_status`、不呼叫 `saveAnswerEdits`。
+  - 原有的測試改成新流程後仍通過（`normalize` 簽名、report 欄位）。
+- [ ] `ServicesConfigTest`：未設定與空值時 `essay_edits_enabled` 為 true；`false`／`0`／`off`／`no`（含大寫）為 false；`essay_edits_reasoning` 空值時等於 `essay_reasoning`，有值時用該值。
+- [ ] `OpenAiResponsesClientTest`：不傳 reasoning 時 body 的 `reasoning.effort` 用設定值；傳入時用傳入值。
+- [ ] `EssayControllerTest`：detail 的 report 為 pending 且 `edits_stale` 為真 → 回應 `failed`；pending 未逾時 → `pending`；done → 不變；回應不含 `edits_stale`。
+- [ ] `EssayRepositoryTest`（整合）：`saveAnswerEdits` done 寫入 `answer_edits_status` 與 `answer_edits`、不改 `graded_at` 與 `total_score`；failed 只寫狀態；attempts 不符、status 不是 done、狀態不是 pending 時回傳 false 且不改資料；非法 status 丟例外；`findSubmission` 的 `edits_stale` 在 graded_at 6 分鐘前為 true、1 分鐘前為 false、NULL 為 false。
+- [ ] 跑單元與功能測試、整合測試。
+
+### Task 12: 報告頁等待修改（前端）
+
+**Files:** Modify `app/pages/ai-essay/[id].vue`、`app/components/essay/EssayReport.vue`
+
+**Interfaces：** 使用 Task 0b 的 `EssayAnswerEditsStatus`、`EssayReport.answer_edits_status?`。
+
+- [ ] `[id].vue`：輪詢條件改為 `status === 'grading'`，或 `status === 'done' && report?.answer_edits_status === 'pending'`。常數 `EDITS_POLL_LIMIT = 72`：done＋pending 的連續輪詢次數到上限仍是 pending，停止輪詢並把畫面上的 `detail.report.answer_edits_status` 換成 `'failed'`（換新物件，不改 API 回來的原物件）。非 silent 的載入（換筆、重新載入）把計數歸零。卸載時照舊停止。
+- [ ] `EssayReport.vue` 的學生作答卡片：`pending` → 原本的純文字作答，上方一行 `<p role="status" data-testid="markup-pending">`，內容「AI 正在標記修改建議…」，前面一個轉圈圖示（沿用專案現有的圖示寫法，圖示 `aria-hidden="true"`）；`failed` → 純文字作答，上方一行淡色 `<p data-testid="markup-failed">這次沒能產生修改標記</p>`；`done` 有有效修改 → 修改標記（現狀）；`done` 沒有有效修改、或沒有 `answer_edits_status` → 現狀。pending 轉 done 時不重新掛載 `EssayReport`（元件已以 detail.id 為 key，維持）。顏色只用 token。
+- [ ] `EssayReport.vue` 的 `@media print`：`markup-pending`、`markup-failed` 兩行不印。
+- [ ] 其他不變（版面、文字、testid、匯出 PDF）。
+
+### Task 12t: Task 12 的測試（前端）
+
+**Files:** Modify `tests/unit/pages/aiEssayDetail.test.ts`、`tests/unit/components/EssayReport.test.ts`、`tests/unit/styles/essayReportPrint.test.ts`
+
+- [ ] `aiEssayDetail.test.ts`（fake timers）：done＋pending 會在 5 秒後再讀；讀到 done＋done 後停止輪詢且畫面出現修改標記；done＋failed 停止；沒有 `answer_edits_status` 的 done 不輪詢（現狀）；連續 72 次 pending 後停止輪詢並出現 `markup-failed`；換筆後計數歸零；卸載後不再讀取。
+- [ ] `EssayReport.test.ts`：pending 顯示 `markup-pending`（role status、文字）與純文字作答、沒有修改標記；failed 顯示 `markup-failed` 與純文字；done＋有效修改顯示修改標記且沒有兩行狀態；done＋空陣列顯示純文字、沒有狀態行；沒有 `answer_edits_status` 時與現狀相同；props 從 pending 換成 done（同一個 id）時切到修改標記。
+- [ ] `essayReportPrint.test.ts`：`@media print` 內隱藏 `markup-pending` 與 `markup-failed` 對應的選擇器。
+- [ ] 跑 `node_modules/.bin/vitest run`（不要同時跑 build）。
+
+### Task 13: 文件（與 Wave 5 並行）
+
+**Files:** Modify `D:/superbox/backend/CLAUDE.md`、`D:/superbox/frontend/CLAUDE.md`
+
+- [ ] backend/CLAUDE.md 的「AI essay grading」段：改寫 answer_edits 那幾句，說明兩段式（`saveReport` 後同一行程第二次呼叫，`EssayEditPrompt`、`AnswerEdits`、`saveAnswerEdits`，`answer_edits_status` pending／done／failed，pending 5 分鐘後 detail 回 failed，失敗不影響 status 與分數），以及 `ESSAY_EDITS_ENABLED`、`ESSAY_EDITS_REASONING`，第二段不計入 `ESSAY_MAX_CONCURRENT`。`GradingReport::normalize($ai, $criteria)` 的簽名照實寫。
+- [ ] frontend/CLAUDE.md 的 `/ai-essay/[id]` 段：補一句「報告完成後，`answer_edits_status` 為 pending 時繼續每 5 秒輪詢（最多 72 次），學生作答卡片顯示『AI 正在標記修改建議…』；failed 顯示『這次沒能產生修改標記』」，並提到修改標記的列印規則在 `EssayAnswerMarkup.vue`（Wave 2 審查的 nit）。
+- [ ] 只改這兩個檔案，不加署名。
+
+### Task 14: 上線前確認（主代理，spec §12.7）
+
+- [ ] 以正式程式碼匯出評測用的兩種呼叫內容；確認批改 instructions 與 `payloads_plain.json` 相同、修改 instructions 與試做 `payloads_edits.json` 相同。
+- [ ] 20 份作答各跑一次修改呼叫（批改沿用 plain 結果或重跑），以 `AnswerEdits` 驗證：保留 ≥ 90%；回報修改呼叫 p50／p95、費用。
+- [ ] 回報使用者，同意後做 Task 9。

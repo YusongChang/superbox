@@ -61,9 +61,14 @@ export interface EssayReport {
   extension_question: string
   /** Markdown */
   extension_answer: string
-  /** 學生作答上的 AI 修改，依 start 排序，最多 5 處；舊報告沒有這個欄位 */
+  /** 作答修改標記的進度；舊報告、後端關閉修改功能時沒有這個欄位 */
+  answer_edits_status?: EssayAnswerEditsStatus
+  /** 學生作答上的 AI 修改，依 start 排序，最多 5 處；只在 answer_edits_status 為 done 時出現 */
   answer_edits?: EssayAnswerEdit[]
 }
+
+/** 修改標記在報告完成後另外產生：pending 產生中、done 已寫入、failed 沒產生 */
+export type EssayAnswerEditsStatus = 'pending' | 'done' | 'failed'
 
 /** AI 修改種類：刪除、補充（接在 quote 之後）、改寫 */
 export type EssayAnswerEditType = 'delete' | 'add' | 'rewrite'
