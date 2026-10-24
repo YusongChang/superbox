@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import type {
   EssayPagination,
   EssayQuestion,
@@ -5,6 +6,10 @@ import type {
   EssaySubmissionDetail,
   EssaySubmissionSummary,
 } from '~/types/essay'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
+
+/** 呼叫 ERP 的 API 需要較長逾時 */
+const AI_REQUEST_CONFIG: AxiosRequestConfig = { timeout: API_TIMEOUT.ai }
 
 const DEFAULT_ERROR_MESSAGE = '系統忙碌中請稍後再試'
 
@@ -45,11 +50,20 @@ function toEssayError(error: unknown): EssayApiError {
 export const useEssayApi = () => {
   const api = useBackendApi()
 
-  /** 送出 POST 並取出 envelope；HTTP 錯誤與非 0 的 error_code 都轉成 EssayApiError */
-  async function post<T>(path: string, body: Record<string, unknown> = {}) {
+  /**
+   * 送出 POST 並取出 envelope；HTTP 錯誤與非 0 的 error_code 都轉成 EssayApiError。
+   * config 有值時才作為第三個參數傳給 axios（呼叫 ERP 的 API 需拉長逾時）
+   */
+  async function post<T>(
+    path: string,
+    body: Record<string, unknown> = {},
+    config?: AxiosRequestConfig,
+  ) {
     let envelope: EssayEnvelope<T>
     try {
-      const res = await api.post<EssayEnvelope<T>>(path, body)
+      const res = config
+        ? await api.post<EssayEnvelope<T>>(path, body, config)
+        : await api.post<EssayEnvelope<T>>(path, body)
       envelope = res.data
     } catch (error) {
       throw toEssayError(error)
@@ -64,7 +78,7 @@ export const useEssayApi = () => {
   /** 可練習的科目與試卷；404 代表後端尚未部署此功能 */
   async function fetchSubjects(): Promise<{ available: boolean; subjects: EssaySubjectOption[] }> {
     try {
-      const envelope = await post<EssaySubjectOption[]>('/essay/subjects')
+      const envelope = await post<EssaySubjectOption[]>('/essay/subjects', {}, AI_REQUEST_CONFIG)
       return { available: true, subjects: envelope.data ?? [] }
     } catch (error) {
       if (error instanceof EssayApiError && error.status === 404) {
@@ -76,16 +90,21 @@ export const useEssayApi = () => {
 
   /** 試卷的題目（不含擬答與評分規準） */
   async function fetchQuestions(examId: number): Promise<EssayQuestion[]> {
-    const envelope = await post<EssayQuestion[]>('/essay/questions', { exam_id: examId })
+    const envelope = await post<EssayQuestion[]>(
+      '/essay/questions',
+      { exam_id: examId },
+      AI_REQUEST_CONFIG,
+    )
     return envelope.data ?? []
   }
 
   /** 送出作答，回傳 submission_id */
   async function submit(questionId: number, answerText: string): Promise<number> {
-    const envelope = await post<{ submission_id: number }>('/essay/submit', {
-      question_id: questionId,
-      answer_text: answerText,
-    })
+    const envelope = await post<{ submission_id: number }>(
+      '/essay/submit',
+      { question_id: questionId, answer_text: answerText },
+      AI_REQUEST_CONFIG,
+    )
     return envelope.data.submission_id
   }
 
@@ -119,7 +138,7 @@ export const useEssayApi = () => {
 
   /** 重新批改（僅批改失敗且未超過次數上限） */
   async function regrade(id: number): Promise<void> {
-    await post('/essay/submissions/regrade', { submission_id: id })
+    await post('/essay/submissions/regrade', { submission_id: id }, AI_REQUEST_CONFIG)
   }
 
   return { fetchSubjects, fetchQuestions, submit, listSubmissions, getSubmission, regrade }

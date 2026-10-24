@@ -5,6 +5,17 @@
       <p>載入中...</p>
     </div>
 
+    <div v-else-if="loadError" data-testid="essay-load-error" class="essay-state">
+      <p>無法取得可練習的科目，請稍後再試</p>
+      <Button
+        data-testid="essay-reload"
+        label="重新載入"
+        icon="pi pi-refresh"
+        severity="secondary"
+        @click="loadSubjects"
+      />
+    </div>
+
     <p v-else-if="!available" data-testid="essay-unavailable" class="essay-state">
       此功能尚未開放
     </p>
@@ -101,7 +112,7 @@
 
 <script setup lang="ts">
 import { useToast } from 'primevue/usetoast'
-import { useEssayApi } from '~/composables/useEssayApi'
+import { EssayApiError, useEssayApi } from '~/composables/useEssayApi'
 import { ESSAY_MAX_CHARS, countChars } from '~/utils/essay'
 import { renderSafeMarkdown } from '~/utils/safeMarkdown'
 import type { EssayQuestion, EssaySubjectOption } from '~/types/essay'
@@ -113,9 +124,12 @@ import type { EssayQuestion, EssaySubjectOption } from '~/types/essay'
 const emit = defineEmits<{
   /** 送出成功，帶出新作答紀錄的 id */
   submitted: [submissionId: number]
+  /** 送出逾時或斷線，不確定伺服器是否已收到；父層應重新載入作答紀錄 */
+  'submit-uncertain': []
 }>()
 
 const FALLBACK_MESSAGE = '系統忙碌中請稍後再試'
+const UNCERTAIN_MESSAGE = '送出結果未確定，請查看下方作答紀錄確認是否已送出'
 const QUESTION_LABEL_CHARS = 30
 
 const toast = useToast()
@@ -123,6 +137,8 @@ const { fetchSubjects, fetchQuestions, submit } = useEssayApi()
 
 const loading = ref(true)
 const available = ref(true)
+// 取得科目失敗（不同於「沒有可練習的題目」），顯示錯誤狀態與重新載入按鈕
+const loadError = ref(false)
 const subjects = ref<EssaySubjectOption[]>([])
 const questions = ref<EssayQuestion[]>([])
 const loadingQuestions = ref(false)
@@ -215,23 +231,35 @@ const onSubmit = async () => {
     toast.add({ severity: 'success', summary: '已送出，批改中', life: 3000 })
     emit('submitted', submissionId)
   } catch (error) {
-    showError(error, '送出失敗')
+    if (error instanceof EssayApiError && error.status === 0) {
+      // 逾時或斷線：作答保留，伺服器可能已收到，請使用者看紀錄確認
+      toast.add({ severity: 'warn', summary: UNCERTAIN_MESSAGE, life: 8000 })
+      emit('submit-uncertain')
+    } else {
+      showError(error, '送出失敗')
+    }
   } finally {
     submitting.value = false
   }
 }
 
-onMounted(async () => {
+const loadSubjects = async () => {
+  loading.value = true
+  loadError.value = false
   try {
     const result = await fetchSubjects()
     available.value = result.available
     subjects.value = result.subjects
-  } catch (error) {
-    showError(error, '無法取得科目')
+  } catch {
+    loadError.value = true
     subjects.value = []
   } finally {
     loading.value = false
   }
+}
+
+onMounted(() => {
+  void loadSubjects()
 })
 </script>
 

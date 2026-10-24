@@ -268,6 +268,63 @@ describe('EssaySubmissionList（作答紀錄列表）', () => {
       expect(callsCount()).toBe(3)
     })
 
+    it('reload() 從第 2 頁呼叫：請求第 1 頁並把 Paginator 的 first 歸零', async () => {
+      api.listSubmissions.mockResolvedValue(result([DONE], 45))
+      const w = await mountList()
+
+      const paginator = () => w.findComponent({ name: 'Paginator' })
+      paginator().vm.$emit('update:first', 20)
+      paginator().vm.$emit('page', { page: 1, first: 20, rows: 20, pageCount: 3 })
+      await settle()
+      const lastPageArg = () => api.listSubmissions.mock.calls.at(-1)![0]
+      expect(lastPageArg()).toBe(2)
+      expect(paginator().props('first')).toBe(20)
+
+      // 學生在第 2 頁送出新作答：重新載入要回第 1 頁，新紀錄才看得到
+      api.listSubmissions.mockResolvedValue(result([GRADING, DONE], 46))
+      const before = callsCount()
+      await (w.vm as unknown as { reload: () => Promise<void> | void }).reload()
+      await settle()
+
+      expect(callsCount()).toBe(before + 1)
+      expect(lastPageArg()).toBe(1)
+      expect(paginator().props('first')).toBe(0)
+      expect(w.text()).toContain('批改中')
+    })
+
+    it('從第 2 頁 reload() 後，輪詢載入的是第 1 頁', async () => {
+      api.listSubmissions.mockResolvedValue(result([DONE], 45))
+      const w = await mountList()
+
+      const paginator = w.findComponent({ name: 'Paginator' })
+      paginator.vm.$emit('update:first', 20)
+      paginator.vm.$emit('page', { page: 1, first: 20, rows: 20, pageCount: 3 })
+      await settle()
+      expect(api.listSubmissions.mock.calls.at(-1)![0]).toBe(2)
+
+      api.listSubmissions.mockResolvedValue(result([GRADING, DONE], 46))
+      await (w.vm as unknown as { reload: () => Promise<void> | void }).reload()
+      await settle()
+      const before = callsCount()
+
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(callsCount()).toBeGreaterThan(before)
+      expect(api.listSubmissions.mock.calls.at(-1)![0]).toBe(1)
+    })
+
+    it('已在第 1 頁時 reload() 仍請求第 1 頁', async () => {
+      api.listSubmissions.mockResolvedValue(result([DONE], 45))
+      const w = await mountList()
+      expect(callsCount()).toBe(1)
+
+      await (w.vm as unknown as { reload: () => Promise<void> | void }).reload()
+      await settle()
+
+      expect(callsCount()).toBe(2)
+      expect(api.listSubmissions.mock.calls.at(-1)![0]).toBe(1)
+      expect(w.findComponent({ name: 'Paginator' }).props('first')).toBe(0)
+    })
+
     it('換頁時載入該頁，之後輪詢重新載入的仍是當頁', async () => {
       api.listSubmissions.mockResolvedValue(result([GRADING], 45))
       const w = await mountList()

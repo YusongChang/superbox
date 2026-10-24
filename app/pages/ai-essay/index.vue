@@ -2,7 +2,7 @@
   <StudentAreaPage :title="navLabel('ai-essay')">
     <section class="essay-section">
       <h2 class="essay-section-title">開始作答</h2>
-      <EssayPracticeForm @submitted="onSubmitted" />
+      <EssayPracticeForm @submitted="onSubmitted" @submit-uncertain="onSubmitted" />
     </section>
     <section class="essay-section">
       <h2 class="essay-section-title">作答紀錄</h2>
@@ -23,7 +23,8 @@ definePageMeta({
 
 const listRef = ref<InstanceType<typeof EssaySubmissionList> | null>(null)
 
-// 送出成功後立刻重新載入紀錄，新的一筆會以「批改中」出現並開始輪詢
+// 送出成功（或逾時而結果未確定）後立刻重新載入紀錄：新的一筆會以「批改中」出現並開始輪詢，
+// 逾時的情況則讓使用者從紀錄確認是否已送出
 const onSubmitted = () => {
   void listRef.value?.reload()
 }

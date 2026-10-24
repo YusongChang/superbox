@@ -148,8 +148,11 @@ const openRow = (row: EssaySubmissionSummary) => {
   void navigateTo(`/ai-essay/${row.id}`)
 }
 
-/** 重新載入目前這一頁（送出新作答後由頁面呼叫） */
-const reload = () => load()
+/** 回到第 1 頁並重新載入（送出新作答後由頁面呼叫，新的一筆在第 1 頁才看得到、也才會開始輪詢） */
+const reload = () => {
+  page.value = 1
+  return load()
+}
 
 defineExpose({ reload })
 

@@ -85,6 +85,8 @@ const regrading = ref(false)
 let timer: ReturnType<typeof setTimeout> | null = null
 // 每次載入遞增；較舊的回應（換筆、卸載後才回來）會被丟棄
 let loadSeq = 0
+// 元件卸載後為 true；之後不再讀取、不再排程輪詢（含卸載後才回來的重新批改請求）
+let unmounted = false
 
 const submissionId = computed(() => Number(route.params.id))
 
@@ -100,6 +102,7 @@ function clearTimer() {
  * 輪詢（silent）失敗時保留畫面上既有的內容，下一輪再試。
  */
 async function load(silent = false) {
+  if (unmounted) return
   clearTimer()
   const seq = ++loadSeq
   const id = submissionId.value
@@ -135,6 +138,8 @@ async function load(silent = false) {
 }
 
 function schedulePoll() {
+  if (unmounted) return
+  clearTimer()
   timer = setTimeout(() => void load(true), POLL_INTERVAL_MS)
 }
 
@@ -148,8 +153,11 @@ async function onRegrade() {
   regrading.value = true
   try {
     await regrade(current.id)
-    // 重新批改後狀態變回 grading，load 會接著開始輪詢
-    await load(true)
+    // 卸載或已換到別筆作答時，不再套用這次的結果
+    if (unmounted || submissionId.value !== current.id) return
+    // 不依賴馬上重新讀取成功：先在本地切到批改中，再每 5 秒輪詢到 done / failed
+    detail.value = { ...current, status: 'grading', can_regrade: false, report: null }
+    schedulePoll()
   } catch (error) {
     toast.add({
       severity: 'error',
@@ -179,6 +187,7 @@ watch(submissionId, () => {
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
   loadSeq++
   clearTimer()
 })

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useEssayApi, EssayApiError } from '~/composables/useEssayApi'
+import { API_TIMEOUT } from '~/utils/apiPolicy'
 import type {
   EssayPagination,
   EssayQuestion,
@@ -13,6 +14,9 @@ const { api } = vi.hoisted(() => ({ api: { post: vi.fn(), get: vi.fn() } }))
 vi.mock('~/composables/useBackendApi', () => ({ useBackendApi: () => api }))
 
 const FALLBACK_MESSAGE = '系統忙碌中請稍後再試'
+
+// AI 生成與 ERP 轉送的呼叫要拉長逾時；列表與詳情走預設逾時
+const LONG_TIMEOUT = { timeout: API_TIMEOUT.ai }
 
 /** 後端成功回應：axios 回應的 data 是 { error_code, message, data, ... } */
 const ok = (data: unknown, extra: Record<string, unknown> = {}) => ({
@@ -72,6 +76,7 @@ describe('useEssayApi', () => {
       const result = await useEssayApi().fetchSubjects()
       expect(api.post).toHaveBeenCalledTimes(1)
       expect(api.post.mock.calls[0]![0]).toBe('/essay/subjects')
+      expect(api.post.mock.calls[0]![2]).toEqual(LONG_TIMEOUT)
       expect(result).toEqual({ available: true, subjects: SUBJECTS })
     })
 
@@ -110,7 +115,7 @@ describe('useEssayApi', () => {
     it('POST /essay/questions，body 為 { exam_id }，回傳題目陣列', async () => {
       api.post.mockResolvedValue(ok(QUESTIONS))
       const result = await useEssayApi().fetchQuestions(7)
-      expect(api.post).toHaveBeenCalledWith('/essay/questions', { exam_id: 7 })
+      expect(api.post).toHaveBeenCalledWith('/essay/questions', { exam_id: 7 }, LONG_TIMEOUT)
       expect(result).toEqual(QUESTIONS)
     })
 
@@ -128,10 +133,11 @@ describe('useEssayApi', () => {
     it('POST /essay/submit，body 為 { question_id, answer_text }，回傳 submission_id', async () => {
       api.post.mockResolvedValue(ok({ submission_id: 12, status: 'grading' }))
       const id = await useEssayApi().submit(3, '我的作答')
-      expect(api.post).toHaveBeenCalledWith('/essay/submit', {
-        question_id: 3,
-        answer_text: '我的作答',
-      })
+      expect(api.post).toHaveBeenCalledWith(
+        '/essay/submit',
+        { question_id: 3, answer_text: '我的作答' },
+        LONG_TIMEOUT,
+      )
       expect(id).toBe(12)
     })
 
@@ -182,6 +188,7 @@ describe('useEssayApi', () => {
       api.post.mockResolvedValue(ok([SUMMARY], { pagination: PAGINATION }))
       const result = await useEssayApi().listSubmissions(2, 10)
       expect(api.post).toHaveBeenCalledWith('/essay/submissions/list', { page: 2, per_page: 10 })
+      expect(api.post.mock.calls[0]![2]).toBeUndefined()
       expect(result).toEqual({ rows: [SUMMARY], pagination: PAGINATION })
     })
 
@@ -223,6 +230,7 @@ describe('useEssayApi', () => {
       api.post.mockResolvedValue(ok(detail))
       const result = await useEssayApi().getSubmission(12)
       expect(api.post).toHaveBeenCalledWith('/essay/submissions/detail', { submission_id: 12 })
+      expect(api.post.mock.calls[0]![2]).toBeUndefined()
       expect(result).toEqual(detail)
     })
 
@@ -240,13 +248,63 @@ describe('useEssayApi', () => {
     it('POST /essay/submissions/regrade，body 為 { submission_id }，成功時不回傳值', async () => {
       api.post.mockResolvedValue(ok({ submission_id: 12, status: 'grading' }))
       const result = await useEssayApi().regrade(12)
-      expect(api.post).toHaveBeenCalledWith('/essay/submissions/regrade', { submission_id: 12 })
+      expect(api.post).toHaveBeenCalledWith(
+        '/essay/submissions/regrade',
+        { submission_id: 12 },
+        LONG_TIMEOUT,
+      )
       expect(result).toBeUndefined()
     })
 
     it('404（不可重新批改）拋 EssayApiError', async () => {
       api.post.mockRejectedValue(httpError(404, { error_code: 80, message: '找不到資料' }))
       await expect(useEssayApi().regrade(12)).rejects.toMatchObject({ status: 404, code: 80 })
+    })
+  })
+
+  describe('逾時設定', () => {
+    it('API_TIMEOUT.ai 為 30000 毫秒', () => {
+      expect(API_TIMEOUT.ai).toBe(30000)
+    })
+
+    it('fetchSubjects、fetchQuestions、submit、regrade 的第三個參數是 { timeout: API_TIMEOUT.ai }', async () => {
+      api.post.mockResolvedValue(ok({ submission_id: 1, status: 'grading' }))
+      const essay = useEssayApi()
+      await essay.fetchSubjects()
+      await essay.fetchQuestions(1)
+      await essay.submit(1, '作答')
+      await essay.regrade(1)
+      expect(api.post).toHaveBeenCalledTimes(4)
+      for (const call of api.post.mock.calls) {
+        expect(call[2]).toEqual({ timeout: 30000 })
+        expect(call).toHaveLength(3)
+      }
+    })
+
+    it('listSubmissions 與 getSubmission 不帶設定物件，沿用預設逾時', async () => {
+      api.post.mockResolvedValue(ok([], { pagination: PAGINATION }))
+      const essay = useEssayApi()
+      await essay.listSubmissions(1, 20)
+      await essay.getSubmission(1)
+      expect(api.post).toHaveBeenCalledTimes(2)
+      for (const call of api.post.mock.calls) {
+        expect(call).toHaveLength(2)
+        expect(call[2]).toBeUndefined()
+      }
+    })
+
+    it('axios 逾時（有 code、沒有 response）拋 EssayApiError，status 與 code 為 0，用預設訊息', async () => {
+      api.post.mockRejectedValue(
+        Object.assign(new Error('timeout of 30000ms exceeded'), {
+          isAxiosError: true,
+          code: 'ECONNABORTED',
+        }),
+      )
+      const err = await useEssayApi()
+        .submit(1, '作答')
+        .catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(EssayApiError)
+      expect(err).toMatchObject({ status: 0, code: 0, message: FALLBACK_MESSAGE })
     })
   })
 

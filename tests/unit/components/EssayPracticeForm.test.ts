@@ -396,6 +396,160 @@ describe('EssayPracticeForm（作答表單）', () => {
     })
   })
 
+  describe('送出逾時或網路中斷（status 0）', () => {
+    const MSG_UNCERTAIN = '送出結果未確定，請查看下方作答紀錄確認是否已送出'
+
+    it('status 0：保留作答、以 toast 提示結果未確定、emit submit-uncertain 且不 emit submitted', async () => {
+      api.submit.mockRejectedValue(new EssayApiError('timeout of 20000ms exceeded', 0, 0))
+      const w = await mountWithQuestion()
+      await typeAnswer(w, '這是我的作答')
+
+      await submitButton(w).trigger('click')
+      await flushPromises()
+
+      expect(api.submit).toHaveBeenCalledTimes(1)
+      // 作答不清空，學生可以在確認紀錄後決定要不要再送
+      expect((w.find('textarea').element as HTMLTextAreaElement).value).toBe('這是我的作答')
+      // toast 的欄位（summary 或 detail）未凍結，只要求提示文字出現在其中之一
+      expect(
+        toastAdd.mock.calls.some((c) =>
+          Object.values(c[0] as Record<string, unknown>).includes(MSG_UNCERTAIN),
+        ),
+      ).toBe(true)
+      // submit-uncertain 沒有 payload
+      expect(w.emitted('submit-uncertain')).toEqual([[]])
+      expect(w.emitted('submitted')).toBeUndefined()
+      // 不能顯示成功提示
+      expect(toastAdd.mock.calls.some((c) => (c[0] as { severity?: string }).severity === 'success')).toBe(
+        false,
+      )
+      // 之後可以再按
+      expect(submitButton(w).attributes('disabled')).toBeUndefined()
+    })
+
+    it('其他狀態碼（500）：沿用原本的錯誤 toast，不 emit submit-uncertain，也不清空作答', async () => {
+      api.submit.mockRejectedValue(new EssayApiError('系統忙碌中請稍後再試', 500, 83))
+      const w = await mountWithQuestion()
+      await typeAnswer(w, '這是我的作答')
+
+      await submitButton(w).trigger('click')
+      await flushPromises()
+
+      expect(w.emitted('submit-uncertain')).toBeUndefined()
+      expect(w.emitted('submitted')).toBeUndefined()
+      expect((w.find('textarea').element as HTMLTextAreaElement).value).toBe('這是我的作答')
+      expect(toastAdd).toHaveBeenCalledTimes(1)
+      const fields = Object.values(toastAdd.mock.calls[0]![0] as Record<string, unknown>)
+      expect(fields).toContain('系統忙碌中請稍後再試')
+      expect(fields).not.toContain(MSG_UNCERTAIN)
+    })
+
+    it('429 不算結果未確定：不 emit submit-uncertain', async () => {
+      api.submit.mockRejectedValue(new EssayApiError(MSG_429, 429, 84))
+      const w = await mountWithQuestion()
+      await typeAnswer(w, '這是我的作答')
+
+      await submitButton(w).trigger('click')
+      await flushPromises()
+
+      expect(w.emitted('submit-uncertain')).toBeUndefined()
+      expect(w.emitted('submitted')).toBeUndefined()
+    })
+
+    it('非 EssayApiError 的一般錯誤：不 emit submit-uncertain', async () => {
+      api.submit.mockRejectedValue(new Error('boom'))
+      const w = await mountWithQuestion()
+      await typeAnswer(w, '這是我的作答')
+
+      await submitButton(w).trigger('click')
+      await flushPromises()
+
+      expect(w.emitted('submit-uncertain')).toBeUndefined()
+      expect(w.emitted('submitted')).toBeUndefined()
+      expect((w.find('textarea').element as HTMLTextAreaElement).value).toBe('這是我的作答')
+    })
+  })
+
+  describe('取得科目失敗', () => {
+    const ERROR_TEXT = '無法取得可練習的科目，請稍後再試'
+
+    const retryButton = (w: VueWrapper) => {
+      const btn = w.findAll('button').find((b) => b.text().includes('重新載入'))
+      expect(btn, '找不到「重新載入」按鈕').toBeDefined()
+      return btn!
+    }
+
+    it('fetchSubjects 丟出錯誤：顯示錯誤訊息與「重新載入」，不顯示空狀態、尚未開放與表單', async () => {
+      api.fetchSubjects.mockRejectedValue(new Error('network down'))
+      const w = await mountForm()
+
+      expect(w.text()).toContain(ERROR_TEXT)
+      expect(retryButton(w).exists()).toBe(true)
+      expect(w.text()).not.toContain('目前沒有可練習的申論題')
+      expect(w.text()).not.toContain('此功能尚未開放')
+      expect(w.find('textarea').exists()).toBe(false)
+      expect(selects(w)).toHaveLength(0)
+    })
+
+    it('EssayApiError 也走同一個錯誤狀態', async () => {
+      api.fetchSubjects.mockRejectedValue(new EssayApiError('系統忙碌中請稍後再試', 500, 83))
+      const w = await mountForm()
+
+      expect(w.text()).toContain(ERROR_TEXT)
+      expect(w.text()).not.toContain('目前沒有可練習的申論題')
+    })
+
+    it('按「重新載入」再呼叫一次 fetchSubjects，成功後換成正常表單', async () => {
+      api.fetchSubjects
+        .mockRejectedValueOnce(new Error('network down'))
+        .mockResolvedValue({ available: true, subjects: SUBJECTS })
+      const w = await mountForm()
+      expect(api.fetchSubjects).toHaveBeenCalledTimes(1)
+
+      await retryButton(w).trigger('click')
+      await flushPromises()
+
+      expect(api.fetchSubjects).toHaveBeenCalledTimes(2)
+      expect(w.text()).not.toContain(ERROR_TEXT)
+      expect(optionLabels(selects(w)[0]!)).toEqual(['行政學', '民法'])
+    })
+
+    it('重新載入仍失敗：維持錯誤狀態，仍可再按', async () => {
+      api.fetchSubjects.mockRejectedValue(new Error('network down'))
+      const w = await mountForm()
+
+      await retryButton(w).trigger('click')
+      await flushPromises()
+      expect(api.fetchSubjects).toHaveBeenCalledTimes(2)
+      expect(w.text()).toContain(ERROR_TEXT)
+      expect(w.text()).not.toContain('目前沒有可練習的申論題')
+
+      await retryButton(w).trigger('click')
+      await flushPromises()
+      expect(api.fetchSubjects).toHaveBeenCalledTimes(3)
+    })
+
+    it('重新載入後回傳空清單：顯示空狀態而不是錯誤', async () => {
+      api.fetchSubjects
+        .mockRejectedValueOnce(new Error('network down'))
+        .mockResolvedValue({ available: true, subjects: [] })
+      const w = await mountForm()
+
+      await retryButton(w).trigger('click')
+      await flushPromises()
+
+      expect(w.text()).toContain('目前沒有可練習的申論題')
+      expect(w.text()).not.toContain(ERROR_TEXT)
+    })
+
+    it('成功取得清單時不出現錯誤訊息與「重新載入」', async () => {
+      const w = await mountForm()
+
+      expect(w.text()).not.toContain(ERROR_TEXT)
+      expect(w.findAll('button').some((b) => b.text().includes('重新載入'))).toBe(false)
+    })
+  })
+
   describe('不可用與空狀態', () => {
     it('available:false（舊後端）：整個表單換成「此功能尚未開放」', async () => {
       api.fetchSubjects.mockResolvedValue({ available: false, subjects: [] })
@@ -413,6 +567,9 @@ describe('EssayPracticeForm（作答表單）', () => {
 
       expect(w.text()).toContain('目前沒有可練習的申論題')
       expect(w.text()).not.toContain('此功能尚未開放')
+      // 成功的空清單不是錯誤，不該出現錯誤訊息或重試鈕
+      expect(w.text()).not.toContain('無法取得可練習的科目')
+      expect(w.findAll('button').some((b) => b.text().includes('重新載入'))).toBe(false)
     })
 
     it('有科目時兩種提示都不出現', async () => {
