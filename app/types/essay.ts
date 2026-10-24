@@ -61,6 +61,46 @@ export interface EssayReport {
   extension_question: string
   /** Markdown */
   extension_answer: string
+  /** 學生作答上的 AI 修改，依 start 排序，最多 5 處；舊報告沒有這個欄位 */
+  answer_edits?: EssayAnswerEdit[]
+}
+
+/** AI 修改種類：刪除、補充（接在 quote 之後）、改寫 */
+export type EssayAnswerEditType = 'delete' | 'add' | 'rewrite'
+
+/** 學生作答上的一處 AI 修改（後端已驗證並定位） */
+export interface EssayAnswerEdit {
+  type: EssayAnswerEditType
+  /** Unicode code point 位移，相對於 answer_text */
+  start: number
+  /** quote 的長度（code point） */
+  length: number
+  /** 作答中被刪除、被改寫的原文；add 時是補充位置前面緊接的原文 */
+  quote: string
+  /** delete 為空字串；add 為補充文字；rewrite 為改寫後的文字 */
+  text: string
+  /** 給學生看的白話理由 */
+  reason: string
+}
+
+/** 作答切段（buildAnswerSegments 的輸出）；add 的錨點原文在前一個 text 段，不標記 */
+export type AnswerSegment =
+  | { kind: 'text'; text: string }
+  | { kind: 'delete'; n: number; quote: string }
+  | { kind: 'add'; n: number; text: string }
+  | { kind: 'rewrite'; n: number; quote: string; text: string }
+
+/** 「為什麼這樣改」的一列，n 依修改在作答中的位置從 1 起算 */
+export interface AnswerMarkupItem {
+  n: number
+  type: EssayAnswerEditType
+  reason: string
+}
+
+/** 有效修改切段後的結果 */
+export interface AnswerMarkup {
+  segments: AnswerSegment[]
+  items: AnswerMarkupItem[]
 }
 
 /** 作答紀錄列表的一筆 */
