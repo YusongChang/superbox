@@ -461,6 +461,7 @@ const radarChartOptions = computed(() => ({
 }
 
 .section-card {
+    background: white;
     margin-bottom: 1.5rem;
     transition: box-shadow 0.2s;
 
@@ -932,6 +933,25 @@ const radarChartOptions = computed(() => ({
         @media (max-width: 640px) {
             font-size: 0.75rem;
         }
+    }
+}
+
+@media (prefers-color-scheme: dark) {
+    .diagnosis-tab {
+        background: white !important;
+        background-color: white !important;
+    }
+
+    .section-card {
+        background: white !important;
+        background-color: white !important;
+        color: #334155 !important;
+    }
+
+    .empty-state,
+    .loading-state {
+        background: white !important;
+        background-color: white !important;
     }
 }
 </style>

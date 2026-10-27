@@ -438,4 +438,19 @@ const handleContinueWatch = (item: ApiPlayRecordListItem) => {
     filter: grayscale(60%);
     opacity: 0.7;
 }
+
+@media (prefers-color-scheme: dark) {
+    .watch-history-tab {
+        background: white !important;
+        background-color: white !important;
+    }
+
+    .history-card {
+        background: transparent !important;
+    }
+
+    .empty-state {
+        background: transparent !important;
+    }
+}
 </style>

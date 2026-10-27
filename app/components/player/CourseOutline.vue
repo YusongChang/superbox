@@ -131,6 +131,7 @@ watch(() => props.videoName, (newVal, oldVal) => {
   gap: 1.5rem;
   padding: 1.5rem;
   position: relative;
+  background: white;
 }
 
 .section-title {
@@ -265,6 +266,23 @@ watch(() => props.videoName, (newVal, oldVal) => {
         font-weight: 600;
       }
     }
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .course-outline-container {
+    background: white !important;
+    background-color: white !important;
+  }
+
+  .outline-section .outline-box {
+    background: #f8fafc !important;
+    background-color: #f8fafc !important;
+    border-color: #e2e8f0 !important;
+  }
+
+  .outline-section .outline-text {
+    color: #334155 !important;
   }
 }
 </style>

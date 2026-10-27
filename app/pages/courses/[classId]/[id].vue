@@ -1044,6 +1044,103 @@ onUnmounted(() => {
   border-radius: 8px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   overflow: hidden;
+
+  --p-tabs-tabpanel-background: #ffffff;
+  --p-tabs-tabpanel-color: #334155;
+  --p-card-background: #ffffff;
+  --p-card-color: #334155;
+  --p-content-background: #ffffff;
+  --p-content-color: #334155;
+
+  :deep(.p-tablist) {
+    background-color: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  :deep(.p-tab) {
+    padding: 0.875rem 1.25rem;
+    font-weight: 500;
+    color: #64748b;
+    border: none;
+    background: transparent;
+    transition: all 0.2s;
+
+    &:hover {
+      color: #f97316;
+      background: rgba(249, 115, 22, 0.05);
+    }
+
+    &[data-p-active="true"] {
+      color: #f97316;
+      background: white;
+    }
+  }
+
+  :deep(.p-tabpanels) {
+    background: white !important;
+    background-color: white !important;
+    color: #334155;
+  }
+
+  :deep(.p-tabpanel) {
+    background: white !important;
+    background-color: white !important;
+    color: #334155;
+  }
+
+  :deep(.p-tablist-active-bar) {
+    background-color: #f97316;
+  }
+
+  // 瀏覽器外觀設定深色時，強制維持分頁與內容區塊白色背景
+  @media (prefers-color-scheme: dark) {
+    background: white !important;
+    background-color: white !important;
+    --p-tabs-tabpanel-background: #ffffff !important;
+    --p-tabs-tabpanel-color: #334155 !important;
+    --p-card-background: #ffffff !important;
+    --p-card-color: #334155 !important;
+    --p-content-background: #ffffff !important;
+    --p-content-color: #334155 !important;
+
+    :deep(.p-tablist) {
+      background-color: #f8fafc !important;
+      border-bottom: 1px solid #e2e8f0 !important;
+    }
+
+    :deep(.p-tab) {
+      color: #64748b !important;
+      background: transparent !important;
+
+      &:hover {
+        color: #f97316 !important;
+        background: rgba(249, 115, 22, 0.05) !important;
+      }
+
+      &[data-p-active="true"] {
+        color: #f97316 !important;
+        background: white !important;
+      }
+    }
+
+    :deep(.p-tabpanels) {
+      background: white !important;
+      background-color: white !important;
+      color: #334155 !important;
+    }
+
+    :deep(.p-tabpanel) {
+      background: white !important;
+      background-color: white !important;
+      color: #334155 !important;
+    }
+
+    :deep(.p-card) {
+      background: white !important;
+      background-color: white !important;
+      color: #334155 !important;
+    }
+  }
 }
 
 .mt-4 {

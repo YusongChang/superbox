@@ -173,6 +173,21 @@ onMounted(async () => {
     overflow: hidden;
     max-width: 100%;
 
+    --p-tabs-tabpanel-background: #ffffff;
+    --p-tabs-tabpanel-color: #334155;
+    --p-card-background: #ffffff;
+    --p-card-color: #334155;
+    --p-content-background: #ffffff;
+    --p-content-color: #334155;
+    --p-datatable-background: #ffffff;
+    --p-datatable-header-cell-background: #f8fafc;
+    --p-datatable-header-cell-color: #334155;
+    --p-datatable-row-background: #ffffff;
+    --p-datatable-row-color: #334155;
+    --p-datatable-row-striped-background: #f8fafc;
+    --p-paginator-background: #ffffff;
+    --p-paginator-color: #334155;
+
     :deep(.p-tablist) {
         background-color: #f8fafc;
         border-bottom: 1px solid #e2e8f0;
@@ -222,7 +237,16 @@ onMounted(async () => {
         }
     }
 
+    :deep(.p-tabpanels) {
+        background: white !important;
+        background-color: white !important;
+        color: #334155;
+    }
+
     :deep(.p-tabpanel) {
+        background: white !important;
+        background-color: white !important;
+        color: #334155;
         padding: 1.5rem;
 
         @media (max-width: 640px) {
@@ -240,6 +264,95 @@ onMounted(async () => {
 
     :deep(.p-tablist-active-bar) {
         background-color: #f97316;
+    }
+
+    // 瀏覽器外觀設定深色時，強制維持分頁與內容區塊白色背景
+    @media (prefers-color-scheme: dark) {
+        background: white !important;
+        background-color: white !important;
+        --p-tabs-tabpanel-background: #ffffff !important;
+        --p-tabs-tabpanel-color: #334155 !important;
+        --p-card-background: #ffffff !important;
+        --p-card-color: #334155 !important;
+        --p-content-background: #ffffff !important;
+        --p-content-color: #334155 !important;
+        --p-datatable-background: #ffffff !important;
+        --p-datatable-header-cell-background: #f8fafc !important;
+        --p-datatable-header-cell-color: #334155 !important;
+        --p-datatable-row-background: #ffffff !important;
+        --p-datatable-row-color: #334155 !important;
+        --p-datatable-row-striped-background: #f8fafc !important;
+        --p-paginator-background: #ffffff !important;
+        --p-paginator-color: #334155 !important;
+
+        :deep(.p-tablist) {
+            background-color: #f8fafc !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+        }
+
+        :deep(.p-tab) {
+            color: #64748b !important;
+            background: transparent !important;
+
+            &:hover {
+                color: #f97316 !important;
+                background: rgba(249, 115, 22, 0.05) !important;
+            }
+
+            &[data-p-active="true"] {
+                color: #f97316 !important;
+                background: white !important;
+            }
+        }
+
+        :deep(.p-tabpanels) {
+            background: white !important;
+            background-color: white !important;
+            color: #334155 !important;
+        }
+
+        :deep(.p-tabpanel) {
+            background: white !important;
+            background-color: white !important;
+            color: #334155 !important;
+        }
+
+        :deep(.p-card) {
+            background: white !important;
+            background-color: white !important;
+            color: #334155 !important;
+        }
+
+        :deep(.p-datatable) {
+            background: white !important;
+            background-color: white !important;
+        }
+
+        :deep(.p-datatable-thead > tr > th) {
+            background: #f8fafc !important;
+            background-color: #f8fafc !important;
+            color: #475569 !important;
+        }
+
+        :deep(.p-datatable-tbody > tr) {
+            background: white !important;
+            background-color: white !important;
+            color: #475569 !important;
+
+            &:hover {
+                background: #f8fafc !important;
+            }
+        }
+
+        :deep(.p-datatable-tbody > tr.p-datatable-row-striped) {
+            background: #f8fafc !important;
+            background-color: #f8fafc !important;
+        }
+
+        :deep(.p-paginator) {
+            background: transparent !important;
+            background-color: transparent !important;
+        }
     }
 }
 </style>

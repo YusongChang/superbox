@@ -311,4 +311,24 @@ const handleNavigate = (videoFile: string) => {
 .fade-leave-to {
   opacity: 0;
 }
+
+@media (prefers-color-scheme: dark) {
+  .course-structure {
+    background: white !important;
+    background-color: white !important;
+  }
+
+  .header-section {
+    background: white !important;
+  }
+
+  .unit-list-container {
+    background: white !important;
+  }
+
+  .unit-item {
+    background: white !important;
+    color: #334155 !important;
+  }
+}
 </style>

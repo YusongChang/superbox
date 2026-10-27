@@ -120,6 +120,7 @@ watch(() => props.videoName, () => {
   gap: 1.5rem;
   padding: 1.5rem;
   position: relative;
+  background: white;
 }
 
 .section-title {
@@ -240,6 +241,23 @@ watch(() => props.videoName, () => {
   .download-link {
     text-decoration: none;
     flex-shrink: 0;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .course-description-container {
+    background: white !important;
+    background-color: white !important;
+  }
+
+  .resources-section .resource-item {
+    background: white !important;
+    background-color: white !important;
+    border-color: #e2e8f0 !important;
+  }
+
+  .resources-section .file-name {
+    color: #0f172a !important;
   }
 }
 </style>

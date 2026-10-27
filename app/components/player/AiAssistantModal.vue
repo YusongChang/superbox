@@ -458,4 +458,24 @@ watch(messages, () => {
     opacity: 0;
     transform: translateY(20px);
 }
+
+@media (prefers-color-scheme: dark) {
+    .ai-modal {
+        background: rgba(255, 255, 255, 0.95) !important;
+        background-color: #ffffff !important;
+        color: #334155 !important;
+    }
+
+    .modal-header {
+        background: white !important;
+    }
+
+    .chat-area {
+        background: #f8fafc !important;
+    }
+
+    .input-area {
+        background: white !important;
+    }
+}
 </style>

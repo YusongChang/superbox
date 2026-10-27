@@ -344,11 +344,28 @@ onMounted(async () => {
 .announcement-accordion {
     border: none !important;
 
+    --p-accordion-panel-border-color: #e2e8f0;
+    --p-accordion-header-background: transparent;
+    --p-accordion-header-hover-background: rgba(0, 0, 0, 0.02);
+    --p-accordion-header-active-background: transparent;
+    --p-accordion-header-active-hover-background: rgba(0, 0, 0, 0.02);
+    --p-accordion-header-color: #334155;
+    --p-accordion-header-hover-color: #334155;
+    --p-accordion-header-active-color: #334155;
+    --p-accordion-header-toggle-icon-color: #64748b;
+    --p-accordion-header-toggle-icon-hover-color: #64748b;
+    --p-accordion-header-toggle-icon-active-color: #64748b;
+    --p-accordion-header-toggle-icon-active-hover-color: #64748b;
+    --p-accordion-content-background: transparent;
+    --p-accordion-content-color: #475569;
+    --p-accordion-content-border-color: transparent;
+
     :deep(.p-accordionpanel) {
         border-bottom: 1px solid #e2e8f0;
         border-top: none;
         border-left: none;
         border-right: none;
+        background: transparent;
 
         &:last-child {
             border-bottom: none;
@@ -359,10 +376,34 @@ onMounted(async () => {
         background: transparent;
         padding: 1rem 1rem;
         border: none;
+        color: #334155;
 
         &:hover {
             background: rgba(0, 0, 0, 0.02);
         }
+    }
+
+    :deep(.p-accordionpanel:not(.p-accordionpanel-active):not(.p-disabled) > .p-accordionheader:hover) {
+        background: rgba(0, 0, 0, 0.02);
+        color: #334155;
+    }
+
+    :deep(.p-accordionpanel:not(.p-disabled).p-accordionpanel-active > .p-accordionheader) {
+        background: transparent;
+        color: #334155;
+
+        &:hover {
+            background: rgba(0, 0, 0, 0.02);
+        }
+    }
+
+    :deep(.p-accordionpanel:not(.p-disabled).p-accordionpanel-active > .p-accordionheader:hover) {
+        background: rgba(0, 0, 0, 0.02);
+        color: #334155;
+    }
+
+    :deep(.p-accordionheader-toggle-icon) {
+        color: #64748b;
     }
 
     :deep(.p-accordioncontent) {
@@ -370,6 +411,12 @@ onMounted(async () => {
         border: none;
     }
 
+    :deep(.p-accordioncontent-content) {
+        background: transparent;
+        background-color: transparent;
+        border: none;
+        color: #475569;
+    }
 }
 
 .category-badge {
@@ -498,6 +545,121 @@ onMounted(async () => {
             border-radius: 4px;
             font-size: 1rem;
         }
+    }
+}
+
+// 瀏覽器外觀設定深色時，強制維持頁面內容、分類標籤、滑入滑出與展開摺疊時原背景色
+@media (prefers-color-scheme: dark) {
+    .announcements-page {
+        color: #334155;
+    }
+
+    .category-btn {
+        background-color: white !important;
+        color: #475569 !important;
+        border-color: #cbd5e1 !important;
+
+        &:hover {
+            background-color: #f1f5f9 !important;
+            border-color: #94a3b8 !important;
+        }
+
+        &.active {
+            background-color: #f97316 !important;
+            border-color: #f97316 !important;
+            color: white !important;
+        }
+    }
+
+    .announcement-accordion {
+        --p-accordion-panel-border-color: #e2e8f0 !important;
+        --p-accordion-header-background: transparent !important;
+        --p-accordion-header-hover-background: rgba(0, 0, 0, 0.02) !important;
+        --p-accordion-header-active-background: transparent !important;
+        --p-accordion-header-active-hover-background: rgba(0, 0, 0, 0.02) !important;
+        --p-accordion-header-color: #334155 !important;
+        --p-accordion-header-hover-color: #334155 !important;
+        --p-accordion-header-active-color: #334155 !important;
+        --p-accordion-header-toggle-icon-color: #64748b !important;
+        --p-accordion-header-toggle-icon-hover-color: #64748b !important;
+        --p-accordion-header-toggle-icon-active-color: #64748b !important;
+        --p-accordion-header-toggle-icon-active-hover-color: #64748b !important;
+        --p-accordion-content-background: transparent !important;
+        --p-accordion-content-color: #475569 !important;
+        --p-accordion-content-border-color: transparent !important;
+
+        :deep(.p-accordionpanel) {
+            background: transparent !important;
+            background-color: transparent !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+
+            &:last-child {
+                border-bottom: none !important;
+            }
+        }
+
+        :deep(.p-accordionheader) {
+            background: transparent !important;
+            background-color: transparent !important;
+            color: #334155 !important;
+
+            &:hover {
+                background: rgba(0, 0, 0, 0.02) !important;
+                background-color: rgba(0, 0, 0, 0.02) !important;
+            }
+        }
+
+        :deep(.p-accordionpanel:not(.p-accordionpanel-active):not(.p-disabled) > .p-accordionheader:hover) {
+            background: rgba(0, 0, 0, 0.02) !important;
+            background-color: rgba(0, 0, 0, 0.02) !important;
+            color: #334155 !important;
+        }
+
+        :deep(.p-accordionpanel:not(.p-disabled).p-accordionpanel-active > .p-accordionheader) {
+            background: transparent !important;
+            background-color: transparent !important;
+            color: #334155 !important;
+
+            &:hover {
+                background: rgba(0, 0, 0, 0.02) !important;
+                background-color: rgba(0, 0, 0, 0.02) !important;
+            }
+        }
+
+        :deep(.p-accordionpanel:not(.p-disabled).p-accordionpanel-active > .p-accordionheader:hover) {
+            background: rgba(0, 0, 0, 0.02) !important;
+            background-color: rgba(0, 0, 0, 0.02) !important;
+            color: #334155 !important;
+        }
+
+        :deep(.p-accordionheader-toggle-icon) {
+            color: #64748b !important;
+        }
+
+        :deep(.p-accordioncontent) {
+            background: transparent !important;
+            background-color: transparent !important;
+            border: none !important;
+        }
+
+        :deep(.p-accordioncontent-content) {
+            background: transparent !important;
+            background-color: transparent !important;
+            border: none !important;
+            color: #475569 !important;
+        }
+    }
+
+    .announcement-title {
+        color: #334155 !important;
+    }
+
+    .announcement-detail {
+        color: #475569 !important;
+    }
+
+    .general-paginator :deep(.p-paginator) {
+        background-color: transparent !important;
     }
 }
 </style>

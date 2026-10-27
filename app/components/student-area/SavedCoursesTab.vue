@@ -609,4 +609,19 @@ const removeFavorite = async (item: CachedFavoriteItem) => {
     filter: grayscale(60%);
     opacity: 0.7;
 }
+
+@media (prefers-color-scheme: dark) {
+    .saved-courses-tab {
+        background: white !important;
+        background-color: white !important;
+    }
+
+    .course-card {
+        background: transparent !important;
+    }
+
+    .empty-state {
+        background: transparent !important;
+    }
+}
 </style>

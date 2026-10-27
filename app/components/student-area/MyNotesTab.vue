@@ -901,4 +901,21 @@ onMounted(() => {
     filter: grayscale(60%);
     opacity: 0.7;
 }
+
+@media (prefers-color-scheme: dark) {
+    .my-notes-tab {
+        background: white !important;
+        background-color: white !important;
+    }
+
+    .note-group-card,
+    .empty-state {
+        background: transparent !important;
+    }
+
+    .note-item {
+        background: white !important;
+        background-color: white !important;
+    }
+}
 </style>

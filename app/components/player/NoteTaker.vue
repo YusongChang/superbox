@@ -567,4 +567,11 @@ watch(() => props.videoName, () => {
     font-weight: 500;
   }
 }
+
+@media (prefers-color-scheme: dark) {
+  .note-taker {
+    background: white !important;
+    background-color: white !important;
+  }
+}
 </style>

@@ -254,4 +254,15 @@ const scrollToActive = (index: number) => {
     color: #c2410c;
     font-weight: 600;
 }
+
+@media (prefers-color-scheme: dark) {
+    .subtitle-helper {
+        background: white !important;
+        background-color: white !important;
+    }
+
+    .subtitle-content {
+        background: white !important;
+    }
+}
 </style>

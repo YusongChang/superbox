@@ -727,4 +727,33 @@ onMounted(() => {
         margin: 0.75em 0;
     }
 }
+
+@media (prefers-color-scheme: dark) {
+    .ai-history-tab {
+        background: white !important;
+        background-color: white !important;
+    }
+
+    .history-card,
+    .empty-state {
+        background: white !important;
+        background-color: white !important;
+    }
+
+    .history-table {
+        :deep(.p-datatable-tbody > tr) {
+            background: white !important;
+            color: #475569 !important;
+
+            &:hover {
+                background: #f8fafc !important;
+            }
+        }
+
+        :deep(.p-datatable-tbody > tr.p-datatable-row-striped) {
+            background: #f8fafc !important;
+            background-color: #f8fafc !important;
+        }
+    }
+}
 </style>

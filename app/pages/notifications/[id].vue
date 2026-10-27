@@ -82,4 +82,15 @@ onMounted(() => {
         padding: 1rem;
     }
 }
+
+@media (prefers-color-scheme: dark) {
+    .notification-content {
+        background-color: white !important;
+        border-color: #e5e7eb !important;
+
+        .content {
+            color: #374151 !important;
+        }
+    }
+}
 </style>

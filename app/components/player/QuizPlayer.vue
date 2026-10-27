@@ -1132,4 +1132,11 @@ async function submitDispute() {
     opacity: 0.5;
   }
 }
+
+@media (prefers-color-scheme: dark) {
+  .quiz-player {
+    background: white !important;
+    background-color: white !important;
+  }
+}
 </style>

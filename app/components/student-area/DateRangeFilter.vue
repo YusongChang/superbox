@@ -150,4 +150,11 @@ defineExpose({ filterByDateRange })
         color: #f97316;
     }
 }
+
+@media (prefers-color-scheme: dark) {
+    .date-range-filter {
+        background: white !important;
+        background-color: white !important;
+    }
+}
 </style>
