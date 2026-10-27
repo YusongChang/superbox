@@ -1,40 +1,19 @@
 <template>
-  <nav
-    data-testid="app-sidebar"
-    aria-label="主要導覽"
-    class="app-sidebar"
-    :class="[`is-${variant}`, { 'is-collapsed': isCollapsed, 'is-ready': isReady }]"
-  >
+  <nav data-testid="app-sidebar" aria-label="主要導覽" class="app-sidebar"
+    :class="[`is-${variant}`, { 'is-collapsed': isCollapsed, 'is-ready': isReady }]">
     <div v-if="variant === 'rail'" class="app-sidebar__head">
       <span data-testid="sidebar-greeting" class="app-sidebar__head-text">{{ headText }}</span>
-      <button
-        type="button"
-        data-testid="sidebar-toggle"
-        class="app-sidebar__toggle"
-        :aria-label="toggleLabel"
-        :title="toggleLabel"
-        :aria-expanded="!isCollapsed"
-        @click="toggleCollapsed"
-      >
-        <i
-          :class="isCollapsed ? 'pi pi-angle-double-right' : 'pi pi-angle-double-left'"
-          aria-hidden="true"
-        />
+      <button type="button" data-testid="sidebar-toggle" class="app-sidebar__toggle" :aria-label="toggleLabel"
+        :title="toggleLabel" :aria-expanded="!isCollapsed" @click="toggleCollapsed">
+        <i :class="isCollapsed ? 'pi pi-angle-double-right' : 'pi pi-angle-double-left'" aria-hidden="true" />
       </button>
     </div>
 
     <ul class="app-sidebar__list">
       <li v-for="item in NAV_ITEMS" :key="item.key">
-        <NuxtLink
-          :data-testid="`nav-${item.key}`"
-          :to="resolveTo(item)"
-          class="nav-item"
-          :class="{ 'is-active': isActive(item) }"
-          :aria-current="isActive(item) ? 'page' : undefined"
-          :title="item.label"
-          :aria-label="item.label"
-          @click="emit('navigate')"
-        >
+        <NuxtLink :data-testid="`nav-${item.key}`" :to="resolveTo(item)" class="nav-item"
+          :class="{ 'is-active': isActive(item) }" :aria-current="isActive(item) ? 'page' : undefined"
+          :title="item.label" :aria-label="item.label" @click="emit('navigate')">
           <i :class="item.icon" class="nav-icon" aria-hidden="true" />
           <span class="nav-label">{{ item.label }}</span>
         </NuxtLink>
@@ -288,6 +267,7 @@ const isActive = (item: NavItem) => route.path.startsWith(item.activePrefix)
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .app-sidebar,
   .app-sidebar__toggle,
   .nav-item {

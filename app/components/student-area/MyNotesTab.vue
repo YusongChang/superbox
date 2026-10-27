@@ -13,12 +13,9 @@
                     <InputIcon class="pi pi-search" />
                     <InputText v-model="searchQuery" placeholder="搜尋筆記" fluid @keydown.enter="handleSearch" />
                 </IconField>
-                <Button
-label="搜尋" icon="pi pi-search" size="small" class="search-btn"
-                    :loading="isSearchCooldown" :disabled="!searchQuery.trim() || isSearchCooldown"
-                    @click="handleSearch" />
-                <Button
-label="重設" icon="pi pi-times" severity="secondary" outlined size="small" class="reset-btn"
+                <Button label="搜尋" icon="pi pi-search" size="small" class="search-btn" :loading="isSearchCooldown"
+                    :disabled="!searchQuery.trim() || isSearchCooldown" @click="handleSearch" />
+                <Button label="重設" icon="pi pi-times" severity="secondary" outlined size="small" class="reset-btn"
                     :loading="isSearchCooldown" :disabled="isSearchCooldown" @click="handleReset" />
             </div>
 
@@ -34,8 +31,7 @@ label="重設" icon="pi pi-times" severity="secondary" outlined size="small" cla
 
             <!-- 筆記群組卡片 -->
             <div v-else-if="noteGroups.length > 0" class="notes-list">
-                <Card
-v-for="group in noteGroups"
+                <Card v-for="group in noteGroups"
                     :key="`${group.subject_string}-${group.course_seq}-${group.video_name}`"
                     :class="['note-group-card', { 'is-expired': group.is_expire === 1 }]" @click="openDetail(group)">
                     <template #content>
@@ -57,15 +53,14 @@ v-for="group in noteGroups"
             <Card v-else class="empty-state">
                 <template #content>
                     <div class="empty-content">
-                        <i class="pi pi-pencil empty-icon"/>
+                        <i class="pi pi-pencil empty-icon" />
                         <p class="empty-text">沒有符合條件的筆記</p>
                     </div>
                 </template>
             </Card>
 
             <!-- 分頁 -->
-            <Paginator
-v-if="totalGroups > 0" v-model:first="groupFirstOffset" :rows="groupPerPage"
+            <Paginator v-if="totalGroups > 0" v-model:first="groupFirstOffset" :rows="groupPerPage"
                 :total-records="totalGroups" :rows-per-page-options="[10, 20, 50]" class="note-paginator"
                 @page="onGroupPageChange" />
         </template>
@@ -75,8 +70,7 @@ v-if="totalGroups > 0" v-model:first="groupFirstOffset" :rows="groupPerPage"
             <!-- 詳情標頭 -->
             <div class="detail-header">
                 <div class="detail-header-left">
-                    <Button
-icon="pi pi-arrow-left" variant="text" severity="secondary" class="back-btn"
+                    <Button icon="pi pi-arrow-left" variant="text" severity="secondary" class="back-btn"
                         @click="backToList" />
                     <Badge :value="selectedGroup.noteCount + ' 則筆記'" severity="secondary" size="large" />
                     <div class="detail-info">
@@ -88,9 +82,8 @@ icon="pi pi-arrow-left" variant="text" severity="secondary" class="back-btn"
                     </div>
                 </div>
                 <div class="detail-header-right">
-                    <Button
-icon="pi pi-download" label="下載筆記" size="small"
-                        :loading="downloading" @click="downloadNotes" />
+                    <Button icon="pi pi-download" label="下載筆記" size="small" :loading="downloading"
+                        @click="downloadNotes" />
                 </div>
             </div>
 
@@ -111,9 +104,9 @@ icon="pi pi-download" label="下載筆記" size="small"
                     <template v-if="editingNoteId !== note.id">
                         <!-- 時間點按鈕 -->
                         <div class="note-timestamp">
-                            <Button
-v-if="selectedGroup.is_expire !== 1" :label="'▶ [ ' + formatTime(note.seconds) + ' ]'" text size="small"
-                                class="jump-btn" @click="jumpToPlayer(note)" />
+                            <Button v-if="selectedGroup.is_expire !== 1"
+                                :label="'▶ [ ' + formatTime(note.seconds) + ' ]'" text size="small" class="jump-btn"
+                                @click="jumpToPlayer(note)" />
                             <!-- 已過期：僅顯示時間點文字，不可點擊 -->
                             <span v-else class="note-timestamp-text">[ {{ formatTime(note.seconds) }} ]</span>
                         </div>
@@ -127,10 +120,10 @@ v-if="selectedGroup.is_expire !== 1" :label="'▶ [ ' + formatTime(note.seconds)
                             <!-- 操作按鈕 -->
                             <div class="note-actions">
                                 <span class="action-btn" @click="startEdit(note)">
-                                    <i class="pi pi-pencil"/> 編輯
+                                    <i class="pi pi-pencil" /> 編輯
                                 </span>
                                 <span class="action-btn delete" @click="confirmDelete(note.id)">
-                                    <i class="pi pi-trash"/> 刪除
+                                    <i class="pi pi-trash" /> 刪除
                                 </span>
                             </div>
                         </div>
@@ -142,26 +135,21 @@ v-if="selectedGroup.is_expire !== 1" :label="'▶ [ ' + formatTime(note.seconds)
                             <div class="edit-time-row">
                                 <label class="edit-label">時間點</label>
                                 <div class="time-input-group">
-                                    <InputNumber
-v-model="editH" :min="0" :max="99" size="small" class="time-field"
+                                    <InputNumber v-model="editH" :min="0" :max="99" size="small" class="time-field"
                                         placeholder="00(時)" />
                                     <span class="time-separator">:</span>
-                                    <InputNumber
-v-model="editM" :min="0" :max="59" size="small" class="time-field"
+                                    <InputNumber v-model="editM" :min="0" :max="59" size="small" class="time-field"
                                         placeholder="00(分)" />
                                     <span class="time-separator">:</span>
-                                    <InputNumber
-v-model="editS" :min="0" :max="59" size="small" class="time-field"
+                                    <InputNumber v-model="editS" :min="0" :max="59" size="small" class="time-field"
                                         placeholder="00(秒)" />
                                 </div>
                             </div>
                             <Textarea v-model="editingContent" rows="3" class="note-textarea" auto-resize />
                             <div class="edit-actions">
-                                <Button
-icon="pi pi-check" label="儲存" size="small" class="save-edit-btn"
+                                <Button icon="pi pi-check" label="儲存" size="small" class="save-edit-btn"
                                     :loading="updating" @click="submitEdit(note.id)" />
-                                <Button
-icon="pi pi-times" label="取消" size="small" severity="secondary" outlined
+                                <Button icon="pi pi-times" label="取消" size="small" severity="secondary" outlined
                                     @click="cancelEdit" />
                             </div>
                         </div>
@@ -170,8 +158,7 @@ icon="pi pi-times" label="取消" size="small" severity="secondary" outlined
             </div>
 
             <!-- 詳情分頁 -->
-            <Paginator
-v-if="totalDetailNotes > 0" v-model:first="detailFirstOffset" :rows="detailPerPage"
+            <Paginator v-if="totalDetailNotes > 0" v-model:first="detailFirstOffset" :rows="detailPerPage"
                 :total-records="totalDetailNotes" :rows-per-page-options="[10, 20, 50]" class="note-paginator"
                 @page="onDetailPageChange" />
 
@@ -179,7 +166,7 @@ v-if="totalDetailNotes > 0" v-model:first="detailFirstOffset" :rows="detailPerPa
             <Card v-if="!detailLoading && selectedGroup.notes.length === 0" class="empty-state">
                 <template #content>
                     <div class="empty-content">
-                        <i class="pi pi-pencil empty-icon"/>
+                        <i class="pi pi-pencil empty-icon" />
                         <p class="empty-text">此課程尚無筆記</p>
                     </div>
                 </template>

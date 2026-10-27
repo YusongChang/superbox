@@ -114,8 +114,8 @@
                             <span>測驗時間：<strong>{{ formatDisplayDate(selectedQuizDate) }}</strong></span>
                             <span> | 得分：<strong>{{ selectedDetail.score }}分</strong></span>
                         </div>
-                        <Button v-if="!isDetailExpired" label="前往課程" size="small" rounded
-                            icon="pi pi-play" class="goto-course-btn" @click="goToCourse(selectedDetail)" />
+                        <Button v-if="!isDetailExpired" label="前往課程" size="small" rounded icon="pi pi-play"
+                            class="goto-course-btn" @click="goToCourse(selectedDetail)" />
                     </div>
                 </div>
 
@@ -161,7 +161,7 @@
                             </Message>
                         </div>
 
-                        <!-- 答案疑義回報按鈕 ---暫停使用 -->
+                        <!-- 答案疑義回報按鈕 -->
                         <div class="dispute-btn-container">
                             <Button label="答案疑義回報" icon="pi pi-question-circle" severity="secondary" outlined
                                 size="small" class="dispute-trigger-btn" @click="openDisputeModal(qIndex, q)" />
