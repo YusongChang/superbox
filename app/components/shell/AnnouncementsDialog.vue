@@ -1,37 +1,26 @@
 <template>
-  <Dialog
-    :visible="isOpen"
-    modal
-    header="學員公告"
-    class="announcements-dialog-panel"
-    :style="{ width: 'min(960px, 92vw)' }"
-    :breakpoints="{ '768px': '100vw' }"
-    :draggable="false"
-    @update:visible="handleVisibleChange"
-  >
+  <Dialog :visible="isOpen" modal header="學員公告" class="announcements-dialog-panel"
+    :style="{ width: 'min(960px, 92vw)' }" :breakpoints="{ '768px': '100vw' }" :draggable="false"
+    @update:visible="handleVisibleChange">
     <!-- 看課頁的播放器在 window 監聽快捷鍵，這裡攔下按鍵；Escape 放行給 Dialog 關閉 -->
-    <div
-      data-testid="announcements-dialog"
-      class="announcements-dialog"
-      @keydown="
-        (e) => {
-          if (e.key !== 'Escape') e.stopPropagation()
-        }
-      "
-    >
-      <!-- 類別篩選 -->
-      <div class="category-tabs" role="group" aria-label="公告分類">
-        <button
-          v-for="cat in categoryTabs"
-          :key="cat.id ?? 'null'"
-          type="button"
-          data-testid="ann-category"
-          class="category-btn"
-          :class="{ active: activeCategoryId === cat.id }"
-          :aria-pressed="activeCategoryId === cat.id ? 'true' : 'false'"
-          @click="handleCategoryChange(cat.id)"
-        >
-          {{ cat.name }}
+    <div data-testid="announcements-dialog" class="announcements-dialog" @keydown="
+      (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') e.stopPropagation()
+      }
+    ">
+      <!-- 工具列：類別篩選 + 全部標為已讀（按鈕不屬於分類群組，避免螢幕閱讀器誤判為分類） -->
+      <div class="ann-toolbar">
+        <div class="category-tabs" role="group" aria-label="公告分類">
+          <button v-for="cat in categoryTabs" :key="cat.id ?? 'null'" type="button" data-testid="ann-category"
+            class="category-btn" :class="{ active: activeCategoryId === cat.id }"
+            :aria-pressed="activeCategoryId === cat.id ? 'true' : 'false'" @click="handleCategoryChange(cat.id)">
+            {{ cat.name }}
+          </button>
+        </div>
+
+        <button type="button" data-testid="ann-mark-all" class="mark-all-btn" :disabled="unreadIds.length === 0"
+          @click="markAllAsRead">
+          全部標為已讀
         </button>
       </div>
 
@@ -69,11 +58,7 @@
       </div>
 
       <!-- 一般公告 -->
-      <section
-        v-else-if="generalAnnouncements.length > 0"
-        data-testid="ann-general"
-        class="ann-section"
-      >
+      <section v-else-if="generalAnnouncements.length > 0" data-testid="ann-general" class="ann-section">
         <h3 class="section-title">公告</h3>
         <Accordion v-model:value="expandedGeneralPanels" multiple class="announcement-accordion">
           <AccordionPanel v-for="ann in generalAnnouncements" :key="ann.id" :value="String(ann.id)">
@@ -95,23 +80,13 @@
           </AccordionPanel>
         </Accordion>
 
-        <Paginator
-          v-if="totalRecords > 0"
-          v-model:first="firstRecordOffset"
-          :rows="rowsPerPage"
-          :total-records="totalRecords"
-          :rows-per-page-options="[10, 20, 50]"
-          class="general-paginator"
-          @page="onPageChange"
-        />
+        <Paginator v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+          :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="general-paginator"
+          @page="onPageChange" />
       </section>
 
       <!-- 空狀態（置頂與一般都沒有公告） -->
-      <EmptyState
-        v-else-if="pinnedAnnouncements.length === 0"
-        title="暫無資料"
-        icon="pi pi-megaphone"
-      />
+      <EmptyState v-else-if="pinnedAnnouncements.length === 0" title="暫無資料" icon="pi pi-megaphone" />
 
       <!-- 只有置頂公告、這個分類或頁面沒有一般公告 -->
       <div v-else class="general-empty-note" role="status">
@@ -144,7 +119,9 @@ const api = useBackendApi()
 const {
   isRead: isAnnouncementRead,
   markAsRead: markAnnouncementRead,
+  markMultipleAsRead: markMultipleAnnouncementsRead,
   loadReadStatus: loadAnnouncementReadStatus,
+  syncCloudReads: syncAnnouncementCloudReads,
 } = useAnnouncementCache()
 
 const isOpen = computed(() => uiStore.activeDialog === 'announcements')
@@ -199,6 +176,18 @@ const markExpandedAsRead = (panelValues: string[]) => {
 
 watch(expandedPinnedPanels, markExpandedAsRead, { deep: true })
 watch(expandedGeneralPanels, markExpandedAsRead, { deep: true })
+
+/** 目前已載入（置頂 + 當頁一般）中尚未讀取的公告 ID */
+const unreadIds = computed(() =>
+  [...pinnedAnnouncements.value, ...generalAnnouncements.value]
+    .filter((ann) => !isAnnouncementRead(ann.id))
+    .map((ann) => ann.id),
+)
+
+/** 全部標為已讀（限流批次送出，各筆獨立回滾） */
+const markAllAsRead = () => {
+  markMultipleAnnouncementsRead(unreadIds.value)
+}
 
 // === 資料獲取函式 ===
 
@@ -353,7 +342,9 @@ const loadOnOpen = async () => {
   // 分類還在載入時就先顯示載入中，避免空狀態閃一下
   loadingGeneral.value = true
 
-  loadAnnouncementReadStatus()
+  loadAnnouncementReadStatus?.()
+  // 背景同步雲端已讀，不阻塞列表載入；失敗時保留本機狀態
+  syncAnnouncementCloudReads?.()
   await fetchCategories(seq)
   // 載入途中彈窗已被關閉：不再發出後續請求
   if (seq !== openSeq) return
@@ -389,12 +380,52 @@ watch(
   color: var(--c-text);
 }
 
+.ann-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--c-border);
+}
+
 .category-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--c-border);
+  min-width: 0;
+}
+
+.mark-all-btn {
+  margin-left: auto;
+  padding: 0.4rem 0.875rem;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--r-sm);
+  background-color: var(--c-surface);
+  color: var(--c-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--tr-fast);
+
+  &:hover:not(:disabled) {
+    background-color: var(--c-bg-deep);
+    border-color: var(--c-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--c-primary);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    color: var(--c-text-2);
+    border-color: var(--c-border);
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
 }
 
 .category-btn {

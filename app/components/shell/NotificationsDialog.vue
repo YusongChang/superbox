@@ -1,33 +1,17 @@
 <template>
-  <Dialog
-    :visible="isOpen"
-    modal
-    header="推播通知"
-    class="notifications-dialog-panel"
-    :style="{ width: 'min(960px, 92vw)' }"
-    :breakpoints="{ '768px': '100vw' }"
-    :draggable="false"
-    @update:visible="handleVisibleChange"
-  >
+  <Dialog :visible="isOpen" modal header="推播通知" class="notifications-dialog-panel"
+    :style="{ width: 'min(960px, 92vw)' }" :breakpoints="{ '768px': '100vw' }" :draggable="false"
+    @update:visible="handleVisibleChange">
     <!-- 看課頁的播放器在 window 監聽快捷鍵，這裡攔下按鍵；Escape 放行給 Dialog 關閉 -->
-    <div
-      data-testid="notifications-dialog"
-      class="notifications-dialog"
-      @keydown="
-        (e) => {
-          if (e.key !== 'Escape') e.stopPropagation()
-        }
-      "
-    >
+    <div data-testid="notifications-dialog" class="notifications-dialog" @keydown="
+      (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') e.stopPropagation()
+      }
+    ">
       <!-- 工具列：全部標為已讀 -->
       <div class="notif-toolbar">
-        <button
-          type="button"
-          data-testid="notif-mark-all"
-          class="mark-all-btn"
-          :disabled="!isLoaded || unreadCount === 0"
-          @click="markAllAsRead"
-        >
+        <button type="button" data-testid="notif-mark-all" class="mark-all-btn"
+          :disabled="!isLoaded || unreadCount === 0" @click="markAllAsRead">
           全部標為已讀
         </button>
       </div>
@@ -41,19 +25,11 @@
       <!-- 通知列表 -->
       <div v-else-if="notifications.length > 0" class="notif-list">
         <Accordion v-model:value="expandedPanels" multiple class="notification-accordion">
-          <AccordionPanel
-            v-for="notification in notifications"
-            :key="notification.id"
-            :value="String(notification.id)"
-            :class="{ 'is-unread': !isRead(notification.id) }"
-          >
+          <AccordionPanel v-for="notification in notifications" :key="notification.id" :value="String(notification.id)"
+            :class="{ 'is-unread': !isRead(notification.id) }">
             <AccordionHeader>
               <div class="notification-row">
-                <Tag
-                  v-if="!isRead(notification.id)"
-                  value="未讀"
-                  class="read-tag tag-unread"
-                />
+                <Tag v-if="!isRead(notification.id)" value="未讀" class="read-tag tag-unread" />
                 <Tag v-else value="已讀" severity="secondary" class="read-tag" />
                 <span class="notification-title">{{ notification.title }}</span>
               </div>
@@ -70,15 +46,9 @@
           </AccordionPanel>
         </Accordion>
 
-        <Paginator
-          v-if="totalRecords > 0"
-          v-model:first="firstRecordOffset"
-          :rows="rowsPerPage"
-          :total-records="totalRecords"
-          :rows-per-page-options="[10, 20, 50]"
-          class="notification-paginator"
-          @page="onPageChange"
-        />
+        <Paginator v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+          :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="notification-paginator"
+          @page="onPageChange" />
       </div>
 
       <!-- 空狀態 -->
@@ -105,8 +75,10 @@ const {
   totalRecords,
   isRead,
   markAsRead,
+  markMultipleAsRead,
   fetchNotifications,
   loadReadStatus,
+  syncCloudReads,
 } = useNotificationCache()
 
 const isOpen = computed(() => uiStore.activeDialog === 'notifications')
@@ -151,11 +123,15 @@ watch(
   { deep: true },
 )
 
-/** 把目前已載入的每一筆通知標為已讀 */
+/** 把目前已載入的每一筆通知標為已讀（限流批次送出，各筆獨立回滾） */
 const markAllAsRead = () => {
-  notifications.value.forEach((notification) => {
-    markAsRead(notification.id)
-  })
+  if (typeof markMultipleAsRead === 'function') {
+    markMultipleAsRead(notifications.value.map((notification) => notification.id))
+  } else {
+    notifications.value.forEach((notification) => {
+      markAsRead(notification.id)
+    })
+  }
 }
 
 /**
@@ -194,7 +170,9 @@ const loadOnOpen = async () => {
   firstRecordOffset.value = 0
   expandedPanels.value = []
 
-  loadReadStatus()
+  loadReadStatus?.()
+  // 背景同步雲端已讀，不阻塞列表載入；失敗時保留本機狀態
+  syncCloudReads?.()
   await fetchNotifications(1, rowsPerPage.value)
   // 載入途中彈窗已被關閉（或又重新開啟）：交給較新的那一次處理
   if (seq !== openSeq) return
