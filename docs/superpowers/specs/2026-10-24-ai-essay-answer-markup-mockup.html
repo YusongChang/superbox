@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>學生作答 AI 修改示意</title>
+<style>
+:root{--ai:#0284c7;--ai-light:#f0f9ff;--ok:#2e7d32;--ok-light:#e8f5e9;--bad:#c62828;--bad-light:#ffebee;--text:#0f172a;--text-2:#475569;--muted:#94a3b8;--border:#e2e8f0;--bg:#f8fafc;--bg-deep:#f1f5f9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--text);font-size:15px;line-height:1.9}
+.note{max-width:960px;margin:16px auto 0;padding:10px 16px;background:#fffbea;border:1px dashed #e0c36a;border-radius:10px;color:#7a5b00;font-size:14px;line-height:1.6}
+.card{max-width:960px;margin:16px auto 40px;background:#fff;border:1px solid var(--border);border-radius:14px;padding:18px 22px}
+.head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+h3{margin:0;font-size:17px}.count{background:var(--bg-deep);color:var(--text-2);border-radius:999px;padding:1px 10px;font-size:13px;margin-left:8px}
+.legend{display:flex;gap:8px;flex-wrap:wrap}.chip{font-size:13px;border-radius:999px;padding:2px 10px}
+.chip.del{background:var(--bad-light);color:var(--bad)}.chip.add{background:var(--ok-light);color:var(--ok)}.chip.rw{background:var(--ai-light);color:var(--ai)}
+.tabs{display:flex;gap:4px;margin:12px 0 10px;background:var(--bg-deep);border-radius:10px;padding:3px;width:max-content}
+.tabs button{border:0;background:none;padding:4px 14px;border-radius:8px;font-size:14px;cursor:pointer;color:var(--text-2)}.tabs button.on{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.ans{background:var(--bg);border-radius:10px;padding:14px 18px;white-space:pre-wrap}
+del{color:var(--bad);text-decoration-thickness:2px;background:var(--bad-light);border-radius:3px}
+ins{text-decoration:none;border-radius:3px;padding:0 2px}ins.add{background:var(--ok-light);color:var(--ok)}ins.rw{background:var(--ai-light);color:var(--ai)}
+.n{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;font-size:11px;color:#fff;vertical-align:2px;margin:0 2px;cursor:pointer}
+.n.del{background:var(--bad)}.n.add{background:var(--ok)}.n.rw{background:var(--ai)}
+.mark.hl{outline:2px solid var(--ai);outline-offset:2px;border-radius:3px}
+h4{margin:18px 0 8px;font-size:15px}
+.reasons{display:flex;flex-direction:column;gap:8px}
+.reason{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:10px;padding:10px 14px;line-height:1.7}
+.reason.hl{border-color:var(--ai);background:var(--ai-light)}
+.reason .n{width:22px;height:22px;font-size:12px;flex:none;margin-top:2px}
+.reason .kind{font-size:12px;border-radius:999px;padding:0 8px;margin-right:6px}
+.reason p{margin:0;font-size:14px}.reason .what{color:var(--text-2);font-size:13px;margin-top:2px}
+.orig{display:none}.show-orig .orig{display:block}.show-orig .marked{display:none}
+</style></head><body>
+<div class="note">示意畫面：「學生作答」區塊加入 AI 修改。用的是你上一張圖同一份作答（行政學 Q1），AI 挑 4 處最重要的修改，修改內容是我暫填的範例。點文中的編號或下面的說明，會互相標亮。上方可以切換「AI 修改」和「原文」。</div>
+<div class="card" id="card">
+  <div class="head">
+    <div style="display:flex;align-items:center"><h3>✎ 學生作答</h3><span class="count">約 431 字</span></div>
+    <div class="legend"><span class="chip del">刪修建議</span><span class="chip add">AI 補充</span><span class="chip rw">AI 改寫</span></div>
+  </div>
+  <div class="tabs"><button class="on" onclick="mode(this,false)">AI 修改</button><button onclick="mode(this,true)">原文</button></div>
+
+  <div class="ans marked">一、政治—行政二分與新公共行政的比較
+（一）文官角色：政治—行政二分主張政治負責決定政策目的，行政負責以專業與中立的方式執行，<span class="mark" data-i="1"><del>文官應避免介入價值選擇</del><ins class="rw">文官保持政治中立，但仍可在專業範圍內提出建言</ins><span class="n rw">1</span></span>。新公共行政則認為文官不只是執行者，也應主動辨識公共問題，對社會公平負有責任<span class="mark" data-i="2"><ins class="add">，並特別關注偏遠居民、行動不便者等弱勢群體的權益</ins><span class="n add">2</span></span>。
+（二）效率：二分觀點重視在既定目標下有效率地執行。新公共行政不否定效率，但反對效率至上，認為效率要與公平、回應性一起衡量。
+（三）社會公平：傳統觀點透過一致的規則與不講人情來維持公正，新公共行政則重視不同群體實際獲得服務的機會。
+
+二、本案分析
+<span class="mark" data-i="3"><del>本案要求平日上班時間親送紙本，</del><span class="n del">3</span></span>看似人人相同，但對偏遠地區居民、輪班工作者與行動不便者，交通、請假與陪同的成本較高，造成實質上的不公平。建議蒐集收件紀錄、補件原因與報名者居住地分布，確認問題的規模。
+
+三、改善建議
+1. 開放線上或郵寄報名，並提供線上預檢，減少補件往返。
+2. 增設週末或夜間收件時段，或與偏遠地區公所合作代收。
+<span class="mark" data-i="4"><del>實施時應考量人力與經費，</del><ins class="rw">實施前應先估算所需人力、經費與資訊系統建置，並訂出清楚的作業指引，</ins><span class="n rw">4</span></span>並注意不要把負擔轉嫁給第一線人員。</div>
+
+  <div class="ans orig">一、政治—行政二分與新公共行政的比較
+（一）文官角色：政治—行政二分主張政治負責決定政策目的，行政負責以專業與中立的方式執行，文官應避免介入價值選擇。新公共行政則認為文官不只是執行者，也應主動辨識公共問題，對社會公平負有責任。
+（二）效率：二分觀點重視在既定目標下有效率地執行。新公共行政不否定效率，但反對效率至上，認為效率要與公平、回應性一起衡量。
+（三）社會公平：傳統觀點透過一致的規則與不講人情來維持公正，新公共行政則重視不同群體實際獲得服務的機會。
+
+二、本案分析
+本案要求平日上班時間親送紙本，看似人人相同，但對偏遠地區居民、輪班工作者與行動不便者，交通、請假與陪同的成本較高，造成實質上的不公平。建議蒐集收件紀錄、補件原因與報名者居住地分布，確認問題的規模。
+
+三、改善建議
+1. 開放線上或郵寄報名，並提供線上預檢，減少補件往返。
+2. 增設週末或夜間收件時段，或與偏遠地區公所合作代收。
+實施時應考量人力與經費，並注意不要把負擔轉嫁給第一線人員。</div>
+
+  <h4 class="marked">為什麼這樣改</h4>
+  <div class="reasons marked">
+    <div class="reason" data-i="1"><span class="n rw">1</span><div><p><span class="kind chip rw">改寫</span>二分觀點也不是要文官「完全不碰」價值問題，只是決定權在政治人物。寫成「避免介入」太絕對，老師會認為你對二分觀點的理解不夠精準。</p></div></div>
+    <div class="reason" data-i="2"><span class="n add">2</span><div><p><span class="kind chip add">補充</span>題目情境特別提到偏遠居民和行動不便者。在這裡點出「弱勢群體」，能讓第一段的理論直接接到本案，閱卷老師一看就知道你有扣題。</p></div></div>
+    <div class="reason" data-i="3"><span class="n del">3</span><div><p><span class="kind chip del">刪除</span>這句只是重抄題目內容。直接寫它造成的影響就好，省下的字數可以拿去寫更有分數的分析。</p></div></div>
+    <div class="reason" data-i="4"><span class="n rw">4</span><div><p><span class="kind chip rw">改寫</span>「應考量人力與經費」只說要考慮，沒說考慮什麼、怎麼做。寫出要估算哪些項目、要有作業指引，老師才看得出你的建議可行。</p></div></div>
+  </div>
+</div>
+<script>
+function mode(b,orig){document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.getElementById('card').classList.toggle('show-orig',orig)}
+document.querySelectorAll('.mark,.reason').forEach(el=>el.addEventListener('click',()=>{const i=el.dataset.i;document.querySelectorAll('.mark,.reason').forEach(x=>x.classList.toggle('hl',x.dataset.i===i))}))
+</script>
+</body></html>
