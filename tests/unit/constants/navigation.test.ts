@@ -8,7 +8,7 @@ import {
 } from '~/constants/navigation'
 
 describe('NAV_ITEMS', () => {
-  it('key 依序為契約規定的六項', () => {
+  it('key 依序為契約規定的十項', () => {
     expect(NAV_ITEMS.map((i) => i.key)).toEqual([
       'player',
       'watch-history',
@@ -16,6 +16,10 @@ describe('NAV_ITEMS', () => {
       'ai-history',
       'ai-essay',
       'learning-report',
+      'quiz-history',
+      'my-notes',
+      'feedback-history',
+      'opinions',
     ])
   })
 
@@ -38,7 +42,7 @@ describe('NAV_ITEMS', () => {
 
   it('除了 player 之外，to 以 / 開頭且等於 activePrefix', () => {
     const others = NAV_ITEMS.filter((i) => i.key !== 'player')
-    expect(others.length).toBe(5)
+    expect(others.length).toBe(9)
     for (const item of others) {
       expect(item.to.startsWith('/')).toBe(true)
       expect(item.to).toBe(item.activePrefix)
@@ -57,37 +61,44 @@ describe('「我的課程」不在導覽中', () => {
   })
 })
 
-describe('測驗紀錄、我的筆記不在導覽中', () => {
-  it('NAV_ITEMS 沒有 quiz-history、my-notes 這兩個 key', () => {
+describe('測驗紀錄、我的筆記、問題回饋、意見反映在導覽中', () => {
+  it('四個項目依序排在 learning-report 之後', () => {
     const keys = NAV_ITEMS.map((i) => i.key)
-    expect(keys).not.toContain('quiz-history')
-    expect(keys).not.toContain('my-notes')
+    const start = keys.indexOf('learning-report') + 1
+    expect(keys.slice(start, start + 4)).toEqual([
+      'quiz-history',
+      'my-notes',
+      'feedback-history',
+      'opinions',
+    ])
   })
 
-  it('NAV_ITEMS 沒有 to 為 /quiz-history 或 /my-notes 的項目', () => {
-    const targets = NAV_ITEMS.map((i) => i.to)
-    expect(targets).not.toContain('/quiz-history')
-    expect(targets).not.toContain('/my-notes')
+  it.each([
+    { key: 'quiz-history', label: '測驗紀錄', icon: 'pi pi-check-square', to: '/quiz-history' },
+    { key: 'my-notes', label: '我的筆記', icon: 'pi pi-pencil', to: '/my-notes' },
+    { key: 'feedback-history', label: '問題回饋', icon: 'pi pi-exclamation-circle', to: '/feedback-history' },
+    { key: 'opinions', label: '意見反映', icon: 'pi pi-envelope', to: '/opinions' },
+  ])('$key 項目的欄位符合契約', (expected) => {
+    expect(NAV_ITEMS.find((i) => i.key === expected.key)).toEqual({
+      ...expected,
+      activePrefix: expected.to,
+    })
   })
 })
 
 describe('STUDENT_AREA_TAB_ROUTES', () => {
-  it('每個值都是導覽項目的 to，或是導覽外保留的頁面 /quiz-history、/my-notes', () => {
+  it('每個值都是導覽項目的 to', () => {
     const targets = NAV_ITEMS.map((i) => i.to)
-    const reserved = ['/quiz-history', '/my-notes']
     const values = Object.values(STUDENT_AREA_TAB_ROUTES)
     expect(values.length).toBeGreaterThan(0)
     for (const value of values) {
-      expect([...targets, ...reserved]).toContain(value)
+      expect(targets).toContain(value)
     }
   })
 
-  it('導覽外保留的兩個值不在 NAV_ITEMS 中，且舊 tab 仍轉到這兩個路徑', () => {
-    const targets = NAV_ITEMS.map((i) => i.to)
+  it('舊 tab quiz-history、my-notes 轉到對應的導覽項目', () => {
     expect(STUDENT_AREA_TAB_ROUTES['quiz-history']).toBe('/quiz-history')
     expect(STUDENT_AREA_TAB_ROUTES['my-notes']).toBe('/my-notes')
-    expect(targets).not.toContain(STUDENT_AREA_TAB_ROUTES['quiz-history'])
-    expect(targets).not.toContain(STUDENT_AREA_TAB_ROUTES['my-notes'])
   })
 
   it('預設目的地是導覽項目之一', () => {
@@ -102,6 +113,11 @@ describe('navLabel', () => {
 
   it('ai-essay 的顯示文字為「AI申論批改」', () => {
     expect(navLabel('ai-essay')).toBe('AI申論批改')
+  })
+
+  it('feedback-history、opinions 的顯示文字為「問題回饋」「意見反映」', () => {
+    expect(navLabel('feedback-history')).toBe('問題回饋')
+    expect(navLabel('opinions')).toBe('意見反映')
   })
 
   it('找不到時回傳空字串', () => {

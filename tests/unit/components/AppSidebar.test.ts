@@ -78,9 +78,9 @@ describe('AppSidebar', () => {
 
   const navLinks = (w: VueWrapper) => w.findAll('[data-testid^="nav-"]')
 
-  it('渲染 6 個導覽項目，順序同 NAV_ITEMS', async () => {
+  it('渲染 10 個導覽項目，順序同 NAV_ITEMS', async () => {
     const { w } = await mountSidebar()
-    expect(navLinks(w)).toHaveLength(6)
+    expect(navLinks(w)).toHaveLength(10)
     expect(navLinks(w).map((l) => l.attributes('data-testid'))).toEqual(
       NAV_ITEMS.map((i) => `nav-${i.key}`),
     )
@@ -132,23 +132,34 @@ describe('AppSidebar', () => {
     },
   )
 
-  it.each(['/my-notes', '/quiz-history'])(
-    '路由為 %s（導覽外保留的頁面）時沒有任何項目有 is-active 或 aria-current',
-    async (path) => {
-      setRoute(path)
-      const { w } = await mountSidebar()
-      expect(navLinks(w)).toHaveLength(6)
-      expect(navLinks(w).filter((l) => l.classes().includes('is-active'))).toHaveLength(0)
-      expect(navLinks(w).filter((l) => l.attributes('aria-current') !== undefined)).toHaveLength(0)
-    },
-  )
-
-  it('沒有「測驗紀錄」「我的筆記」項目：沒有對應的 data-testid，文字也不含這兩個名稱', async () => {
+  it.each([
+    ['/quiz-history', 'nav-quiz-history'],
+    ['/my-notes', 'nav-my-notes'],
+    ['/feedback-history', 'nav-feedback-history'],
+    ['/opinions', 'nav-opinions'],
+  ])('路由為 %s 時只有 %s 有 is-active 與 aria-current', async (path, testid) => {
+    setRoute(path)
     const { w } = await mountSidebar()
-    expect(w.find('[data-testid="nav-quiz-history"]').exists()).toBe(false)
-    expect(w.find('[data-testid="nav-my-notes"]').exists()).toBe(false)
-    expect(w.text()).not.toContain('測驗紀錄')
-    expect(w.text()).not.toContain('我的筆記')
+    const active = navLinks(w).filter((l) => l.classes().includes('is-active'))
+    expect(active.map((l) => l.attributes('data-testid'))).toEqual([testid])
+    const withAria = navLinks(w).filter((l) => l.attributes('aria-current') === 'page')
+    expect(withAria.map((l) => l.attributes('data-testid'))).toEqual([testid])
+  })
+
+  it('渲染「測驗紀錄」「我的筆記」「問題回饋」「意見反映」，依序排在學習報告之後', async () => {
+    const { w } = await mountSidebar()
+    const ids = navLinks(w).map((l) => l.attributes('data-testid'))
+    const start = ids.indexOf('nav-learning-report') + 1
+    expect(ids.slice(start, start + 4)).toEqual([
+      'nav-quiz-history',
+      'nav-my-notes',
+      'nav-feedback-history',
+      'nav-opinions',
+    ])
+    expect(w.find('[data-testid="nav-quiz-history"]').text()).toContain('測驗紀錄')
+    expect(w.find('[data-testid="nav-my-notes"]').text()).toContain('我的筆記')
+    expect(w.find('[data-testid="nav-feedback-history"]').text()).toContain('問題回饋')
+    expect(w.find('[data-testid="nav-opinions"]').text()).toContain('意見反映')
   })
 
   it('路由為 /courses/1001/SUB-A 時 nav-player 被選中', async () => {
@@ -258,7 +269,7 @@ describe('AppSidebar', () => {
   it('點擊任一導覽項目都會 emit navigate', async () => {
     const { w } = await mountSidebar({ variant: 'drawer' })
     const links = navLinks(w)
-    expect(links).toHaveLength(6)
+    expect(links).toHaveLength(10)
     for (const [index, link] of links.entries()) {
       await link.trigger('click')
       expect(w.emitted('navigate')).toHaveLength(index + 1)
