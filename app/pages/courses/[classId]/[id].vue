@@ -45,7 +45,7 @@
               </div>
             </Transition>
             <BaseVideoPlayer
-              :key="videoPlayUrl"
+              :key="playerKey"
               ref="videoPlayerRef"
               :src="videoPlayUrl"
               :video-code="activeVideoFile"
@@ -56,6 +56,8 @@
               :active-subtitle="activeSubtitleText"
               :initial-quality="selectedQuality"
               :resume-state="qualityResumeState"
+              :link-expires-at="linkExpiresAt"
+              :refresh-link="refreshPlayLink"
               :watermark-text="authStore.user?.check || authStore.user?.name || '學員預覽'"
               @timeupdate="handleTimeUpdate"
               @ended="handleEnded"
@@ -65,6 +67,7 @@
               @exit-fake-fullscreen="isFakeFullscreen = false"
               @quality-change="handleQualityChange"
               @play-error="handlePlayError"
+              @link-removed="qualitySwitching = false"
             />
           </div>
         </PlayerToolArea>
@@ -104,6 +107,7 @@ import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 import axios from 'axios'
 import { API_TIMEOUT, withNetworkRetry } from '~/utils/apiPolicy'
+import { playLinkExpiresAt } from '~/utils/playLink'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore, isSubjectExpired } from '~/stores/course'
@@ -131,6 +135,9 @@ const activeVideoFile = ref('')
 const videoPlayUrl = ref('')
 const videoPlayUrlHD = ref('') // HD 畫質播放網址
 const videoPlayUrlSD = ref('') // SD 畫質播放網址
+const linkExpiresAt = ref<number | null>(null) // 目前連結在裝置時鐘上的到期時間（毫秒）
+const playerKey = ref(0) // 換課、換畫質時改變以重建播放器；只換連結時不變，沿用同一個 video 元素
+let playerVideoFile = '' // 播放器正在播的影片；換課失敗時與 activeVideoFile 不同
 const selectedQuality = ref<'HD' | 'SD'>('HD') // 使用者選擇的畫質
 const hasTriedFallback = ref(false) // 防止畫質 fallback 無窮迴圈
 const courseTitle = ref('') // 課程科目名稱
@@ -312,8 +319,13 @@ const fetchVideoList = async () => { // 須改在 pinia 管理
  * 第一階段：gen-link → 取得 gen_path
  * 第二階段：當前網域 + gen_path → 取得 play_url (HD) 與 play_url_sd (SD)
  * 回傳 { hd, sd } 兩組完整播放路徑；若 API 未提供該畫質則為空字串
+ * expiresAt 是這批連結在裝置時鐘上的到期時間
+ * quiet 時 404 不顯示提示，由呼叫端處理
  */
-const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: string }> => {
+const fetchVideoPlayUrl = async (
+  videoFile: string,
+  { quiet = false }: { quiet?: boolean } = {},
+): Promise<{ hd: string; sd: string; expiresAt: number | null }> => {
   const siteId = currentSiteId.value
 
   // 第一階段：取得 gen_path
@@ -338,7 +350,7 @@ const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: s
     genPath = data.gen_path || ''
   } catch (error: any) {
     // 處理 HTTP 網路錯誤 (例如 404)
-    if (error.response?.status === 404) {
+    if (error.response?.status === 404 && !quiet) {
       const errorCode = error.response?.data?.error_code
       toast.add({
         severity: 'warn',
@@ -373,7 +385,37 @@ const fetchVideoPlayUrl = async (videoFile: string): Promise<{ hd: string; sd: s
     ? `${currentSiteDomain.value}${playUrlRes.data.play_url_sd}`
     : ''
 
-  return { hd: hdUrl, sd: sdUrl }
+  const serverDate = playUrlRes.headers?.date as string | undefined
+  return {
+    hd: hdUrl,
+    sd: sdUrl,
+    expiresAt: playLinkExpiresAt(playUrlRes.data.play_url, serverDate, Date.now()),
+  }
+}
+
+// 換課或換畫質：重建播放器並載入新網址
+const rebuildPlayer = (url: string) => {
+  videoPlayUrl.value = url
+  playerKey.value++
+}
+
+/**
+ * 換新目前影片的播放連結，由播放器在連結快到期或閒置太久時呼叫
+ * 只換網址、不重建播放器；失敗時把錯誤交給播放器，由它決定重試或提示學員
+ */
+const refreshPlayLink = async () => {
+  if (isSwitchingVideo.value) return
+  if (!playerVideoFile) throw new Error('播放器沒有影片，無法換連結')
+
+  const keyBefore = playerKey.value
+  const urls = await fetchVideoPlayUrl(playerVideoFile, { quiet: true })
+  // 等待期間換了課或畫質：播放器已重建，這批連結不再適用
+  if (isSwitchingVideo.value || playerKey.value !== keyBefore) return
+
+  videoPlayUrlHD.value = urls.hd
+  videoPlayUrlSD.value = urls.sd
+  linkExpiresAt.value = urls.expiresAt
+  videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
 }
 
 /**
@@ -567,8 +609,10 @@ const initPage = async () => {
       const urls = await fetchVideoPlayUrl(activeVideoFile.value)
       videoPlayUrlHD.value = urls.hd
       videoPlayUrlSD.value = urls.sd
+      linkExpiresAt.value = urls.expiresAt
       qualityResumeState.value = null
-      videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
+      playerVideoFile = activeVideoFile.value
+      rebuildPlayer(resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value))
 
       // 播放網址取得成功後，才於背景載入字幕與播放進度，失敗時略過，不阻擋播放
       loadSubtitles(activeVideoFile.value)
@@ -624,11 +668,13 @@ const handleVideoSwitch = async (videoFileId: string) => {
       const urls = await fetchVideoPlayUrl(videoFileId)
       videoPlayUrlHD.value = urls.hd
       videoPlayUrlSD.value = urls.sd
+      linkExpiresAt.value = urls.expiresAt
       // 等待播放網址期間，舊播放器仍可能因切換畫質而寫入接續紀錄，或因播放失敗觸發自動切換；新課堂不得沿用
       qualityResumeState.value = null
       hasTriedFallback.value = false
       videoUnavailable.value = false
-      videoPlayUrl.value = resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value)
+      playerVideoFile = videoFileId
+      rebuildPlayer(resolvePlayUrl(urls.hd, urls.sd, selectedQuality.value))
 
       // 背景載入該影片的字幕，不阻擋播放
       loadSubtitles(videoFileId)
@@ -718,12 +764,15 @@ const handleQualityChange = (quality: 'HD' | 'SD') => {
   hasTriedFallback.value = false // 手動切換時重置 fallback 狀態
   videoUnavailable.value = false
 
+  // 連結已過舊就不能交給新播放器；換新時會依 selectedQuality 一併換畫質
+  if (videoPlayerRef.value?.refreshIfStale?.()) return
+
   try {
     const newUrl = resolvePlayUrl(videoPlayUrlHD.value, videoPlayUrlSD.value, quality)
     if (newUrl !== videoPlayUrl.value) {
       qualitySwitching.value = true // 顯示切換中遮罩
       qualityResumeState.value = videoPlayerRef.value?.getPlaybackState?.() ?? null
-      videoPlayUrl.value = newUrl
+      rebuildPlayer(newUrl)
     }
   } catch (err: any) {
     console.error('畫質切換失敗:', err)
@@ -777,7 +826,7 @@ const handlePlayError = () => {
   videoUnavailable.value = false
   qualitySwitching.value = true // 顯示切換中遮罩
   qualityResumeState.value = videoPlayerRef.value?.getPlaybackState?.() ?? null
-  videoPlayUrl.value = alternateUrl
+  rebuildPlayer(alternateUrl)
 
   toast.add({
     severity: 'warn',
