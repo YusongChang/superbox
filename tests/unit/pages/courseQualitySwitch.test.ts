@@ -9,7 +9,10 @@ const h = vi.hoisted(() => ({
   // 每建立一個 BaseVideoPlayer 替身就記錄一筆
   players: [] as Array<{ uid: number, getPlaybackState: ReturnType<typeof vi.fn> }>,
   // 下一次 getPlaybackState() 的回傳值
-  nextState: { time: 0, playing: false } as { time: number, playing: boolean } | null
+  nextState: { time: 0, playing: false } as { time: number, playing: boolean } | null,
+  toastAdd: vi.fn(),
+  // 下一次 refreshIfStale() 的回傳值：播放器認為連結是否已過舊
+  linkStale: false
 }))
 
 vi.mock('~/components/player/BaseVideoPlayer.vue', async () => {
@@ -19,13 +22,15 @@ vi.mock('~/components/player/BaseVideoPlayer.vue', async () => {
       name: 'BaseVideoPlayer',
       props: {
         src: { type: String, default: '' },
-        resumeState: { type: Object, default: null }
+        resumeState: { type: Object, default: null },
+        linkExpiresAt: { type: Number, default: null },
+        refreshLink: { type: Function, default: null }
       },
       emits: ['quality-change', 'play-error', 'loadedmetadata', 'timeupdate', 'ended'],
       setup(_props, { expose }) {
         const getPlaybackState = vi.fn(() => (h.nextState ? { ...h.nextState } : null))
         h.players.push({ uid: h.players.length, getPlaybackState })
-        expose({ getPlaybackState, pause: vi.fn(), seek: vi.fn() })
+        expose({ getPlaybackState, pause: vi.fn(), seek: vi.fn(), refreshIfStale: () => h.linkStale })
         return () => vh('div', { class: 'player-stub' })
       }
     })
@@ -94,7 +99,7 @@ vi.mock('~/composables/useProgressCache', () => ({
 
 vi.mock('primevue/usetoast', async (importOriginal) => {
   const actual = await importOriginal<any>()
-  return { ...actual, useToast: () => ({ add: vi.fn() }) }
+  return { ...actual, useToast: () => ({ add: h.toastAdd }) }
 })
 
 // 同一堂課兩種畫質；第二堂課供切換課程使用
@@ -376,6 +381,327 @@ describe('課程播放頁 - 畫質切換傳遞播放狀態給重建的播放器�
         await flushPromises()
         wrapper.unmount()
       }
+    })
+  })
+
+  describe('連結換新', () => {
+    const SIX_HOURS_SECONDS = 6 * 60 * 60
+    let genCount = 0
+    let held: Promise<void> | null = null
+
+    // 每次取連結都發新的 unique_id；伺服器時鐘比裝置快 1 小時，驗證到期時間以伺服器為準
+    const serverNow = () => Date.now() + 60 * 60 * 1000
+
+    beforeEach(() => {
+      genCount = 0
+      held = null
+      h.linkStale = false
+      h.toastAdd.mockClear()
+      axiosGet.mockImplementation(async (url: string) => {
+        const file = url.endsWith('/gen/V2') ? 'V2' : 'V1'
+        const n = ++genCount
+        const exp = Math.floor(serverNow() / 1000) + SIX_HOURS_SECONDS
+        const headers = { date: new Date(serverNow()).toUTCString() }
+        if (held) await held
+        const query = `lesson=${file}&unique_id=u${n}&exp=${exp}`
+        return {
+          headers,
+          data: {
+            error_code: 0,
+            play_url: `/backend/check.php?${query}`,
+            play_url_sd: `/backend/check.php?${query}&sd=1`
+          }
+        }
+      })
+    })
+
+    const genLinkCalls = () => postMock.mock.calls.filter(c => c[0] === '/vod/gen-link').length
+    const refresh = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
+      (player(wrapper).props('refreshLink') as () => Promise<void>)()
+
+    it('初次載入：把換算成裝置時間的到期時間交給播放器', async () => {
+      const wrapper = await mountPage()
+      const expected = Date.now() + SIX_HOURS_SECONDS * 1000
+
+      expect(Math.abs((player(wrapper).props('linkExpiresAt') as number) - expected)).toBeLessThan(5000)
+      wrapper.unmount()
+    })
+
+    it('換連結：重新取連結，同一個播放器收到新網址與新到期時間，不重建', async () => {
+      const wrapper = await mountPage()
+      const countBefore = h.players.length
+      const oldSrc = player(wrapper).props('src') as string
+      const gensBefore = genLinkCalls()
+
+      await refresh(wrapper)
+      await flushPromises()
+
+      expect(genLinkCalls()).toBe(gensBefore + 1)
+      expect(h.players.length).toBe(countBefore)
+      const p = player(wrapper)
+      expect(p.props('src')).not.toBe(oldSrc)
+      expect(p.props('src')).toContain(`unique_id=u${genCount}`)
+      expect(p.props('linkExpiresAt')).toBeGreaterThan(Date.now())
+      wrapper.unmount()
+    })
+
+    it('換連結：維持目前的畫質', async () => {
+      const wrapper = await mountPage()
+      const wasSd = (player(wrapper).props('src') as string).includes('sd=1')
+
+      await refresh(wrapper)
+      await flushPromises()
+
+      expect((player(wrapper).props('src') as string).includes('sd=1')).toBe(wasSd)
+      wrapper.unmount()
+    })
+
+    it('換連結後：換畫質用的也是新連結', async () => {
+      const wrapper = await mountPage()
+      const wasSd = (player(wrapper).props('src') as string).includes('sd=1')
+
+      await refresh(wrapper)
+      await flushPromises()
+      player(wrapper).vm.$emit('quality-change', wasSd ? 'HD' : 'SD')
+      await flushPromises()
+
+      expect(player(wrapper).props('src')).toContain(`unique_id=u${genCount}`)
+      wrapper.unmount()
+    })
+
+    it('換連結不重置自動切換畫質的次數：出錯會先換連結，重置的話壞掉的影片會無限重試', async () => {
+      const wrapper = await mountPage()
+      player(wrapper).vm.$emit('play-error')
+      await flushPromises()
+
+      await refresh(wrapper)
+      await flushPromises()
+      const countBefore = h.players.length
+      player(wrapper).vm.$emit('play-error')
+      await flushPromises()
+
+      expect(h.players.length).toBe(countBefore)
+      wrapper.unmount()
+    })
+
+    it('自動切換畫質後播放器拿掉過期連結：收起切換中遮罩，學員才點得到播放鈕', async () => {
+      const wrapper = await mountPage()
+      player(wrapper).vm.$emit('play-error')
+      await flushPromises()
+      expect(wrapper.find('.quality-switching-overlay').exists()).toBe(true)
+
+      player(wrapper).vm.$emit('link-removed')
+      await flushPromises()
+
+      expect(wrapper.find('.quality-switching-overlay').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('換連結後：播放器拿到新連結的到期時間，否則會一直覺得連結快到期而不斷重取', async () => {
+      const wrapper = await mountPage()
+      const before = player(wrapper).props('linkExpiresAt') as number
+      const oneHourLater = Date.now() + 60 * 60 * 1000
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(oneHourLater)
+
+      await refresh(wrapper)
+      await flushPromises()
+      clock.mockRestore()
+
+      expect(player(wrapper).props('linkExpiresAt')).toBeGreaterThanOrEqual(before + 60 * 60 * 1000)
+      wrapper.unmount()
+    })
+
+    it('一開始就取不到連結，播放器沒有影片：不送空檔名的請求，回報失敗', async () => {
+      const original = postMock.getMockImplementation()!
+      postMock.mockImplementation(async (url: string, body: any) => {
+        if (url === '/vod/gen-link') {
+          throw Object.assign(new Error('server error'), { response: { status: 500 } })
+        }
+        return original(url, body)
+      })
+      const wrapper = await mountPage()
+      postMock.mockClear()
+
+      await expect(refresh(wrapper)).rejects.toThrow()
+
+      expect(postMock.mock.calls.filter(([url]: any[]) => url === '/vod/gen-link')).toEqual([])
+      wrapper.unmount()
+    })
+
+    it('連結已過舊時換畫質：不用舊連結重建播放器，換新時一併套用新畫質', async () => {
+      const wrapper = await mountPage()
+      const src = player(wrapper).props('src') as string
+      const wasSd = src.includes('sd=1')
+      const countBefore = h.players.length
+      h.linkStale = true
+
+      player(wrapper).vm.$emit('quality-change', wasSd ? 'HD' : 'SD')
+      await flushPromises()
+      expect(h.players.length).toBe(countBefore)
+      expect(player(wrapper).props('src')).toBe(src)
+
+      await refresh(wrapper)
+      await flushPromises()
+
+      expect(h.players.length).toBe(countBefore)
+      const newSrc = player(wrapper).props('src') as string
+      expect(newSrc).toContain(`unique_id=u${genCount}`)
+      expect(newSrc.includes('sd=1')).toBe(!wasSd)
+      wrapper.unmount()
+    })
+
+    it('取連結途中切到另一畫質又切回來：播放器已重建過，丟棄回來的連結', async () => {
+      const wrapper = await mountPage()
+      const wasSd = (player(wrapper).props('src') as string).includes('sd=1')
+      let release!: () => void
+      held = new Promise<void>((resolve) => { release = resolve })
+
+      const refreshing = refresh(wrapper)
+      await flushPromises()
+
+      player(wrapper).vm.$emit('quality-change', wasSd ? 'HD' : 'SD')
+      await flushPromises()
+      player(wrapper).vm.$emit('quality-change', wasSd ? 'SD' : 'HD')
+      await flushPromises()
+      const rebuiltSrc = player(wrapper).props('src') as string
+
+      release()
+      await refreshing
+      await flushPromises()
+
+      expect(player(wrapper).props('src')).toBe(rebuiltSrc)
+      wrapper.unmount()
+    })
+
+    it('換課失敗後換連結：取的仍是播放器正在播的那堂課', async () => {
+      const wrapper = await mountPage()
+      const src = player(wrapper).props('src') as string
+      const shownFile = src.includes('lesson=V1') ? 'V1' : 'V2'
+      const otherFile = shownFile === 'V1' ? 'V2' : 'V1'
+      const original = postMock.getMockImplementation()!
+      postMock.mockImplementation(async (url: string, body: any) => {
+        if (url === '/vod/gen-link' && body.file === otherFile) {
+          throw Object.assign(new Error('server error'), { response: { status: 500 } })
+        }
+        return original(url, body)
+      })
+
+      wrapper.findComponent({ name: 'CourseStructure' }).vm.$emit('navigate', otherFile)
+      await flushPromises()
+      await flushPromises()
+      expect(player(wrapper).props('src')).toBe(src)
+
+      await refresh(wrapper)
+      await flushPromises()
+
+      const newSrc = player(wrapper).props('src') as string
+      expect(newSrc).not.toBe(src)
+      expect(newSrc).toContain(`lesson=${shownFile}`)
+      wrapper.unmount()
+    })
+
+    it('正在換課：不替舊播放器取連結', async () => {
+      const wrapper = await mountPage()
+      const src = player(wrapper).props('src') as string
+      const newFile = src.includes('lesson=V1') ? 'V2' : 'V1'
+      let release!: () => void
+      held = new Promise<void>((resolve) => { release = resolve })
+
+      wrapper.findComponent({ name: 'CourseStructure' }).vm.$emit('navigate', newFile)
+      await flushPromises()
+      const gensBefore = genLinkCalls()
+
+      await refresh(wrapper)
+      await flushPromises()
+
+      expect(genLinkCalls()).toBe(gensBefore)
+      expect(player(wrapper).props('src')).toBe(src)
+
+      release()
+      await flushPromises()
+      await flushPromises()
+      wrapper.unmount()
+    })
+
+    it('取連結途中換了課：丟棄回來的舊課連結', async () => {
+      const wrapper = await mountPage()
+      const src = player(wrapper).props('src') as string
+      const oldFile = src.includes('lesson=V1') ? 'V1' : 'V2'
+      const newFile = oldFile === 'V1' ? 'V2' : 'V1'
+      let release!: () => void
+      held = new Promise<void>((resolve) => { release = resolve })
+
+      const refreshing = refresh(wrapper)
+      await flushPromises()
+      held = null
+
+      wrapper.findComponent({ name: 'CourseStructure' }).vm.$emit('navigate', newFile)
+      await flushPromises()
+      await flushPromises()
+      const newSrc = player(wrapper).props('src') as string
+      expect(newSrc).toContain(`lesson=${newFile}`)
+
+      release()
+      await refreshing
+      await flushPromises()
+
+      expect(player(wrapper).props('src')).toBe(newSrc)
+      wrapper.unmount()
+    })
+
+    it('取連結途中換了畫質：丟棄回來的連結，新播放器不被換掉網址', async () => {
+      const wrapper = await mountPage()
+      const wasSd = (player(wrapper).props('src') as string).includes('sd=1')
+      let release!: () => void
+      held = new Promise<void>((resolve) => { release = resolve })
+
+      const refreshing = refresh(wrapper)
+      await flushPromises()
+
+      player(wrapper).vm.$emit('quality-change', wasSd ? 'HD' : 'SD')
+      await flushPromises()
+      const rebuiltSrc = player(wrapper).props('src') as string
+
+      release()
+      await refreshing
+      await flushPromises()
+
+      expect(player(wrapper).props('src')).toBe(rebuiltSrc)
+      wrapper.unmount()
+    })
+
+    it('取連結失敗：把錯誤交給播放器，不顯示未上架提示、不動目前的網址', async () => {
+      const wrapper = await mountPage()
+      const src = player(wrapper).props('src') as string
+      h.toastAdd.mockClear()
+      axiosGet.mockImplementation(async () => {
+        throw Object.assign(new Error('not found'), { response: { status: 404, data: { error_code: 5 } } })
+      })
+
+      await expect(refresh(wrapper)).rejects.toThrow()
+      await flushPromises()
+
+      expect(h.toastAdd).not.toHaveBeenCalled()
+      expect(player(wrapper).props('src')).toBe(src)
+      wrapper.unmount()
+    })
+
+    it('gen-link 回 404：把錯誤交給播放器，不顯示未上架提示', async () => {
+      const wrapper = await mountPage()
+      h.toastAdd.mockClear()
+      const original = postMock.getMockImplementation()!
+      postMock.mockImplementation(async (url: string, body: any) => {
+        if (url === '/vod/gen-link') {
+          throw Object.assign(new Error('not found'), { response: { status: 404, data: { error_code: 5 } } })
+        }
+        return original(url, body)
+      })
+
+      await expect(refresh(wrapper)).rejects.toThrow()
+      await flushPromises()
+
+      expect(h.toastAdd).not.toHaveBeenCalled()
+      wrapper.unmount()
     })
   })
 })

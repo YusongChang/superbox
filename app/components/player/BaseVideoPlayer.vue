@@ -505,6 +505,7 @@ import type Player from 'video.js/dist/types/player'
 import { useToast } from 'primevue/usetoast'
 import { useSubtitles } from '~/composables/useSubtitles'
 import { useBackendApi } from '~/composables/useBackendApi'
+import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
 import {
   inspectWatermark,
@@ -531,9 +532,12 @@ const props = defineProps<{
   courseName?: string // 相容傳入之課程名稱
   courseSeq?: number | string // 選課序
   resumeState?: { time: number, playing: boolean } | null // 畫質切換時由父層傳入、供新播放器接續的進度與播放狀態
+  linkExpiresAt?: number | null // 目前連結在裝置時鐘上的到期時間（毫秒），null 為未知
+  refreshLink?: () => Promise<void> // 取得新連結並更新 src 與 linkExpiresAt；失敗時 reject
 }>()
 
 const emit = defineEmits([
+  'link-removed',
   'timeupdate',
   'ended',
   'loadedmetadata',
@@ -1268,8 +1272,31 @@ onMounted(() => {
       playerResizeObserver.observe(playerRootEl, { box: 'border-box' })
     }
 
+    if (props.refreshLink) {
+      // 控制列、大播放鈕與快捷鍵都呼叫 player.play()，在這裡攔下才能搶在 video 元素之前換連結
+      const startPlayback = player.play.bind(player)
+      player.play = () => (isLinkStale() ? requestNewLink(true).then(() => undefined) : startPlayback())
+      linkCheckTimer = setInterval(checkLinkOnTimer, LINK_CHECK_INTERVAL_MS)
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
+
+    player.on('play', () => {
+      // 耳機、鎖定畫面的播放不經過 player.play()，要在這裡補攔
+      if (isLinkStale()) {
+        player?.pause()
+        void requestNewLink(true)
+        return
+      }
+      idleSince = null
+    })
+    player.on(['pause', 'ended'], () => {
+      idleSince ??= Date.now()
+    })
+    player.on('seeking', refreshIfStale)
+
     player.on('timeupdate', () => {
-      emit('timeupdate', player?.currentTime())
+      // 等待接續時元素的時間會是 0，頁面拿來存進度就會把真正的進度丟掉
+      emit('timeupdate', pendingResume?.time ?? player?.currentTime())
       checkWatermarkWatchdog()
     })
 
@@ -1326,13 +1353,15 @@ onMounted(() => {
     player.on('error', () => {
       const error = player?.error()
       if (!error) return
-      // MediaError.MEDIA_ERR_NETWORK === 2
-      if (error.code === 2) {
-        handleNetworkError()
-      } else {
-        // 非網路錯誤（解碼失敗、格式不支援等），直接通知父層嘗試其他畫質
-        emit('play-error')
+      // 連結可能已失效（到期，或 session 先被清掉），重試同一條或切到同批的另一畫質都不會成功，先換一次新連結
+      if (props.refreshLink && (isLinkExpired() || Date.now() - errorRefreshAt >= ERROR_REFRESH_INTERVAL_MS)) {
+        errorRefreshAt = Date.now()
+        void requestNewLink(false).then((refreshed) => {
+          if (!refreshed && !isUnmounted && player?.error()) handleMediaError(error.code)
+        })
+        return
       }
+      handleMediaError(error.code)
     })
 
     // 字幕字體大小：直接使用使用者選擇的 subtitleCustomFontSize
@@ -1493,6 +1522,12 @@ const handleNetworkError = () => {
   networkRetryTimeout = setTimeout(() => {
     if (!player) return
 
+    // 等待期間連結到期了，不再重新載入舊連結
+    if (isLinkExpired()) {
+      void requestNewLink(false)
+      return
+    }
+
     // 記住當前播放位置以便重連後恢復
     const currentTime = player.currentTime() ?? 0
 
@@ -1533,16 +1568,159 @@ const cleanUpNetworkRetry = () => {
   }
 }
 
+const handleMediaError = (code?: number) => {
+  // MediaError.MEDIA_ERR_NETWORK === 2
+  if (code === 2) {
+    handleNetworkError()
+  } else {
+    // 非網路錯誤（解碼失敗、格式不支援等），直接通知父層嘗試其他畫質
+    emit('play-error')
+  }
+}
+
+/**
+ * 播放連結換新：連結快到期或閒置太久時先換，不讓瀏覽器碰到過期連結。
+ * Safari 碰到過期連結會每分鐘重試數千次，頁面也不一定收得到 error，所以不能等出錯才處理。
+ * 只換 src、沿用同一個 video 元素，才不會跳出全螢幕；iOS 上播放過的元素也不會失去播放許可。
+ */
+let idleSince: number | null = Date.now() // 開始閒置（暫停或還沒播放）的時間，播放中為 null
+let linkRefresh: Promise<boolean> | null = null // 進行中的換新，同一時間只會有一個
+let playAfterLinkRefresh = false // 換好連結後要開始播放（學員已按下播放）
+let errorRefreshAt = -Infinity // 上次因出錯而換連結的時間
+let linkCheckTimer: ReturnType<typeof setInterval> | null = null
+
+const isLinkExpired = () => props.linkExpiresAt != null && Date.now() >= props.linkExpiresAt
+
+// 已播完的影片重新載入後不再是結束狀態，接續片尾會不播放，所以要從頭開始
+const resumeTimeOf = (state: { time: number }) => (player?.ended() ? 0 : state.time)
+
+const isLinkStale = () =>
+  !!props.refreshLink
+  && isPlayLinkStale({ expiresAt: props.linkExpiresAt ?? null, idleSince, now: Date.now() })
+
+// 拿掉過期連結並記住進度，之後按播放時 player.play() 會先取新連結再接續
+const stopUsingExpiredLink = () => {
+  const videoEl = player?.tech?.({ IWillNotUseThisInPlugins: true })?.el() as HTMLVideoElement | undefined
+  const state = getPlaybackState()
+  if (!player || !state || !videoEl?.hasAttribute('src')) return
+  pendingResume = { time: resumeTimeOf(state), playing: false }
+  emit('link-removed')
+
+  // 出錯畫面與重新連線遮罩會藏起播放鈕
+  cleanUpNetworkRetry()
+  isNetworkReconnecting.value = false
+  networkRetryCount.value = 0
+  if (player.error()) player.error(null as any)
+
+  const removeLink = () => {
+    videoEl.removeAttribute('src')
+    videoEl.load()
+    player?.hasStarted(false) // load() 後控制列的時間會歸零，改顯示中央的大播放鈕
+  }
+  // load() 會丟棄還沒送出的 pause 事件，Video.js 會以為還在播放而藏起控制列，所以要等暫停完成
+  if (player.paused()) {
+    removeLink()
+  } else {
+    player.one('pause', removeLink)
+    player.pause()
+  }
+}
+
+const handleLinkRefreshFailed = () => {
+  const expired = isLinkExpired()
+  // 連結還能用，學員也沒有在等：之後再試，不打擾學員
+  if (!expired && !playAfterLinkRefresh) return
+
+  if (expired) stopUsingExpiredLink()
+  toast.add({
+    severity: 'warn',
+    summary: '無法更新播放連結',
+    detail: '請確認網路連線後，再按一次播放。',
+    life: 5000
+  })
+}
+
+const fetchNewLink = async (): Promise<boolean> => {
+  try {
+    await props.refreshLink?.()
+    await nextTick() // 等 src 的 watcher 執行，它要讀 linkRefresh 與 playAfterLinkRefresh
+    return true
+  } catch (err) {
+    console.error('更新播放連結失敗:', err)
+    if (!isUnmounted) handleLinkRefreshFailed()
+    return false
+  } finally {
+    // iOS 上沒有手勢的元素可能不會載入媒體，不能等 canplay 才收，否則讀取圖示會一直轉
+    if (!isUnmounted) player?.removeClass('vjs-waiting')
+    linkRefresh = null
+    playAfterLinkRefresh = false
+  }
+}
+
+const requestNewLink = (playAfter: boolean) => {
+  playAfterLinkRefresh ||= playAfter
+  if (playAfter) player?.addClass('vjs-waiting')
+  linkRefresh ??= fetchNewLink()
+  return linkRefresh
+}
+
+const refreshIfStale = () => {
+  if (!isLinkStale()) return false
+  void requestNewLink(false)
+  return true
+}
+
+// 卡住緩衝時沒有 timeupdate、暫停時沒有任何事件，所以不能只靠媒體事件檢查
+const checkLinkOnTimer = () => {
+  if (!player) return
+  if (!player.paused()) {
+    refreshIfStale()
+  } else if (isLinkExpired()) {
+    // 暫停中不取新連結，頁面開著不會一直發請求；等學員回來再取
+    stopUsingExpiredLink()
+  }
+}
+
+const handleVisibilityChange = () => {
+  if (!document.hidden) refreshIfStale()
+}
+
+// 只換連結時，接續目前的進度、速度與畫面狀態（換 src 會讓元素回到暫停、速度回到預設，且不送 pause 事件）
+const keepPlaybackAcrossLinkSwap = () => {
+  if (!player) return
+  const state = getPlaybackState()
+  if (state) {
+    pendingResume = {
+      time: resumeTimeOf(state),
+      playing: state.playing || playAfterLinkRefresh
+    }
+  }
+  // 之後的 play() 可能被瀏覽器擋下，控制列的按鈕只聽 pause 事件，要補送才會顯示成可以按播放
+  player.trigger('pause')
+  idleSince = Date.now()
+
+  player.one('loadedmetadata', () => player?.playbackRate(currentPlaybackRate.value))
+  // 暫停中的 loadstart 會讓 Video.js 回到尚未開始的畫面，大播放鈕會蓋在畫面上
+  const started = player.hasClass('vjs-has-started')
+  player.one(['loadstart', 'loadedmetadata'], () => {
+    if (started) player?.hasStarted(true)
+  })
+}
+
 const pause = () => {
   if (player) {
     player.pause()
   }
+  // 換連結途中要求暫停（例如跳到筆記）：換好後不自動播放
+  playAfterLinkRefresh = false
+  if (pendingResume) pendingResume.playing = false
 }
 
 const seek = (time: number) => {
   if (player) {
     player.currentTime(time)
   }
+  if (pendingResume) pendingResume.time = time
 }
 
 // 取得目前播放進度與狀態（尚未套用待接續進度時，回傳該待接續紀錄）
@@ -1555,7 +1733,8 @@ const getPlaybackState = (): { time: number, playing: boolean } | null => {
 defineExpose({
   pause,
   seek,
-  getPlaybackState
+  getPlaybackState,
+  refreshIfStale
 })
 
 onUnmounted(() => {
@@ -1563,6 +1742,8 @@ onUnmounted(() => {
   window.removeEventListener('resize', checkMobileAndOrientation)
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('click', handleGlobalClick)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  if (linkCheckTimer) clearInterval(linkCheckTimer)
   portraitMediaQuery?.removeEventListener('change', handleMediaChange)
   mobileMediaQuery?.removeEventListener('change', handleMediaChange)
   // 離開播放器時恢復全域 touch-action 為預設值
@@ -1589,6 +1770,10 @@ onUnmounted(() => {
 
 watch(() => props.src, (newSrc: string) => {
   if (player) {
+    // 換課與換畫質由頁面重建播放器，只有換連結會在同一個實例走到這裡
+    const isSwappingLink = linkRefresh !== null
+    if (isSwappingLink) keepPlaybackAcrossLinkSwap()
+
     // 切換影片來源時，清除網路重連狀態
     cleanUpNetworkRetry()
     isNetworkReconnecting.value = false
@@ -1599,7 +1784,8 @@ watch(() => props.src, (newSrc: string) => {
       player.error(null as any)
     }
     player.src({ src: newSrc, type: newSrc.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4' })
-    player.load() // 確保載入新來源並重置播放器內部狀態
+    // src 要 1 毫秒後才生效，load() 會先用舊網址重新載入；換連結時絕不能再碰舊連結，src 生效後本來就會載入
+    if (!isSwappingLink) player.load() // 確保載入新來源並重置播放器內部狀態
   }
 })
 
