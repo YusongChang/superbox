@@ -519,6 +519,7 @@ import { useToast } from 'primevue/usetoast'
 import { useSubtitles } from '~/composables/useSubtitles'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
+import { installKeyTokenHooks } from '~/utils/hlsKeyToken'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
 import {
   inspectWatermark,
@@ -1335,6 +1336,8 @@ onMounted(() => {
   window.addEventListener('click', handleGlobalClick)
 
   if (videoPlayer.value) {
+    // 切片金鑰要帶清單回應給的一次性 token（見 utils/hlsKeyToken.ts）
+    installKeyTokenHooks((videojs as unknown as { Vhs?: Parameters<typeof installKeyTokenHooks>[0] }).Vhs)
     player = videojs(videoPlayer.value, {
       controls: true,
       playbackRates: [0.75, 1, 1.25, 1.5, 1.75, 2],
