@@ -15,6 +15,8 @@ import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
  * Video.js 以最小替身取代（作法同其他 BaseVideoPlayer*.test.ts）。
  */
 const h = vi.hoisted(() => {
+  const progressControl = { name: 'progressControl' }
+  const defer = vi.fn()
   const createFake = () => {
     const rootEl = document.createElement('div')
     rootEl.className = 'video-js'
@@ -27,6 +29,7 @@ const h = vi.hoisted(() => {
     return {
       el: () => rootEl,
       getChild: vi.fn((name: string) => (name === 'controlBar' ? { el: () => controlBarEl } : null)),
+      getDescendant: vi.fn((...names: string[]): any => (names.join('/') === 'ControlBar/ProgressControl' ? progressControl : null)),
       currentTime: vi.fn(() => 0),
       paused: vi.fn(() => true),
       ended: vi.fn(() => false),
@@ -55,8 +58,10 @@ const h = vi.hoisted(() => {
       trigger: vi.fn(),
     }
   }
-  return { createFake }
+  return { createFake, progressControl, defer }
 })
+
+vi.mock('~/utils/seekBarDrag', () => ({ deferSeekWhileDragging: h.defer }))
 
 vi.mock('video.js', () => ({
   default: Object.assign(
@@ -163,6 +168,11 @@ describe('BaseVideoPlayer - 下載防護', () => {
 
     it('要求 VHS 快取金鑰', () => {
       expect(playerOptions().html5?.vhs?.cacheEncryptionKeys).toBe(true)
+    })
+
+    it('拖曳進度條時放開才跳轉：拖曳中重畫進度條，並套用到這個播放器的進度列', async () => {
+      expect(playerOptions().enableSmoothSeeking).toBe(true)
+      await vi.waitFor(() => expect(h.defer).toHaveBeenCalledWith(h.progressControl))
     })
 
     it('在 VHS 掛上金鑰 token 的 hook，清單回應的 token 會進到金鑰請求', () => {
