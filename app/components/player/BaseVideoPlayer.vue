@@ -1,7 +1,14 @@
 <template>
-  <div class="video-wrapper">
+  <div class="video-wrapper" @contextmenu="handlePlayerContextMenu">
     <div data-vjs-player class="relative-container">
-      <video ref="videoPlayer" class="video-js vjs-big-play-centered vjs-fluid" playsinline webkit-playsinline />
+      <video
+        ref="videoPlayer"
+        class="video-js vjs-big-play-centered vjs-fluid"
+        playsinline
+        webkit-playsinline
+        controlslist="nodownload"
+        disablepictureinpicture
+      />
 
       <!-- Custom Overlays - Teleported into Video.js player for Fullscreen compatibility -->
       <Teleport v-if="isPlayerReady" to=".video-js">
@@ -550,6 +557,19 @@ const emit = defineEmits([
 ])
 
 const videoPlayer = ref<HTMLVideoElement | null>(null)
+
+// 封鎖播放器上的右鍵選單（避免原生「下載」「複製影片位址」「子母畫面」等選項）；
+// 輸入欄位（字幕回報表單、字體大小滑桿等）需保留原生選單以便貼上
+const handlePlayerContextMenu = (event: MouseEvent) => {
+  const target = event.target
+  if (
+    target instanceof Element &&
+    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+  ) {
+    return
+  }
+  event.preventDefault()
+}
 let player: Player | null = null
 const isPlayerReady = ref(false)
 const subtitleFontSize = ref(22) // 字幕 font size
@@ -1241,7 +1261,9 @@ onMounted(() => {
       poster: props.poster,
       html5: {
         vhs: {
-          overrideNative: false // 在支援的瀏覽器上優先使用原生硬體解碼
+          // 不設 overrideNative：Chrome 156 起自稱會播 HLS，保留原生會把簽章網址直接交給 <video>，
+          // 右鍵「複製影片位址」就拿得到。VHS 預設 Safari 與 iOS 走原生，其他瀏覽器走 MSE（位址是 blob:）。
+          cacheEncryptionKeys: true // 不設的話 VHS 每抓一段就重抓一次金鑰
         }
       }
     }, () => {
@@ -3151,5 +3173,9 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
     width: 100%;
     text-align: center;
   }
+}
+/* iOS 長按影片時不顯示系統選單（儲存、分享影片）；搭配上方的右鍵攔截 */
+.video-wrapper :deep(video) {
+  -webkit-touch-callout: none;
 }
 </style>
