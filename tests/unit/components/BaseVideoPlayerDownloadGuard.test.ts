@@ -59,11 +59,14 @@ const h = vi.hoisted(() => {
 })
 
 vi.mock('video.js', () => ({
-  default: vi.fn((_el: any, _opts: any, ready?: () => void) => {
-    const fake = h.createFake()
-    if (ready) Promise.resolve().then(ready)
-    return fake
-  }),
+  default: Object.assign(
+    vi.fn((_el: any, _opts: any, ready?: () => void) => {
+      const fake = h.createFake()
+      if (ready) Promise.resolve().then(ready)
+      return fake
+    }),
+    { Vhs: { xhr: { onRequest: vi.fn(), onResponse: vi.fn() } } },
+  ),
 }))
 
 vi.mock('~/composables/useBackendApi', () => ({
@@ -160,6 +163,15 @@ describe('BaseVideoPlayer - 下載防護', () => {
 
     it('要求 VHS 快取金鑰', () => {
       expect(playerOptions().html5?.vhs?.cacheEncryptionKeys).toBe(true)
+    })
+
+    it('在 VHS 掛上金鑰 token 的 hook，清單回應的 token 會進到金鑰請求', () => {
+      const xhr = (videojs as any).Vhs.xhr
+      expect(xhr.onResponse).toHaveBeenCalledTimes(1)
+      expect(xhr.onRequest).toHaveBeenCalledTimes(1)
+      const dir = 'https://superbox9.aivod.com.tw/backend/_hls/1/sh/uid/sig/hd/a.mp4/'
+      xhr.onResponse.mock.calls[0][0]({ uri: `${dir}index.m3u8` }, null, { url: `${dir}index.m3u8`, headers: { 'x-hls-key-token': 'abcd' } })
+      expect(xhr.onRequest.mock.calls[0][0]({ uri: `${dir}encryption.key` }).headers).toEqual({ 'X-HLS-Key-Token': 'abcd' })
     })
   })
 
