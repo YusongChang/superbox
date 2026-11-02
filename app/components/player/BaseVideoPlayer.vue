@@ -1354,7 +1354,9 @@ onMounted(() => {
       poster: props.poster,
       html5: {
         vhs: {
-          overrideNative: false // 在支援的瀏覽器上優先使用原生硬體解碼
+          // 不設 overrideNative：Chrome 156 起自稱會播 HLS，保留原生會把簽章網址直接交給 <video>，
+          // 右鍵「複製影片位址」就拿得到。VHS 預設 Safari 與 iOS 走原生，其他瀏覽器走 MSE（位址是 blob:）。
+          cacheEncryptionKeys: true // 不設的話 VHS 每抓一段就重抓一次金鑰
         }
       }
     }, () => {

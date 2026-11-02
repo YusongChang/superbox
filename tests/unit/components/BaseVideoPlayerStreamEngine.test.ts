@@ -1,0 +1,134 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import videojs from 'video.js'
+import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
+
+/*
+ * 切片串流的播放引擎：
+ * Chrome 156 起 canPlayType('application/vnd.apple.mpegurl') 回 maybe，Video.js 若被告知不覆寫原生播放，
+ * 會把 m3u8 網址直接交給 <video>，右鍵「複製影片位址」就拿得到簽章網址。
+ * 所以不再傳 overrideNative: false，讓 VHS 用預設值：Safari 與 iOS 走原生，其他瀏覽器走 MSE（位址是 blob:）。
+ * 金鑰要快取，否則 VHS 每抓一段就重抓一次金鑰。
+ */
+const h = vi.hoisted(() => {
+  const createFake = () => {
+    const rootEl = document.createElement('div')
+    rootEl.className = 'video-js'
+    rootEl.appendChild(document.createElement('video'))
+    const controlBarEl = document.createElement('div')
+    controlBarEl.className = 'vjs-control-bar'
+    rootEl.appendChild(controlBarEl)
+    document.body.appendChild(rootEl)
+    return {
+      el: () => rootEl,
+      getChild: vi.fn((name: string) => (name === 'controlBar' ? { el: () => controlBarEl } : null)),
+      currentTime: vi.fn(() => 0),
+      paused: vi.fn(() => true),
+      duration: vi.fn(() => NaN),
+      readyState: vi.fn(() => 0),
+      src: vi.fn(),
+      load: vi.fn(),
+      play: vi.fn(() => Promise.resolve()),
+      pause: vi.fn(),
+      error: vi.fn((): any => null),
+      dispose: vi.fn(() => rootEl.remove()),
+      isDisposed: vi.fn(() => false),
+      isFullscreen: vi.fn(() => false),
+      exitFullscreen: vi.fn(),
+      reportUserActivity: vi.fn(),
+      addClass: vi.fn(),
+      removeClass: vi.fn(),
+      tech: vi.fn(() => undefined),
+      controlBar: { addChild: vi.fn(() => ({ el: () => document.createElement('div') })) },
+      on: vi.fn(),
+      one: vi.fn(),
+      off: vi.fn(),
+      trigger: vi.fn()
+    }
+  }
+  return { createFake }
+})
+
+vi.mock('video.js', () => ({
+  default: vi.fn((_el: any, _opts: any, ready?: () => void) => {
+    const fake = h.createFake()
+    if (ready) Promise.resolve().then(ready)
+    return fake
+  })
+}))
+
+vi.mock('~/composables/useBackendApi', () => ({
+  useBackendApi: () => ({ post: vi.fn(), get: vi.fn().mockResolvedValue({ data: '' }) })
+}))
+
+vi.mock('primevue/usetoast', async (importOriginal) => {
+  const actual = await importOriginal<any>()
+  return { ...actual, useToast: () => ({ add: vi.fn() }) }
+})
+
+vi.mock('~/composables/useSubtitles', () => ({
+  useSubtitles: () => ({
+    parsedSubtitles: { value: [] },
+    getActiveSubtitleIndex: () => -1,
+    getActiveSubtitleText: () => '',
+    loadSubtitles: vi.fn()
+  })
+}))
+
+vi.mock('~/composables/useCourseCache', () => ({
+  useCourseCache: () => ({
+    getNames: () => ({ courseName: '課程', lesson: '第1堂', is_expire: 0 }),
+    isSyncing: { value: false },
+    getSubjectStringsByKeyword: () => []
+  })
+}))
+
+vi.mock('~/composables/useProgressCache', () => ({
+  useProgressCache: () => ({
+    getCourseName: () => '課程',
+    checkAndRefreshCache: vi.fn()
+  })
+}))
+
+class FakeResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+const playerOptions = () => (videojs as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1]
+
+describe('BaseVideoPlayer - 切片串流的播放引擎', () => {
+  let wrapper: VueWrapper<any>
+  let logSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    ;(videojs as unknown as ReturnType<typeof vi.fn>).mockClear()
+    wrapper = mount(BaseVideoPlayer, {
+      props: { src: 'https://superbox6.aivod.com.tw/backend/_hls/x/hd/a.mp4/index.m3u8' } as any,
+      attachTo: document.body
+    })
+  })
+
+  afterEach(() => {
+    wrapper.unmount()
+    logSpy.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('不要求 Video.js 保留原生 HLS 播放，Chrome 才會走 MSE，影片位址為 blob:', () => {
+    expect(playerOptions().html5?.vhs?.overrideNative).toBeUndefined()
+  })
+
+  it('要求 VHS 快取金鑰，不會每段都重抓', () => {
+    expect(playerOptions().html5?.vhs?.cacheEncryptionKeys).toBe(true)
+  })
+
+  it('來源型別仍標為 HLS', () => {
+    expect(playerOptions().sources[0].type).toBe('application/x-mpegURL')
+  })
+})
