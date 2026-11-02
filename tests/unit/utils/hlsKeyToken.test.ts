@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   KEY_TOKEN_HEADER,
   attachKeyToken,
   installKeyTokenHooks,
   rememberKeyToken,
-  resetKeyTokens
+  resetKeyTokens,
+  takeKeyToken
 } from '~/utils/hlsKeyToken'
 
 /*
@@ -65,6 +66,86 @@ describe('hlsKeyToken', () => {
   it('沒有 url 的回應改用請求的 uri 判斷目錄', () => {
     rememberKeyToken({ uri: `${HD}index.m3u8` }, null, { headers: { 'x-hls-key-token': 'eeee' } })
     expect(attachKeyToken({ uri: `${HD}encryption.key` }).headers).toEqual({ [KEY_TOKEN_HEADER]: 'eeee' })
+  })
+
+  describe('DASH：授權請求拿走 token', () => {
+    const DASH = 'https://superbox6.aivod.com.tw/backend/_hls/1/sh/uid/sig/dash-hd/a.mp4/'
+    const mpdResponse = (token: string) =>
+      rememberKeyToken({ uri: `${DASH}manifest.mpd` }, null, { url: `${DASH}manifest.mpd`, headers: { 'x-hls-key-token': token } })
+
+    afterEach(() => vi.useRealTimers())
+
+    it('manifest.mpd 的回應也記下 token', async () => {
+      mpdResponse('dddd')
+      await expect(takeKeyToken(`${DASH}manifest.mpd`)).resolves.toBe('dddd')
+    })
+
+    it('拿走的 token 不再給第二次，下一次等新的清單回應', async () => {
+      mpdResponse('aaaa')
+      await takeKeyToken(`${DASH}manifest.mpd`)
+      const next = takeKeyToken(`${DASH}manifest.mpd`)
+      let got: string | undefined
+      void next.then((t) => { got = t })
+      await Promise.resolve()
+      expect(got).toBeUndefined()
+      mpdResponse('bbbb')
+      await expect(next).resolves.toBe('bbbb')
+    })
+
+    it('清單回應前先要，回應到了才拿到', async () => {
+      const pending = takeKeyToken(`${DASH}manifest.mpd`)
+      mpdResponse('cccc')
+      await expect(pending).resolves.toBe('cccc')
+    })
+
+    it('同一目錄又有人要時，先前的等待失敗，下一個 token 給最新的', async () => {
+      const older = takeKeyToken(`${DASH}manifest.mpd`)
+      const newer = takeKeyToken(`${DASH}manifest.mpd`)
+      await expect(older).rejects.toThrow()
+      mpdResponse('gggg')
+      await expect(newer).resolves.toBe('gggg')
+    })
+
+    it('中止的等待馬上以中止原因失敗，也不會拿走下一個 token', async () => {
+      const ctl = new AbortController()
+      const aborted = takeKeyToken(`${DASH}manifest.mpd`, undefined, ctl.signal)
+      ctl.abort(new Error('closed'))
+      const stillWaiting = new Promise((resolve) => setTimeout(() => resolve('still waiting'), 0))
+      await expect(Promise.race([aborted, stillWaiting])).rejects.toThrow('closed')
+      mpdResponse('hhhh')
+      await expect(takeKeyToken(`${DASH}manifest.mpd`)).resolves.toBe('hhhh')
+    })
+
+    it('signal 已中止時不拿 token，留給下一次', async () => {
+      mpdResponse('iiii')
+      const ctl = new AbortController()
+      ctl.abort(new Error('closed'))
+      await expect(takeKeyToken(`${DASH}manifest.mpd`, undefined, ctl.signal)).rejects.toThrow('closed')
+      await expect(takeKeyToken(`${DASH}manifest.mpd`)).resolves.toBe('iiii')
+    })
+
+    it('等不到清單回應時逾時失敗', async () => {
+      vi.useFakeTimers()
+      const pending = takeKeyToken(`${DASH}manifest.mpd`, 1000)
+      const check = expect(pending).rejects.toThrow()
+      await vi.advanceTimersByTimeAsync(1001)
+      await check
+    })
+
+    it('相對路徑與完整網址指到同一個目錄', async () => {
+      const path = '/backend/_hls/1/sh/uid/sig/dash-hd/b.mp4/'
+      rememberKeyToken({ uri: `${location.origin}${path}manifest.mpd` }, null, {
+        url: `${location.origin}${path}manifest.mpd`,
+        headers: { 'x-hls-key-token': 'eeee' }
+      })
+      await expect(takeKeyToken(`${path}manifest.mpd`)).resolves.toBe('eeee')
+    })
+
+    it('HLS 的金鑰請求照舊：同一目錄可以帶多次', () => {
+      manifestResponse(HD, 'ffff')
+      expect(attachKeyToken({ uri: `${HD}encryption.key` }).headers).toEqual({ [KEY_TOKEN_HEADER]: 'ffff' })
+      expect(attachKeyToken({ uri: `${HD}encryption.key` }).headers).toEqual({ [KEY_TOKEN_HEADER]: 'ffff' })
+    })
   })
 
   describe('installKeyTokenHooks', () => {

@@ -12,7 +12,14 @@ const h = vi.hoisted(() => ({
   nextState: { time: 0, playing: false } as { time: number, playing: boolean } | null,
   toastAdd: vi.fn(),
   // 下一次 refreshIfStale() 的回傳值：播放器認為連結是否已過舊
-  linkStale: false
+  linkStale: false,
+  // 瀏覽器是否支援 ClearKey（決定播放網址的請求要不要 DASH）
+  clearKeySupported: false
+}))
+
+vi.mock('~/utils/clearKey', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/utils/clearKey')>()),
+  clearKeySupported: () => Promise.resolve(h.clearKeySupported)
 }))
 
 vi.mock('~/components/player/BaseVideoPlayer.vue', async () => {
@@ -175,6 +182,35 @@ describe('課程播放頁 - 畫質切換傳遞播放狀態給重建的播放器�
     expect(p.props('src')).toMatch(/\/v1-hd\.mp4$/)
     expect(p.props('resumeState')).toBeNull()
     wrapper.unmount()
+  })
+
+  describe('DASH 要瀏覽器支援 ClearKey 才要（播放網址的請求帶 dash=1）', () => {
+    const playUrlRequests = () => axiosGet.mock.calls.map(c => String(c[0]))
+
+    beforeEach(() => {
+      axiosGet.mockImplementation(async (url: string) => {
+        const key = Object.keys(PLAY_URLS).find(k => url.split('?')[0]!.endsWith(k))
+        return { data: { error_code: 0, ...PLAY_URLS[key!] } }
+      })
+    })
+
+    afterEach(() => {
+      h.clearKeySupported = false
+    })
+
+    it('瀏覽器支援 ClearKey：請求帶 dash=1，播放器照樣拿到連結', async () => {
+      h.clearKeySupported = true
+      const wrapper = await mountPage()
+      expect(playUrlRequests()[0]).toMatch(/\/gen\/V1\?dash=1$/)
+      expect(player(wrapper).props('src')).toMatch(/\/v1-hd\.mp4$/)
+      wrapper.unmount()
+    })
+
+    it('瀏覽器不支援 ClearKey：請求不帶 dash', async () => {
+      const wrapper = await mountPage()
+      expect(playUrlRequests()[0]).toMatch(/\/gen\/V1$/)
+      wrapper.unmount()
+    })
   })
 
   it('quality-change：播放器被重建為新實例，src 為 SD，resumeState 等於舊實例 getPlaybackState() 的回傳', async () => {

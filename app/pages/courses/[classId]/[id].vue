@@ -108,6 +108,7 @@ import { useProgressCache } from '~/composables/useProgressCache'
 import axios from 'axios'
 import { API_TIMEOUT, withNetworkRetry } from '~/utils/apiPolicy'
 import { playLinkExpiresAt } from '~/utils/playLink'
+import { clearKeySupported } from '~/utils/clearKey'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore, isSubjectExpired } from '~/stores/course'
@@ -367,8 +368,12 @@ const fetchVideoPlayUrl = async (
   }
 
   // 第二階段：取得實際播放位址（不帶 Authorization，僅靠 URL 金鑰驗證）
+  // 瀏覽器能播 ClearKey 時才要 DASH；伺服器只對要 DASH 的 Windows 桌機給 DASH
+  const playUrlPath = (await clearKeySupported())
+    ? `${genPath}${genPath.includes('?') ? '&' : '?'}dash=1`
+    : genPath
   const playUrlRes = await withNetworkRetry(() =>
-    axios.get<ApiPlayUrlResponse>(`${currentSiteDomain.value}${genPath}`, {
+    axios.get<ApiPlayUrlResponse>(`${currentSiteDomain.value}${playUrlPath}`, {
       timeout: API_TIMEOUT.critical,
     }),
   )

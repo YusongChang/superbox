@@ -40,6 +40,7 @@ const h = vi.hoisted(() => {
       rootEl,
       el: () => rootEl,
       getChild: vi.fn((name: string) => (name === 'controlBar' ? { el: () => controlBarEl } : null)),
+      getDescendant: vi.fn((): any => null),
       currentTime: vi.fn(() => 0),
       paused: vi.fn(() => true),
       duration: vi.fn(() => NaN),

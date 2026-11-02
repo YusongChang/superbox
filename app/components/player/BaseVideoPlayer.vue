@@ -520,6 +520,9 @@ import { useSubtitles } from '~/composables/useSubtitles'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
 import { installKeyTokenHooks } from '~/utils/hlsKeyToken'
+import { sourceFor, streamKind } from '~/utils/streamSource'
+import { createClearKey, type ClearKey } from '~/utils/clearKey'
+import { deferSeekWhileDragging } from '~/utils/seekBarDrag'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
 import {
   inspectWatermark,
@@ -580,6 +583,8 @@ const handlePlayerContextMenu = (event: MouseEvent) => {
   event.preventDefault()
 }
 let player: Player | null = null
+// DASH 連結的 ClearKey；同一個 <video> 只建一次（見 utils/clearKey.ts）
+let clearKey: ClearKey | null = null
 const isPlayerReady = ref(false)
 const subtitleFontSize = ref(22) // 字幕 font size
 const subtitlesVisible = ref(true) // 字幕預設顯示
@@ -1192,6 +1197,23 @@ const markClamped = (now: number) => {
   lastClampAt = now
 }
 let isUnmounted = false
+
+/**
+ * DASH 連結向 ClearKey 授權。拿不到授權時瀏覽器只會一直等金鑰、不會報錯，
+ * 所以當成網路錯誤，交給既有的換連結與重試。換成 HLS 或 mp4 連結時，關掉還在進行的 DASH 授權。
+ */
+const licenseFor = (src: string) => {
+  if (streamKind(src) !== 'dash') {
+    clearKey?.close()
+    return
+  }
+  if (!videoPlayer.value) return
+  clearKey ??= createClearKey(videoPlayer.value)
+  clearKey.setLink(src).catch((err: unknown) => {
+    console.warn('[ClearKey] 授權失敗', err)
+    if (!isUnmounted && player && !player.error()) player.error({ code: 2, message: '影片授權失敗' } as any)
+  })
+}
 let watermarkExpectation: WatermarkExpectation | null = null
 let isProtectionActive = false
 let isProtectionReady = false
@@ -1338,6 +1360,8 @@ onMounted(() => {
   if (videoPlayer.value) {
     // 切片金鑰要帶清單回應給的一次性 token（見 utils/hlsKeyToken.ts）
     installKeyTokenHooks((videojs as unknown as { Vhs?: Parameters<typeof installKeyTokenHooks>[0] }).Vhs)
+    // MediaKeys 要在 Video.js 開始放入加密段落前就掛上
+    licenseFor(props.src)
     player = videojs(videoPlayer.value, {
       controls: true,
       playbackRates: [0.75, 1, 1.25, 1.5, 1.75, 2],
@@ -1350,10 +1374,9 @@ onMounted(() => {
         pictureInPictureToggle: false
       },
       fluid: true,
-      sources: [{
-        src: props.src,
-        type: props.src.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4'
-      }],
+      // 拖曳進度條時重畫進度條，讓它跟著滑鼠（見 utils/seekBarDrag.ts）
+      enableSmoothSeeking: true,
+      sources: [sourceFor(props.src)],
       poster: props.poster,
       html5: {
         vhs: {
@@ -1366,6 +1389,10 @@ onMounted(() => {
       // Player ready - 新增自訂按鈕
       isPlayerReady.value = true
       addCustomButtons()
+
+      // 拖曳進度條時只移動進度條，放開才跳轉一次
+      const progressControl = player?.getDescendant('ControlBar', 'ProgressControl')
+      if (progressControl) deferSeekWhileDragging(progressControl as unknown as Parameters<typeof deferSeekWhileDragging>[0])
 
       // 啟動浮水印防竄改保護
       if (props.watermarkText) {
@@ -1653,10 +1680,8 @@ const handleNetworkError = () => {
     player.error(null as any)
 
     // 重新載入影片來源
-    player.src({
-      src: props.src,
-      type: props.src.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4'
-    })
+    player.src(sourceFor(props.src))
+    licenseFor(props.src)
 
     // 等待影片載入成功後恢復播放位置
     player.one('loadedmetadata', () => {
@@ -1892,6 +1917,8 @@ onUnmounted(() => {
   cleanUpWatermarkProtection()
   playerResizeObserver?.disconnect()
   playerResizeObserver = null
+  clearKey?.close()
+  clearKey = null
   if (player) {
     player.dispose()
   }
@@ -1913,7 +1940,8 @@ watch(() => props.src, (newSrc: string) => {
     if (player.error()) {
       player.error(null as any)
     }
-    player.src({ src: newSrc, type: newSrc.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4' })
+    player.src(sourceFor(newSrc))
+    licenseFor(newSrc)
     // src 要 1 毫秒後才生效，load() 會先用舊網址重新載入；換連結時絕不能再碰舊連結，src 生效後本來就會載入
     if (!isSwappingLink) player.load() // 確保載入新來源並重置播放器內部狀態
   }
