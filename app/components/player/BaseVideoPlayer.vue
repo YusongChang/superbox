@@ -1,5 +1,5 @@
 <template>
-  <div class="video-wrapper" @contextmenu="handlePlayerContextMenu">
+  <div class="video-wrapper">
     <div data-vjs-player class="relative-container">
       <video
         ref="videoPlayer"
@@ -562,18 +562,6 @@ const emit = defineEmits([
 
 const videoPlayer = ref<HTMLVideoElement | null>(null)
 
-// 封鎖播放器上的右鍵選單（避免原生「下載」「複製影片位址」「子母畫面」等選項）；
-// 輸入欄位（字幕回報表單、字體大小滑桿等）需保留原生選單以便貼上
-const handlePlayerContextMenu = (event: MouseEvent) => {
-  const target = event.target
-  if (
-    target instanceof Element &&
-    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
-  ) {
-    return
-  }
-  event.preventDefault()
-}
 let player: Player | null = null
 // DASH 連結的 ClearKey；同一個 <video> 只建一次（見 utils/clearKey.ts）
 let clearKey: ClearKey | null = null
