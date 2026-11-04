@@ -8,7 +8,6 @@ import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
  * 切片串流的播放引擎：
  * Chrome 156 起 canPlayType('application/vnd.apple.mpegurl') 回 maybe，Video.js 若被告知不覆寫原生播放，
  * 會把 m3u8 網址直接交給 <video>，右鍵「複製影片位址」就拿得到簽章網址。
- * 所以不再傳 overrideNative: false，讓 VHS 用預設值：Safari 與 iOS 走原生，其他瀏覽器走 MSE（位址是 blob:）。
  * 金鑰要快取，否則 VHS 每抓一段就重抓一次金鑰。
  */
 const h = vi.hoisted(() => {
@@ -107,6 +106,15 @@ class FakeResizeObserver {
 
 const playerOptions = () => (videojs as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1]
 
+const mountPlayer = () =>
+  mount(BaseVideoPlayer, {
+    props: { src: 'https://superbox6.aivod.com.tw/backend/_hls/x/hd/a.mp4/index.m3u8' } as any,
+    attachTo: document.body
+  })
+
+const MAC_SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15'
+const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'
+
 describe('BaseVideoPlayer - 切片串流的播放引擎', () => {
   let wrapper: VueWrapper<any>
   let logSpy: ReturnType<typeof vi.spyOn>
@@ -116,10 +124,7 @@ describe('BaseVideoPlayer - 切片串流的播放引擎', () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     ;(videojs as unknown as ReturnType<typeof vi.fn>).mockClear()
-    wrapper = mount(BaseVideoPlayer, {
-      props: { src: 'https://superbox6.aivod.com.tw/backend/_hls/x/hd/a.mp4/index.m3u8' } as any,
-      attachTo: document.body
-    })
+    wrapper = mountPlayer()
   })
 
   afterEach(() => {
@@ -128,8 +133,24 @@ describe('BaseVideoPlayer - 切片串流的播放引擎', () => {
     vi.unstubAllGlobals()
   })
 
-  it('不要求 Video.js 保留原生 HLS 播放，Chrome 才會走 MSE，影片位址為 blob:', () => {
-    expect(playerOptions().html5?.vhs?.overrideNative).toBeUndefined()
+  const remountAs = (userAgent: string) => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    try {
+      wrapper.unmount()
+      ;(videojs as unknown as ReturnType<typeof vi.fn>).mockClear()
+      wrapper = mountPlayer()
+    } finally {
+      ua.mockRestore()
+    }
+    return playerOptions().html5?.vhs?.overrideNative
+  }
+
+  it('Mac 的 Safari 也要求 VHS 走 MSE，金鑰請求才帶得到 token', () => {
+    expect(remountAs(MAC_SAFARI)).toBe(true)
+  })
+
+  it('iPhone 用原生播放器，配合只驗 cookie 的 ios 連結', () => {
+    expect(remountAs(IPHONE_SAFARI)).toBe(false)
   })
 
   it('要求 VHS 快取金鑰，不會每段都重抓', () => {
