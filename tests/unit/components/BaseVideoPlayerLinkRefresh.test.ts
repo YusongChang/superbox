@@ -32,6 +32,9 @@ const h = vi.hoisted(() => {
     const videoEl = {
       removeAttribute: vi.fn(() => { hasSrc = false }),
       hasAttribute: () => hasSrc,
+      // 連結放在 src 屬性上（Chrome 走 MSE 與原生播放器），沒有 <source>
+      querySelector: () => null,
+      querySelectorAll: () => [],
       load: vi.fn(),
       videoWidth: 0,
       videoHeight: 0,
@@ -637,6 +640,30 @@ describe('BaseVideoPlayer - 連結到期前換新', () => {
       expect(fake.videoEl.removeAttribute).toHaveBeenCalledTimes(1)
       expect(refreshLink).not.toHaveBeenCalled()
       expect(h.toastAdd).not.toHaveBeenCalled()
+    })
+
+    it('Safari 走 MSE：連結在 <source> 裡、沒有 src 屬性，暫停跨過到期一樣拿掉連結並通知頁面', async () => {
+      const { wrapper, fake } = await setup()
+      // VHS 在 Safari 走 MSE 時不設 src，改加 blob 與清單網址兩個 <source>
+      const video = document.createElement('video')
+      for (const url of ['blob:https://example.com/old', 'https://example.com/_hls/old/hd/a.mp4/index.m3u8']) {
+        const source = document.createElement('source')
+        source.setAttribute('src', url)
+        video.append(source)
+      }
+      const resets = vi.spyOn(video, 'load')
+      fake.tech.mockReturnValue({ el: () => video })
+      pauseAt(fake)
+
+      await checkAt(EXPIRES_AT)
+      await checkAt(EXPIRES_AT + LINK_CHECK_INTERVAL_MS)
+
+      expect({
+        linkRemoved: wrapper.emitted('link-removed')?.length ?? 0,
+        sources: video.querySelectorAll('source').length,
+        src: video.getAttribute('src'),
+        resets: resets.mock.calls.length,
+      }).toEqual({ linkRemoved: 1, sources: 0, src: null, resets: 1 })
     })
 
     it('拖動進度條時連結已過舊：先換連結並留在拖動的位置，維持暫停', async () => {

@@ -1745,15 +1745,19 @@ const handleNetworkError = () => {
 const feedsSourceElements = (src: string) =>
   vhsFeedsSourceElements(videojs.browser, navigator.userAgent, streamKind(src))
 
+// 連結在 src 屬性上，Safari 走 MSE 時則在 <source> 裡，兩種都拿掉，load() 之後元素才會放掉舊的媒體
+const emptyMediaElement = (videoEl: HTMLVideoElement) => {
+  videoEl.querySelectorAll('source').forEach(source => source.remove())
+  videoEl.removeAttribute('src')
+  videoEl.load()
+}
+
 // 已經載入過的 <video> 不會改選後來加的 <source>，VHS 用 <source> 時要先清空元素，否則會卡在舊的 MediaSource。
-// 之後也不能 load()：有 VHS 時 load() 只是用同一個來源再 src() 一次，會再加一組 <source>，元素就退回原生播放清單網址
+// 之後也不能 player.load()：有 VHS 時它只是用同一個來源再 src() 一次，會再加一組 <source>，元素就退回原生播放清單網址
 const switchSource = (src: string) => {
   if (!player) return
   if (feedsSourceElements(src)) {
-    const videoEl = player.tech({ IWillNotUseThisInPlugins: true }).el() as HTMLVideoElement
-    videoEl.querySelectorAll('source').forEach(source => source.remove())
-    videoEl.removeAttribute('src')
-    videoEl.load()
+    emptyMediaElement(player.tech({ IWillNotUseThisInPlugins: true }).el() as HTMLVideoElement)
   }
   player.src(sourceFor(src))
 }
@@ -1803,7 +1807,8 @@ const isLinkStale = () =>
 const stopUsingExpiredLink = () => {
   const videoEl = player?.tech?.({ IWillNotUseThisInPlugins: true })?.el() as HTMLVideoElement | undefined
   const state = getPlaybackState()
-  if (!player || !state || !videoEl?.hasAttribute('src')) return
+  if (!player || !state || !videoEl) return
+  if (!videoEl.hasAttribute('src') && !videoEl.querySelector('source')) return // 元素上已經沒有連結
   pendingResume = { time: resumeTimeOf(state), playing: false }
   emit('link-removed')
 
@@ -1814,8 +1819,7 @@ const stopUsingExpiredLink = () => {
   if (player.error()) player.error(null as any)
 
   const removeLink = () => {
-    videoEl.removeAttribute('src')
-    videoEl.load()
+    emptyMediaElement(videoEl)
     player?.hasStarted(false) // load() 後控制列的時間會歸零，改顯示中央的大播放鈕
   }
   // load() 會丟棄還沒送出的 pause 事件，Video.js 會以為還在播放而藏起控制列，所以要等暫停完成
