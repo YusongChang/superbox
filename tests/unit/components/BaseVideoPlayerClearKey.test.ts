@@ -62,7 +62,7 @@ vi.mock('video.js', () => ({
       if (ready) Promise.resolve().then(ready)
       return fake
     }),
-    { Vhs: { xhr: { onRequest: vi.fn(), onResponse: vi.fn() } } }
+    { Vhs: { xhr: { onRequest: vi.fn(), onResponse: vi.fn() } }, browser: { IS_ANY_SAFARI: false, IS_IOS: false } }
   )
 }))
 
