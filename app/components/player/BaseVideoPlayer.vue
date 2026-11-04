@@ -510,7 +510,7 @@ import { useBackendApi } from '~/composables/useBackendApi'
 import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
 import { installKeyTokenHooks } from '~/utils/hlsKeyToken'
 import { sourceFor, streamKind } from '~/utils/streamSource'
-import { usesNativeHls } from '~/utils/hlsEngine'
+import { usesNativeHls, vhsFeedsSourceElements } from '~/utils/hlsEngine'
 import { createClearKey, type ClearKey } from '~/utils/clearKey'
 import { deferSeekWhileDragging } from '~/utils/seekBarDrag'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
@@ -1715,7 +1715,7 @@ const handleNetworkError = () => {
     player.error(null as any)
 
     // 重新載入影片來源
-    player.src(sourceFor(props.src))
+    switchSource(props.src)
     licenseFor(props.src)
 
     // 等待影片載入成功後恢復播放位置
@@ -1738,8 +1738,24 @@ const handleNetworkError = () => {
     })
 
     // 若再次失敗，error 事件會再觸發 handleNetworkError
-    player.load()
+    if (!feedsSourceElements(props.src)) player.load()
   }, delay)
+}
+
+const feedsSourceElements = (src: string) =>
+  vhsFeedsSourceElements(videojs.browser, navigator.userAgent, streamKind(src))
+
+// 已經載入過的 <video> 不會改選後來加的 <source>，VHS 用 <source> 時要先清空元素，否則會卡在舊的 MediaSource。
+// 之後也不能 load()：有 VHS 時 load() 只是用同一個來源再 src() 一次，會再加一組 <source>，元素就退回原生播放清單網址
+const switchSource = (src: string) => {
+  if (!player) return
+  if (feedsSourceElements(src)) {
+    const videoEl = player.tech({ IWillNotUseThisInPlugins: true }).el() as HTMLVideoElement
+    videoEl.querySelectorAll('source').forEach(source => source.remove())
+    videoEl.removeAttribute('src')
+    videoEl.load()
+  }
+  player.src(sourceFor(src))
 }
 
 const cleanUpNetworkRetry = () => {
@@ -1975,10 +1991,10 @@ watch(() => props.src, (newSrc: string) => {
     if (player.error()) {
       player.error(null as any)
     }
-    player.src(sourceFor(newSrc))
+    switchSource(newSrc)
     licenseFor(newSrc)
     // src 要 1 毫秒後才生效，load() 會先用舊網址重新載入；換連結時絕不能再碰舊連結，src 生效後本來就會載入
-    if (!isSwappingLink) player.load() // 確保載入新來源並重置播放器內部狀態
+    if (!isSwappingLink && !feedsSourceElements(newSrc)) player.load() // 確保載入新來源並重置播放器內部狀態
   }
 })
 
