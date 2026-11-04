@@ -515,6 +515,7 @@ import { useBackendApi } from '~/composables/useBackendApi'
 import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
 import { installKeyTokenHooks } from '~/utils/hlsKeyToken'
 import { sourceFor, streamKind } from '~/utils/streamSource'
+import { usesNativeHls } from '~/utils/hlsEngine'
 import { createClearKey, type ClearKey } from '~/utils/clearKey'
 import { deferSeekWhileDragging } from '~/utils/seekBarDrag'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
@@ -1275,8 +1276,8 @@ onMounted(() => {
       poster: props.poster,
       html5: {
         vhs: {
-          // 不設 overrideNative：Chrome 156 起自稱會播 HLS，保留原生會把簽章網址直接交給 <video>，
-          // 右鍵「複製影片位址」就拿得到。VHS 預設 Safari 與 iOS 走原生，其他瀏覽器走 MSE（位址是 blob:）。
+          // VHS 預設讓 Safari 也走原生播放器，原生播放器的金鑰請求帶不了 token，所以明確指定
+          overrideNative: !usesNativeHls(navigator.userAgent),
           cacheEncryptionKeys: true // 不設的話 VHS 每抓一段就重抓一次金鑰
         }
       }

@@ -123,6 +123,15 @@ const fireContextMenu = (target: Element) => {
 
 const playerOptions = () => (videojs as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1]
 
+const mountPlayer = () =>
+  mount(BaseVideoPlayer, {
+    props: { src: 'https://superbox9.aivod.com.tw/backend/_hls/x/hd/a.mp4/index.m3u8' } as any,
+    attachTo: document.body,
+  })
+
+const MAC_SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15'
+const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'
+
 describe('BaseVideoPlayer - 下載防護', () => {
   let wrapper: VueWrapper<any>
   let wrapperEl: HTMLElement
@@ -135,10 +144,7 @@ describe('BaseVideoPlayer - 下載防護', () => {
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     ;(videojs as unknown as ReturnType<typeof vi.fn>).mockClear()
-    wrapper = mount(BaseVideoPlayer, {
-      props: { src: 'https://superbox9.aivod.com.tw/backend/_hls/x/hd/a.mp4/index.m3u8' } as any,
-      attachTo: document.body,
-    })
+    wrapper = mountPlayer()
     wrapperEl = wrapper.element as HTMLElement
   })
 
@@ -163,8 +169,24 @@ describe('BaseVideoPlayer - 下載防護', () => {
   })
 
   describe('播放引擎', () => {
-    it('不要求 Video.js 保留原生 HLS 播放，Chrome 才會走 MSE，影片位址為 blob:', () => {
-      expect(playerOptions().html5?.vhs?.overrideNative).toBeUndefined()
+    const remountAs = (userAgent: string) => {
+      const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+      try {
+        wrapper.unmount()
+        ;(videojs as unknown as ReturnType<typeof vi.fn>).mockClear()
+        wrapper = mountPlayer()
+      } finally {
+        ua.mockRestore()
+      }
+      return playerOptions().html5?.vhs?.overrideNative
+    }
+
+    it('Mac 的 Safari 也要求 VHS 走 MSE，金鑰請求才帶得到 token', () => {
+      expect(remountAs(MAC_SAFARI)).toBe(true)
+    })
+
+    it('iPhone 用原生播放器，配合只驗 cookie 的 ios 連結', () => {
+      expect(remountAs(IPHONE_SAFARI)).toBe(false)
     })
 
     it('要求 VHS 快取金鑰', () => {
