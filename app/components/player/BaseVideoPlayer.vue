@@ -1,14 +1,8 @@
 <template>
   <div class="video-wrapper" @contextmenu="handlePlayerContextMenu">
     <div data-vjs-player class="relative-container">
-      <video
-        ref="videoPlayer"
-        class="video-js vjs-big-play-centered vjs-fluid"
-        playsinline
-        webkit-playsinline
-        controlslist="nodownload"
-        disablepictureinpicture
-      />
+      <video ref="videoPlayer" class="video-js vjs-big-play-centered vjs-fluid" playsinline webkit-playsinline
+        controlslist="nodownload" disablepictureinpicture />
 
       <!-- Custom Overlays - Teleported into Video.js player for Fullscreen compatibility -->
       <Teleport v-if="isPlayerReady" to=".video-js">
@@ -20,13 +14,8 @@
 
         <!-- Settings Menu Overlay -->
         <Transition name="settings-fade">
-          <div
-            v-if="isSettingsOpen"
-            ref="settingsMenuRef"
-            class="settings-menu-container"
-            :style="settingsMenuStyle"
-            @click.stop
-          >
+          <div v-if="isSettingsOpen" ref="settingsMenuRef" class="settings-menu-container" :style="settingsMenuStyle"
+            @click.stop>
             <!-- Main Menu -->
             <div v-if="currentMenu === 'main'" class="settings-menu">
               <!-- Quality Item -->
@@ -64,7 +53,7 @@
                 </div>
                 <div class="settings-item-right">
                   <span class="settings-value-badge">{{ currentPlaybackRate === 1 ? '正常' : `${currentPlaybackRate}x`
-                    }}</span>
+                  }}</span>
                   <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14"
                     viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                     stroke-linejoin="round">
@@ -372,8 +361,8 @@
                     <div class="time-input-group">
                       <span class="time-label">開始時間</span>
                       <input v-model="reportForm.startTime" type="text" class="report-input time-input"
-                        :class="{ 'input-warning': isTimeBothZero }" placeholder="00:00:00" maxlength="8"
-                        @input="formatTimeInput($event, 'startTime')">
+                        :class="{ 'input-warning': isTimeBothZero }" placeholder="00:00:00:000" maxlength="12"
+                        @input="formatTimeInput($event, 'startTime')" @blur="onTimeInputBlur('startTime')">
                     </div>
 
                     <span class="time-separator">至</span>
@@ -382,8 +371,8 @@
                     <div class="time-input-group">
                       <span class="time-label">結束時間</span>
                       <input v-model="reportForm.endTime" type="text" class="report-input time-input"
-                        :class="{ 'input-warning': isTimeBothZero }" placeholder="00:00:00" maxlength="8"
-                        @input="formatTimeInput($event, 'endTime')">
+                        :class="{ 'input-warning': isTimeBothZero }" placeholder="00:00:00:000" maxlength="12"
+                        @input="formatTimeInput($event, 'endTime')" @blur="onTimeInputBlur('endTime')">
                     </div>
 
                     <!-- 下一段按鈕 -->
@@ -409,7 +398,7 @@
                       <line x1="12" y1="8" x2="12" y2="12" />
                       <line x1="12" y1="16" x2="12.01" y2="16" />
                     </svg>
-                    <span>開始與結束時間不可皆為 00:00:00，請填寫或使用上下段按鈕選擇</span>
+                    <span>開始與結束時間不可皆為 00:00:00:000，請填寫或使用上下段按鈕選擇</span>
                   </div>
                   <div v-else-if="isTimeInvalid === 'reversed'" class="time-warning-msg">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
@@ -725,18 +714,71 @@ const reportForm = reactive({
   description: ''
 })
 
-/** 將秒數轉為 HH:MM:SS 格式 */
+/** 將秒數轉為 HH:MM:SS:mmm 格式 */
 const secondsToHMS = (totalSeconds: number): string => {
-  const h = Math.floor(totalSeconds / 3600)
-  const m = Math.floor((totalSeconds % 3600) / 60)
-  const s = Math.floor(totalSeconds % 60)
-  return [h, m, s].map(v => String(v).padStart(2, '0')).join(':')
+  const safeSec = Math.max(0, totalSeconds)
+  const totalMs = Math.round(safeSec * 1000)
+  const ms = totalMs % 1000
+  const totalS = Math.floor(totalMs / 1000)
+  const s = totalS % 60
+  const totalM = Math.floor(totalS / 60)
+  const m = totalM % 60
+  const h = Math.floor(totalM / 60)
+  const timeStr = [h, m, s].map(v => String(v).padStart(2, '0')).join(':')
+  const msStr = String(ms).padStart(3, '0')
+  return `${timeStr}:${msStr}`
 }
 
-/** 將 HH:MM:SS 或 MM:SS 格式轉為秒數 */
+/** 將時間字串標準化為 HH:MM:SS:mmm 格式（如未含毫秒則自動補上 :000） */
+const normalizeTimeToHMSMs = (timeStr: string): string => {
+  if (!timeStr) return '00:00:00:000'
+  const trimmed = timeStr.trim().replace('.', ':')
+  if (!trimmed) return '00:00:00:000'
+
+  const parts = trimmed.split(':')
+  if (parts.length === 4) {
+    const [h = '00', m = '00', s = '00', ms = '000'] = parts
+    return `${h.padStart(2, '0')}:${m.padStart(2, '0')}:${s.padStart(2, '0')}:${ms.slice(0, 3).padEnd(3, '0')}`
+  }
+
+  // 標準 3 段 HH:MM:SS，自動補上 :000
+  if (parts.length === 3) {
+    const [h = '00', m = '00', s = '00'] = parts
+    return `${h.padStart(2, '0')}:${m.padStart(2, '0')}:${s.padStart(2, '0')}:000`
+  }
+
+  // 2 段 MM:SS，自動補上 00: 與 :000
+  if (parts.length === 2) {
+    const [m = '00', s = '00'] = parts
+    return `00:${m.padStart(2, '0')}:${s.padStart(2, '0')}:000`
+  }
+
+  // 若為純秒數或其他格式，透過 hmsToSeconds 計算後轉回 HH:MM:SS:mmm
+  const sec = hmsToSeconds(trimmed)
+  return secondsToHMS(sec)
+}
+
+/** 將時間字串轉為毫秒字串 */
+const hmsToMs = (timeStr: string): string => {
+  const sec = hmsToSeconds(timeStr)
+  return String(Math.round(sec * 1000))
+}
+
+/** 當輸入框失去焦點時，若未含毫秒則自動補齊 :000 */
+const onTimeInputBlur = (field: 'startTime' | 'endTime') => {
+  const val = reportForm[field]?.trim()
+  if (val && val.length >= 5) {
+    reportForm[field] = normalizeTimeToHMSMs(val)
+  }
+}
+
+/** 將 HH:MM:SS.mmm、HH:MM:SS 或 MM:SS 格式轉為秒數 */
 const hmsToSeconds = (timeStr: string): number => {
   if (!timeStr) return 0
   const parts = timeStr.trim().split(':').map(Number)
+  if (parts.length === 4 && parts.every(n => !isNaN(n))) {
+    return (parts[0] ?? 0) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0) + ((parts[3] ?? 0) / 1000)
+  }
   if (parts.length === 3 && parts.every(n => !isNaN(n))) {
     return (parts[0] ?? 0) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0)
   }
@@ -757,7 +799,7 @@ const isTimeBothZero = computed(() => {
 /** 判斷問題時間軸是否無效（如未填、皆為 0 或結束早於開始） */
 const isTimeInvalid = computed(() => {
   if (isTimeBothZero.value) return 'zero'
-  if (reportForm.startTime.length === 8 && reportForm.endTime.length === 8) {
+  if (reportForm.startTime.length >= 8 && reportForm.endTime.length >= 8) {
     if (hmsToSeconds(reportForm.endTime) < hmsToSeconds(reportForm.startTime)) {
       return 'reversed'
     }
@@ -882,13 +924,13 @@ const goToNextSubtitle = () => {
   }
 }
 
-/** 格式化時間輸入，自動補零與冒號 */
+/** 格式化時間輸入，自動補零與冒號 (HH:MM:SS:mmm) */
 const formatTimeInput = (e: Event, field: 'startTime' | 'endTime') => {
   const input = e.target as HTMLInputElement
-  const raw = input.value.replace(/[^0-9]/g, '').slice(0, 6)
+  const raw = input.value.replace(/[^0-9]/g, '').slice(0, 9)
   let formatted = ''
   for (let i = 0; i < raw.length; i++) {
-    if (i === 2 || i === 4) formatted += ':'
+    if (i === 2 || i === 4 || i === 6) formatted += ':'
     formatted += raw[i]
   }
   reportForm[field] = formatted
@@ -899,7 +941,7 @@ watch(
   [() => reportForm.startTime, () => reportForm.endTime],
   ([newStart, newEnd]) => {
     if (skipSubtitleLookup.value) return
-    if (newStart && newStart.length === 8) {
+    if (newStart && newStart.length >= 8) {
       findSubtitleByCurrentTimes()
     } else if (hmsToSeconds(newStart) === 0 && hmsToSeconds(newEnd) === 0) {
       originalSubtitleText.value = ''
@@ -935,8 +977,8 @@ const openSubtitleReport = () => {
       reportForm.startTime = timeStr
       reportForm.endTime = timeStr
     } else {
-      reportForm.startTime = '00:00:00'
-      reportForm.endTime = '00:00:00'
+      reportForm.startTime = '00:00:00:000'
+      reportForm.endTime = '00:00:00:000'
     }
   }
 
@@ -970,6 +1012,10 @@ const fillCurrentTime = () => {
 const submitSubtitleReport = async () => {
   if (!isReportFormValid.value || isSubmittingReport.value) return
 
+  // 送出前自動標準化時間格式，若未填毫秒自動補上 :000
+  reportForm.startTime = normalizeTimeToHMSMs(reportForm.startTime)
+  reportForm.endTime = normalizeTimeToHMSMs(reportForm.endTime)
+
   isSubmittingReport.value = true
   try {
     const issueTypeStr = reportForm.issueType === 'content_error' ? '字幕內容有誤' : '此段沒有字幕'
@@ -981,8 +1027,8 @@ const submitSubtitleReport = async () => {
       course_name: props.courName || props.courseName || '',
       student_id: authStore.user?.studentpid || '',
       course_seq: Number(props.courseSeq) || 0,
-      caption_start_ms: reportForm.startTime,
-      caption_end_ms: reportForm.endTime,
+      caption_start_ms: hmsToMs(reportForm.startTime),
+      caption_end_ms: hmsToMs(reportForm.endTime),
       caption_issue_type: issueTypeStr,
       caption_text: captionText,
       ...(reportForm.description.trim() ? { caption_note: reportForm.description.trim() } : {})
@@ -1151,8 +1197,8 @@ let networkRetryTimeout: ReturnType<typeof setTimeout> | null = null
 // time 為 0 但曾按下播放（playing: true）時也要接續，否則切換畫質後會停在暫停狀態
 let pendingResume: { time: number, playing: boolean } | null =
   typeof props.resumeState?.time === 'number'
-  && Number.isFinite(props.resumeState.time)
-  && (props.resumeState.time > 0 || (props.resumeState.time === 0 && props.resumeState.playing === true))
+    && Number.isFinite(props.resumeState.time)
+    && (props.resumeState.time > 0 || (props.resumeState.time === 0 && props.resumeState.playing === true))
     ? { time: props.resumeState.time, playing: !!props.resumeState.playing }
     : null
 // 使用者最近一次的播放意圖，由 play/pause 事件追蹤（錯誤當下 paused() 已為 true，不能拿來判斷）
@@ -1477,7 +1523,7 @@ onMounted(() => {
           typeof duration === 'number' && Number.isFinite(duration) && duration > 0 && target >= duration
         const shouldPlay = inRetrySequence ? userWantsPlay : resume.playing
         if (shouldPlay && !atEnd) {
-          player.play()?.catch(() => {})
+          player.play()?.catch(() => { })
         }
       }
       emit('loadedmetadata', player?.duration() || 0)
@@ -2994,7 +3040,7 @@ watch(isAnyFullscreen, (fullscreen: boolean) => {
 }
 
 .time-input {
-  width: 120px;
+  width: 140px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.05em;
