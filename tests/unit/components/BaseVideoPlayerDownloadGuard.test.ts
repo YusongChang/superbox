@@ -10,7 +10,7 @@ import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
  * 2. 播放器上的 contextmenu 被攔截（preventDefault），但輸入欄位內不攔截，以免影響貼上；
  *    攔截來自全站外掛 plugins/no-context-menu.client.ts，頁面其他地方的測試見 noContextMenuPlugin.test.ts
  * 3. 不 stopPropagation（document 上的監聽仍收得到）
- * 4. 只有拿 ios 連結的 iPhone 與 iPad 走原生播放器，其他瀏覽器（包括 Mac 的 Safari）都走 MSE，金鑰請求才帶得到 token
+ * 4. iPhone、iPad 與 Mac 的 Safari 走原生播放器，拿只驗 cookie 的 ios 連結；其他瀏覽器走 MSE，金鑰請求才帶得到 token
  * 5. VHS 快取金鑰，不會每段都重抓
  * Video.js 以最小替身取代（作法同其他 BaseVideoPlayer*.test.ts）。
  */
@@ -130,6 +130,9 @@ const mountPlayer = () =>
 
 const MAC_SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15'
 const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'
+const MAC_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36'
+// 假設的字串：有 Safari/ 卻沒有 Safari 自己的 Version/，Video.js 當成 Safari，但不是 Mac 的 Safari，照舊走 MSE
+const MAC_OTHER_WEBKIT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15'
 
 describe('BaseVideoPlayer - 下載防護', () => {
   let wrapper: VueWrapper<any>
@@ -180,8 +183,12 @@ describe('BaseVideoPlayer - 下載防護', () => {
       return playerOptions().html5?.vhs?.overrideNative
     }
 
-    it('Mac 的 Safari 也要求 VHS 走 MSE，金鑰請求才帶得到 token', () => {
-      expect(remountAs(MAC_SAFARI)).toBe(true)
+    it('Mac 的 Safari 用原生播放器，配合只驗 cookie 的 ios 連結', () => {
+      expect(remountAs(MAC_SAFARI)).toBe(false)
+    })
+
+    it('Mac 的 Chrome 要求 VHS 走 MSE，金鑰請求才帶得到 token', () => {
+      expect(remountAs(MAC_CHROME)).toBe(true)
     })
 
     it('iPhone 用原生播放器，配合只驗 cookie 的 ios 連結', () => {
@@ -227,7 +234,7 @@ describe('BaseVideoPlayer - 下載防護', () => {
       }
 
       it('Safari 走 MSE 時，VHS 放進 <video> 的 <source> 換來源後不會移除；交給 VHS 前要先清空，也不能再 load()', async () => {
-        const { fake, video, atSrc } = await playingAs(MAC_SAFARI, SAFARI)
+        const { fake, video, atSrc } = await playingAs(MAC_OTHER_WEBKIT, SAFARI)
         video.append(sourceEl(OLD_BLOB), sourceEl('https://superbox9.aivod.com.tw/backend/_hls/x/hd/a.mp4/index.m3u8'))
 
         await wrapper.setProps({ src: NEW_HLS })
@@ -237,7 +244,7 @@ describe('BaseVideoPlayer - 下載防護', () => {
       })
 
       it('Safari 走 MSE 時網路重試：一樣先清空 <video>，只交給 VHS 一次', async () => {
-        const { fake, video, atSrc } = await playingAs(MAC_SAFARI, SAFARI)
+        const { fake, video, atSrc } = await playingAs(MAC_OTHER_WEBKIT, SAFARI)
         video.append(sourceEl(OLD_BLOB), sourceEl('https://superbox9.aivod.com.tw/backend/_hls/x/hd/a.mp4/index.m3u8'))
         vi.useFakeTimers()
         fake.error.mockReturnValue({ code: 2 })
@@ -249,8 +256,8 @@ describe('BaseVideoPlayer - 下載防護', () => {
         expect(fake.load).not.toHaveBeenCalled()
       })
 
-      it('Safari 從 mp4 換到切片：<video> 還帶著 mp4 的 src，也要一起清掉', async () => {
-        const { fake, video, atSrc } = await playingAs(MAC_SAFARI, SAFARI)
+      it('Safari 走 MSE 時從 mp4 換到切片：<video> 還帶著 mp4 的 src，也要一起清掉', async () => {
+        const { fake, video, atSrc } = await playingAs(MAC_OTHER_WEBKIT, SAFARI)
         video.setAttribute('src', OLD_MP4)
 
         await wrapper.setProps({ src: NEW_HLS })
@@ -266,6 +273,17 @@ describe('BaseVideoPlayer - 下載防護', () => {
         await wrapper.setProps({ src: NEW_HLS })
 
         expect(atSrc).toEqual([{ sources: 0, src: OLD_BLOB, resets: 0 }])
+        expect(fake.load).toHaveBeenCalledTimes(1)
+      })
+
+      it('Mac 的 Safari 用原生播放器換切片：<video> 不動，照舊 load()', async () => {
+        const OLD_IOS = 'https://superbox9.aivod.com.tw/backend/_hls/x/ios-hd/a.mp4/index.m3u8'
+        const { fake, video, atSrc } = await playingAs(MAC_SAFARI, SAFARI)
+        video.setAttribute('src', OLD_IOS)
+
+        await wrapper.setProps({ src: NEW_HLS })
+
+        expect(atSrc).toEqual([{ sources: 0, src: OLD_IOS, resets: 0 }])
         expect(fake.load).toHaveBeenCalledTimes(1)
       })
 
