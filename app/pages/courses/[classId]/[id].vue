@@ -134,6 +134,7 @@ import axios from 'axios'
 import { API_TIMEOUT, withNetworkRetry } from '~/utils/apiPolicy'
 import { playLinkExpiresAt } from '~/utils/playLink'
 import { clearKeySupported } from '~/utils/clearKey'
+import { hlsEngine } from '~/utils/hlsEngine'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
 import { useCourseStore, isSubjectExpired } from '~/stores/course'
@@ -382,8 +383,14 @@ const fetchVideoPlayUrl = async (
 
   // 第二階段：取得實際播放位址（不帶 Authorization，僅靠 URL 金鑰驗證）
   // 瀏覽器能播 ClearKey 時才要 DASH；伺服器只對要 DASH 的 Windows 桌機給 DASH
-  const playUrlPath = (await clearKeySupported())
-    ? `${genPath}${genPath.includes('?') ? '&' : '?'}dash=1`
+  // hls 告訴伺服器播 HLS 用哪一種播放器，Windows、iPhone 與 iPad 以外的裝置靠它決定拿哪一種切片
+  const engine = hlsEngine()
+  const hints = [
+    ...((await clearKeySupported()) ? ['dash=1'] : []),
+    ...(engine ? [`hls=${engine}`] : []),
+  ]
+  const playUrlPath = hints.length
+    ? `${genPath}${genPath.includes('?') ? '&' : '?'}${hints.join('&')}`
     : genPath
   const playUrlRes = await withNetworkRetry(() =>
     axios.get<ApiPlayUrlResponse>(`${currentSiteDomain.value}${playUrlPath}`, {

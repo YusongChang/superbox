@@ -14,12 +14,19 @@ const h = vi.hoisted(() => ({
   // 下一次 refreshIfStale() 的回傳值：播放器認為連結是否已過舊
   linkStale: false,
   // 瀏覽器是否支援 ClearKey（決定播放網址的請求要不要 DASH）
-  clearKeySupported: false
+  clearKeySupported: false,
+  // 瀏覽器播 HLS 用哪一種播放器（播放網址的請求帶 hls=）
+  hlsEngine: null as 'mse' | 'native' | null
 }))
 
 vi.mock('~/utils/clearKey', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~/utils/clearKey')>()),
   clearKeySupported: () => Promise.resolve(h.clearKeySupported)
+}))
+
+vi.mock('~/utils/hlsEngine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/utils/hlsEngine')>()),
+  hlsEngine: () => h.hlsEngine
 }))
 
 vi.mock('~/components/player/BaseVideoPlayer.vue', async () => {
@@ -196,6 +203,7 @@ describe('課程播放頁 - 畫質切換傳遞播放狀態給重建的播放器�
 
     afterEach(() => {
       h.clearKeySupported = false
+      h.hlsEngine = null
     })
 
     it('瀏覽器支援 ClearKey：請求帶 dash=1，播放器照樣拿到連結', async () => {
@@ -209,6 +217,21 @@ describe('課程播放頁 - 畫質切換傳遞播放狀態給重建的播放器�
     it('瀏覽器不支援 ClearKey：請求不帶 dash', async () => {
       const wrapper = await mountPage()
       expect(playUrlRequests()[0]).toMatch(/\/gen\/V1$/)
+      wrapper.unmount()
+    })
+
+    it('走 MSE 的瀏覽器：請求帶 hls=mse，和 dash=1 一起', async () => {
+      h.clearKeySupported = true
+      h.hlsEngine = 'mse'
+      const wrapper = await mountPage()
+      expect(playUrlRequests()[0]).toMatch(/\/gen\/V1\?dash=1&hls=mse$/)
+      wrapper.unmount()
+    })
+
+    it('用原生播放器的瀏覽器：請求帶 hls=native', async () => {
+      h.hlsEngine = 'native'
+      const wrapper = await mountPage()
+      expect(playUrlRequests()[0]).toMatch(/\/gen\/V1\?hls=native$/)
       wrapper.unmount()
     })
   })
