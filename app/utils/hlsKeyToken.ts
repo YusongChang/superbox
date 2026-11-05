@@ -5,6 +5,7 @@
  * 重播播放器的金鑰請求也會被拒絕。
  * VHS 的 onResponse 記下每個播放目錄的 token。HLS 由 onRequest 把它放進同一目錄的金鑰請求；
  * DASH 由 ClearKey 授權用 takeKeyToken 拿走，用過的不再給，重試時等下一次清單回應。
+ * HLS 的金鑰被拒時 VHS 只會一直重試，不會報錯，onResponse 也記下這件事，播放器用 takeKeyRejection 取走。
  */
 export const KEY_TOKEN_HEADER = 'X-HLS-Key-Token'
 const RESPONSE_HEADER = 'x-hls-key-token'
@@ -13,7 +14,7 @@ const KEY = '/encryption.key'
 const TOKEN_WAIT_MS = 30_000
 
 type RequestOptions = { uri?: string, headers?: Record<string, string> }
-type Response = { url?: string, headers?: Record<string, string> }
+type Response = { url?: string, statusCode?: number, headers?: Record<string, string> }
 type Vhs = { xhr?: { onRequest?: (cb: (o: RequestOptions) => RequestOptions) => void, onResponse?: (cb: (r: RequestOptions, e: unknown, res: Response) => void) => void } }
 type Entry = { token: string, taken: boolean }
 type Waiter = { give: (token: string) => void, fail: (err: Error) => void }
@@ -23,6 +24,8 @@ const tokens = new Map<string, Entry>()
 /** 每個目錄最多一個還在等 token 的授權請求；同一目錄又有人要時，舊的失敗，下一個 token 給新的 */
 const waiters = new Map<string, Waiter>()
 const installed = new WeakSet<object>()
+/** HLS 的金鑰請求被拒過（token 已用過或不對），還沒被 takeKeyRejection 取走 */
+let keyRejected = false
 
 const toUrl = (uri: string) => new URL(uri, globalThis.location?.href ?? 'http://localhost/')
 
@@ -37,7 +40,13 @@ export const manifestDir = (uri: string) => {
 export const rememberKeyToken = (request: RequestOptions, error: unknown, response: Response) => {
   if (error) return
   const uri = response?.url || request?.uri
-  if (!uri || !MANIFESTS.some((name) => toUrl(uri).pathname.endsWith(name))) return
+  if (!uri) return
+  const path = toUrl(uri).pathname
+  if (path.endsWith(KEY)) {
+    if (response?.statusCode === 403) keyRejected = true
+    return
+  }
+  if (!MANIFESTS.some((name) => path.endsWith(name))) return
   const token = response?.headers?.[RESPONSE_HEADER]
   if (!token) return
   const dir = manifestDir(uri)
@@ -97,7 +106,15 @@ export const installKeyTokenHooks = (vhs: Vhs | undefined) => {
   installed.add(vhs)
 }
 
+/** 上次取走之後，HLS 的金鑰請求有沒有被拒過 */
+export const takeKeyRejection = () => {
+  const rejected = keyRejected
+  keyRejected = false
+  return rejected
+}
+
 export const resetKeyTokens = () => {
   tokens.clear()
   waiters.clear()
+  keyRejected = false
 }

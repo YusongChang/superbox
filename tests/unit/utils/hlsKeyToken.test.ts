@@ -5,6 +5,7 @@ import {
   installKeyTokenHooks,
   rememberKeyToken,
   resetKeyTokens,
+  takeKeyRejection,
   takeKeyToken
 } from '~/utils/hlsKeyToken'
 
@@ -66,6 +67,28 @@ describe('hlsKeyToken', () => {
   it('沒有 url 的回應改用請求的 uri 判斷目錄', () => {
     rememberKeyToken({ uri: `${HD}index.m3u8` }, null, { headers: { 'x-hls-key-token': 'eeee' } })
     expect(attachKeyToken({ uri: `${HD}encryption.key` }).headers).toEqual({ [KEY_TOKEN_HEADER]: 'eeee' })
+  })
+
+  describe('金鑰被拒：VHS 只會一直重試，播放器用 takeKeyRejection 判斷要不要換連結', () => {
+    it('金鑰回 403：取走一次是 true，之後是 false', () => {
+      rememberKeyToken({ uri: `${HD}encryption.key` }, null, { url: `${HD}encryption.key`, statusCode: 403 })
+      expect(takeKeyRejection()).toBe(true)
+      expect(takeKeyRejection()).toBe(false)
+    })
+
+    it('金鑰成功、清單或段落被拒、請求失敗都不算', () => {
+      rememberKeyToken({ uri: `${HD}encryption.key` }, null, { url: `${HD}encryption.key`, statusCode: 200 })
+      rememberKeyToken({ uri: `${HD}index.m3u8` }, null, { url: `${HD}index.m3u8`, statusCode: 403 })
+      rememberKeyToken({ uri: `${HD}seg-1-v1-a1.ts` }, null, { url: `${HD}seg-1-v1-a1.ts`, statusCode: 403 })
+      rememberKeyToken({ uri: `${HD}encryption.key` }, new Error('timeout'), { url: `${HD}encryption.key`, statusCode: 0 })
+      expect(takeKeyRejection()).toBe(false)
+    })
+
+    it('resetKeyTokens 也清掉被拒的紀錄', () => {
+      rememberKeyToken({ uri: `${HD}encryption.key` }, null, { url: `${HD}encryption.key`, statusCode: 403 })
+      resetKeyTokens()
+      expect(takeKeyRejection()).toBe(false)
+    })
   })
 
   describe('DASH：授權請求拿走 token', () => {

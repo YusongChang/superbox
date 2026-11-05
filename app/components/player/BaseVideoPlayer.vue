@@ -508,7 +508,7 @@ import { useToast } from 'primevue/usetoast'
 import { useSubtitles } from '~/composables/useSubtitles'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
-import { installKeyTokenHooks } from '~/utils/hlsKeyToken'
+import { installKeyTokenHooks, takeKeyRejection } from '~/utils/hlsKeyToken'
 import { sourceFor, streamKind } from '~/utils/streamSource'
 import { vhsFeedsSourceElements, vhsOptions } from '~/utils/hlsEngine'
 import { createClearKey, type ClearKey } from '~/utils/clearKey'
@@ -1456,6 +1456,9 @@ onMounted(() => {
       player.play = () => (isLinkStale() ? requestNewLink(true).then(() => undefined) : startPlayback())
       linkCheckTimer = setInterval(checkLinkOnTimer, LINK_CHECK_INTERVAL_MS)
       document.addEventListener('visibilitychange', handleVisibilityChange)
+      // VHS 的事件送在 tech 上，不會轉給 player；tech 要等 ready 才建好
+      player.ready(() => player?.tech({ IWillNotUseThisInPlugins: true })?.on('retryplaylist', handleRetryPlaylist))
+      player.on('loadedmetadata', () => { keyRejectionRefreshes = 0 })
     }
 
     player.on('play', () => {
@@ -1549,8 +1552,8 @@ onMounted(() => {
         // 錯誤當下 paused() 已是 true，瀏覽器也會補送 pause，要不要接續播放得看使用者的意圖
         inRetrySequence = true
         suppressPauseUntilPlay = true
-        void requestNewLink(false).then((refreshed) => {
-          if (!refreshed && !isUnmounted && player?.error()) handleMediaError(error.code)
+        void requestNewLink(false).then((swapped) => {
+          if (!swapped && !isUnmounted && player?.error()) handleMediaError(error.code)
         })
         return
       }
@@ -1788,6 +1791,8 @@ let idleSince: number | null = Date.now() // 開始閒置（暫停或還沒播�
 let linkRefresh: Promise<boolean> | null = null // 進行中的換新，同一時間只會有一個
 let playAfterLinkRefresh = false // 換好連結後要開始播放（學員已按下播放）
 let errorRefreshAt = -Infinity // 上次因出錯而換連結的時間
+let keyRejectionRefreshes = 0 // 金鑰被拒而換連結、之後還沒載入成功的次數
+const MAX_KEY_REJECTION_REFRESHES = 3
 let linkCheckTimer: ReturnType<typeof setInterval> | null = null
 
 const isLinkExpired = () => props.linkExpiresAt != null && Date.now() >= props.linkExpiresAt
@@ -1841,11 +1846,13 @@ const handleLinkRefreshFailed = () => {
   })
 }
 
+// 回傳是否換上了不同的連結。同一秒內產生的連結與原本相同，src 沒變就不會重新載入
 const fetchNewLink = async (): Promise<boolean> => {
+  const oldSrc = props.src
   try {
     await props.refreshLink?.()
     await nextTick() // 等 src 的 watcher 執行，它要讀 linkRefresh 與 playAfterLinkRefresh
-    return true
+    return props.src !== oldSrc
   } catch (err) {
     console.error('更新播放連結失敗:', err)
     if (!isUnmounted) handleLinkRefreshFailed()
@@ -1869,6 +1876,23 @@ const refreshIfStale = () => {
   if (!isLinkStale()) return false
   void requestNewLink(false)
   return true
+}
+
+/**
+ * 只有一條播放清單時，VHS 載入失敗不會送 error，只會每隔幾秒重試同一條清單。
+ * 金鑰的一次性 token 用過就失效（見 utils/hlsKeyToken.ts）：第一段沒載完就被打斷時，重試帶的是用過的 token，會一直被拒，
+ * 要換一條新連結，重新取清單才拿得到新的 token。金鑰沒被拒（切片暫時失敗）時 VHS 自己重試就會好，不換。
+ * 換了幾次還是被拒就不是 token 的問題（例如 Referer 被擋），交給頁面切換畫質，只通知一次。
+ * 新連結還沒回來時，舊清單還會再被拒幾次，這些不算。
+ */
+const handleRetryPlaylist = () => {
+  if (!takeKeyRejection() || linkRefresh || keyRejectionRefreshes > MAX_KEY_REJECTION_REFRESHES) return
+  keyRejectionRefreshes++
+  if (keyRejectionRefreshes > MAX_KEY_REJECTION_REFRESHES) {
+    emit('play-error')
+    return
+  }
+  void requestNewLink(false)
 }
 
 // 卡住緩衝時沒有 timeupdate、暫停時沒有任何事件，所以不能只靠媒體事件檢查
