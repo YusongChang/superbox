@@ -510,7 +510,7 @@ import { useBackendApi } from '~/composables/useBackendApi'
 import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
 import { installKeyTokenHooks } from '~/utils/hlsKeyToken'
 import { sourceFor, streamKind } from '~/utils/streamSource'
-import { usesNativeHls, vhsFeedsSourceElements } from '~/utils/hlsEngine'
+import { vhsFeedsSourceElements, vhsOptions } from '~/utils/hlsEngine'
 import { createClearKey, type ClearKey } from '~/utils/clearKey'
 import { deferSeekWhileDragging } from '~/utils/seekBarDrag'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
@@ -1414,11 +1414,7 @@ onMounted(() => {
       sources: [sourceFor(props.src)],
       poster: props.poster,
       html5: {
-        vhs: {
-          // VHS 預設讓 Safari 也走原生播放器，原生播放器的金鑰請求帶不了 token，所以明確指定
-          overrideNative: !usesNativeHls(navigator.userAgent),
-          cacheEncryptionKeys: true // 不設的話 VHS 每抓一段就重抓一次金鑰
-        }
+        vhs: vhsOptions(navigator.userAgent)
       }
     }, () => {
       // Player ready - 新增自訂按鈕
