@@ -8,6 +8,7 @@ import {
   MAX_IDLE_MS,
   REFRESH_BEFORE_EXPIRY_MS,
 } from '~/utils/playLink'
+import { rememberKeyToken, resetKeyTokens } from '~/utils/hlsKeyToken'
 
 // 可控的假 Video.js player，照真實行為模擬：換 src 會讓元素回到暫停、速度回到 1 倍，而且不送 pause 事件。
 // videoElementPlay 代表真正交給 video 元素的播放；play 是控制列、大播放鈕與快捷鍵呼叫的入口。
@@ -24,6 +25,8 @@ const h = vi.hoisted(() => {
     let hasSrc = true
     let error: any = null
     const handlers: Record<string, Array<{ fn: (...a: any[]) => void, once: boolean }>> = {}
+    // VHS 的事件（例如 retryplaylist）送在 tech 上，不會轉給 player
+    const techHandlers: Record<string, Array<() => void>> = {}
     const names = (e: string | string[]) => (Array.isArray(e) ? e : [e])
     const videoElementPlay = vi.fn(() => {
       paused = false
@@ -85,7 +88,12 @@ const h = vi.hoisted(() => {
       hasClass: vi.fn(() => false),
       addClass: vi.fn(),
       removeClass: vi.fn(),
-      tech: vi.fn(() => ({ el: () => videoEl })),
+      tech: vi.fn(() => ({
+        el: () => videoEl,
+        on: (e: string, fn: () => void) => { (techHandlers[e] ||= []).push(fn) },
+      })),
+      triggerTech: (e: string) => { [...(techHandlers[e] || [])].forEach(fn => fn()) },
+      ready: vi.fn((fn: () => void) => fn()),
       controlBar: { addChild: vi.fn(() => ({ el: () => document.createElement('div') })) },
       on: vi.fn((e: string | string[], fn: (...a: any[]) => void) => {
         names(e).forEach((n) => { (handlers[n] ||= []).push({ fn, once: false }) })
@@ -169,6 +177,7 @@ describe('BaseVideoPlayer - 連結到期前換新', () => {
     setActivePinia(createPinia())
     h.state.fakes.length = 0
     h.toastAdd.mockClear()
+    resetKeyTokens()
     // 只假造時鐘與定時檢查；flushPromises 仍需要真的 setTimeout
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     setClock(START)
@@ -833,6 +842,20 @@ describe('BaseVideoPlayer - 連結到期前換新', () => {
       expect(refreshLink).toHaveBeenCalledTimes(2)
     })
 
+    it('換到的連結與原本相同（同一秒內產生）：src 沒變不會重新載入，回到原本的處理，通知頁面切換畫質', async () => {
+      const { wrapper, fake, refreshLink } = await setup(async () => {
+        await wrapper.setProps({ linkExpiresAt: Date.now() + SIX_HOURS })
+      })
+      startPlaying(fake)
+
+      fake.setError(4)
+      fake.trigger('error')
+      await flushPromises()
+
+      expect(refreshLink).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('play-error') ?? []).toHaveLength(1)
+    })
+
     it('重取失敗、連結未到期：回到原本的處理，通知頁面切換畫質', async () => {
       const { wrapper, fake } = await setup(failing)
       startPlaying(fake)
@@ -910,6 +933,84 @@ describe('BaseVideoPlayer - 連結到期前換新', () => {
       expect(fake.error()).toBeNull()
       expect(fake.videoEl.removeAttribute).toHaveBeenCalledWith('src')
       expect(h.toastAdd).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('play-error')).toBeFalsy()
+    })
+  })
+
+  // 只有一條播放清單時，VHS 載入失敗不會送 error，只會每隔幾秒重試同一條清單（retryplaylist）。
+  // 金鑰的一次性 token 用過就失效：第一段還沒載完就被打斷（例如剛開始就拖進度），重試時帶的是用過的 token，一直被拒。
+  describe('VHS 重試播放清單', () => {
+    const KEY_URL = 'https://example.com/backend/_hls/1/sh/uid/sig/hd/a.mp4/encryption.key'
+    // VHS 的 onResponse 先收到金鑰的 403，接著重試清單
+    const keyRejectedThenRetry = async (fake: { triggerTech: (e: string) => void }) => {
+      rememberKeyToken({ uri: KEY_URL }, null, { url: KEY_URL, statusCode: 403 })
+      fake.triggerTech('retryplaylist')
+      await flushPromises()
+    }
+
+    it('金鑰被拒：換新連結重新取清單，並接續原本的進度', async () => {
+      const { fake, refreshLink } = await setup()
+      startPlaying(fake)
+      fake.videoElementPlay.mockClear()
+
+      await keyRejectedThenRetry(fake)
+
+      expect(refreshLink).toHaveBeenCalledTimes(1)
+      expect(fake.src).toHaveBeenCalledWith({ src: NEW_URL, type: 'video/mp4' })
+
+      fake.seeks.length = 0
+      fake.trigger('loadedmetadata')
+      expect(fake.seeks).toEqual([3600])
+      expect(fake.videoElementPlay).toHaveBeenCalledTimes(1)
+    })
+
+    it('金鑰沒被拒（切片暫時失敗，例如 5xx、429）：不換連結，交給 VHS 自己重試', async () => {
+      const { fake, refreshLink } = await setup()
+      startPlaying(fake)
+
+      fake.triggerTech('retryplaylist')
+      await flushPromises()
+
+      expect(refreshLink).not.toHaveBeenCalled()
+      expect(fake.src).not.toHaveBeenCalled()
+    })
+
+    it('換了連結還是一直被拒（不是 token 的問題）：換 3 次後通知頁面切換畫質一次，不再換', async () => {
+      const { wrapper, fake, refreshLink } = await setup()
+      startPlaying(fake)
+
+      for (let i = 0; i < 6; i++) await keyRejectedThenRetry(fake)
+
+      expect(refreshLink).toHaveBeenCalledTimes(3)
+      expect(wrapper.emitted('play-error') ?? []).toHaveLength(1)
+    })
+
+    it('取新連結還沒回來時，舊清單又被拒幾次：不算次數，也不再發請求', async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const { wrapper, fake, refreshLink } = await setup(async () => {
+        await gate
+        await wrapper.setProps({ src: NEW_URL, linkExpiresAt: Date.now() + SIX_HOURS })
+      })
+      startPlaying(fake)
+
+      for (let i = 0; i < 5; i++) await keyRejectedThenRetry(fake)
+      release()
+      await flushPromises()
+
+      expect(refreshLink).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('play-error')).toBeFalsy()
+    })
+
+    it('換好的連結載入成功後又被拒（學員又在第一段沒載完時拖進度）：可以再換', async () => {
+      const { wrapper, fake, refreshLink } = await setup()
+      startPlaying(fake)
+
+      for (let i = 0; i < 3; i++) await keyRejectedThenRetry(fake)
+      fake.trigger('loadedmetadata')
+      await keyRejectedThenRetry(fake)
+
+      expect(refreshLink).toHaveBeenCalledTimes(4)
       expect(wrapper.emitted('play-error')).toBeFalsy()
     })
   })
