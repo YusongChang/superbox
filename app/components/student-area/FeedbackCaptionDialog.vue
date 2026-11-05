@@ -18,7 +18,14 @@
       </div>
     </template>
 
-    <div v-if="detail" class="report-body">
+    <div v-if="isLoading" class="report-state">
+      <i class="pi pi-spin pi-spinner" aria-hidden="true" />
+      <span>載入中...</span>
+    </div>
+
+    <div v-else-if="loadFailed" class="report-state">載入失敗，請稍後再試。</div>
+
+    <div v-else-if="detail" class="report-body">
       <!-- 問題時間軸 -->
       <div class="report-field">
         <label class="report-label">
@@ -29,7 +36,7 @@
           <!-- 開始時間 -->
           <div class="time-input-group">
             <span class="time-label">開始時間</span>
-            <input :value="detail.startTime" type="text" class="report-input time-input" readonly aria-label="開始時間">
+            <input :value="detail.caption_start_hms" type="text" class="report-input time-input" readonly aria-label="開始時間">
           </div>
 
           <span class="time-separator">至</span>
@@ -37,7 +44,7 @@
           <!-- 結束時間 -->
           <div class="time-input-group">
             <span class="time-label">結束時間</span>
-            <input :value="detail.endTime" type="text" class="report-input time-input" readonly aria-label="結束時間">
+            <input :value="detail.caption_end_hms" type="text" class="report-input time-input" readonly aria-label="結束時間">
           </div>
         </div>
       </div>
@@ -46,7 +53,8 @@
       <div class="report-field">
         <label class="report-label">原字幕內容</label>
         <div class="original-subtitle-box">
-          <span v-if="detail.originalText" class="original-subtitle-text">{{ detail.originalText }}</span>
+          <span v-if="detail.caption_fetch_failed" class="original-subtitle-empty">（無法取得原始字幕）</span>
+          <span v-else-if="detail.caption_original_text" class="original-subtitle-text">{{ detail.caption_original_text }}</span>
           <span v-else class="original-subtitle-empty">（此時間區間無字幕）</span>
         </div>
       </div>
@@ -76,19 +84,19 @@
           <span v-else class="optional-mark">（選填）</span>
         </label>
         <div class="report-textarea-wrapper">
-          <textarea :value="detail.correctText" class="report-textarea" rows="3" maxlength="500" readonly
+          <textarea :value="detail.caption_text" class="report-textarea" rows="3" maxlength="500" readonly
             aria-label="你認為正確的字幕" />
-          <span class="char-count">{{ detail.correctText.length }} / 500</span>
+          <span class="char-count">{{ detail.caption_text.length }} / 500</span>
         </div>
       </div>
 
       <!-- 補充說明 -->
-      <div v-if="detail.description" class="report-field">
+      <div v-if="detail.caption_note" class="report-field">
         <label class="report-label">補充說明（選填）</label>
         <div class="report-textarea-wrapper">
-          <textarea :value="detail.description" class="report-textarea" rows="3" maxlength="500" readonly
+          <textarea :value="detail.caption_note" class="report-textarea" rows="3" maxlength="500" readonly
             aria-label="補充說明" />
-          <span class="char-count">{{ detail.description.length }} / 500</span>
+          <span class="char-count">{{ detail.caption_note.length }} / 500</span>
         </div>
       </div>
     </div>
@@ -96,23 +104,63 @@
 </template>
 
 <script setup lang="ts">
-import type { CaptionFeedbackDetail } from '~/types'
+import { useToast } from 'primevue/usetoast'
+import { useAuthStore } from '~/stores/auth'
+import type { CaptionFeedbackDetail, FeedbackDetailResponse } from '~/types'
 
 /**
  * 字幕問題回報詳情（唯讀）
  * 版面沿用看課頁的字幕回報視窗，拿掉說明、上下段與帶入播放時間按鈕、
  * 時間警告、底部感謝提示與送出按鈕，所有欄位只能檢視。
+ * 開啟時呼叫 4.4 回報詳情（GET /reports/{id}?student_id=...）。
  */
 const props = defineProps<{
-  /** 要顯示的字幕回報內容；null 時不顯示欄位 */
-  detail: CaptionFeedbackDetail | null
-  /** 課程名稱（含單元） */
+  /** 要顯示的回報 ID；null 時不載入 */
+  recordId: number | null
+  /** 課程名稱 */
   courseTitle?: string
 }>()
 
 const visible = defineModel<boolean>('visible', { default: false })
 
-const isContentError = computed(() => props.detail?.issueType === 'content_error')
+const api = useBackendApi()
+const authStore = useAuthStore()
+const toast = useToast()
+
+const detail = ref<CaptionFeedbackDetail | null>(null)
+const isLoading = ref(false)
+const loadFailed = ref(false)
+
+const isContentError = computed(() => detail.value?.caption_issue_type === '字幕內容有誤')
+
+async function fetchDetail(id: number) {
+  isLoading.value = true
+  loadFailed.value = false
+  detail.value = null
+  try {
+    const response = await api.get<FeedbackDetailResponse<CaptionFeedbackDetail>>(`/reports/${id}`, {
+      params: { student_id: authStore.user?.studentpid || '' }
+    })
+    if (!response.data?.success) throw new Error('載入失敗')
+    detail.value = response.data.data
+  } catch (e) {
+    console.warn('取得字幕回報詳情失敗:', e)
+    loadFailed.value = true
+    toast.add({
+      severity: 'error',
+      summary: '載入失敗',
+      detail: '無法取得回報詳情，請稍後再試。',
+      life: 3000
+    })
+  } finally {
+    isLoading.value = false
+  }
+}
+
+// 每次開啟都重新取得最新詳情
+watch(visible, (open) => {
+  if (open && props.recordId !== null) fetchDetail(props.recordId)
+})
 </script>
 
 <style scoped lang="scss">
@@ -156,6 +204,15 @@ const isContentError = computed(() => props.detail?.issueType === 'content_error
   line-height: 1.4;
   word-break: break-word;
   padding-left: 32px;
+}
+
+.report-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 2rem 24px;
+  color: var(--c-text-2);
 }
 
 .report-body {

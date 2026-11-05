@@ -4,45 +4,54 @@
     <template #header>
       <div class="opinion-header-title">
         <i class="pi pi-envelope" aria-hidden="true" />
-        <span>提交意見</span>
+        <span>提交問題</span>
       </div>
     </template>
 
     <div class="opinion-field">
       <label class="opinion-field-label" for="opinion-content">
-        意見內容
+        問題內容
         <span class="required-mark">*</span>
       </label>
       <div class="opinion-textarea-wrapper">
         <Textarea id="opinion-content" v-model="content" rows="6" :maxlength="MAX_LENGTH" auto-resize
-          placeholder="請輸入您的意見或建議" class="opinion-textarea" data-testid="opinion-content-input" />
+          placeholder="請輸入您的問題或建議" class="opinion-textarea" data-testid="opinion-content-input" />
         <span class="char-count">{{ content.length }} / {{ MAX_LENGTH }}</span>
       </div>
     </div>
 
     <template #footer>
       <Button label="取消" severity="secondary" outlined @click="visible = false" />
-      <Button label="送出意見" icon="pi pi-send" :disabled="!canSubmit" data-testid="opinion-submit-btn"
-        @click="submit" />
+      <Button label="送出問題" icon="pi pi-send" :disabled="!canSubmit" :loading="isSubmitting"
+        data-testid="opinion-submit-btn" @click="submit" />
     </template>
   </Dialog>
 </template>
 
 <script setup lang="ts">
+import { useToast } from 'primevue/usetoast'
+import { useAuthStore } from '~/stores/auth'
+import type { OpinionCreateRequest, OpinionCreateResponse } from '~/types'
+
 /**
- * 提交意見
- * 輸入意見內容後送出；實際儲存由上層處理（目前為前端展示用）。
+ * 提交問題
+ * 輸入問題內容後呼叫 4.2 儲存意見反映（POST /reports/feedback）。
  */
 const emit = defineEmits<{
-  /** 送出意見，帶入去除前後空白的內容 */
-  submit: [content: string]
+  /** 送出成功 */
+  submitted: []
 }>()
 
 const visible = defineModel<boolean>('visible', { default: false })
 
+const api = useBackendApi()
+const authStore = useAuthStore()
+const toast = useToast()
+
 const MAX_LENGTH = 500
 
 const content = ref('')
+const isSubmitting = ref(false)
 
 const canSubmit = computed(() => content.value.trim().length > 0)
 
@@ -51,10 +60,37 @@ watch(visible, (open) => {
   if (open) content.value = ''
 })
 
-function submit() {
-  if (!canSubmit.value) return
-  emit('submit', content.value.trim())
-  visible.value = false
+async function submit() {
+  if (!canSubmit.value || isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    const payload: OpinionCreateRequest = {
+      student_id: authStore.user?.studentpid || '',
+      feedback_content: content.value.trim()
+    }
+    const response = await api.post<OpinionCreateResponse>('/reports/feedback', payload)
+    if (!response.data?.success) throw new Error(response.data?.message || '送出失敗')
+
+    toast.add({
+      severity: 'success',
+      summary: '問題已送出',
+      detail: '感謝您的問題，我們會盡快處理。',
+      life: 3000
+    })
+    visible.value = false
+    emit('submitted')
+  } catch (e) {
+    // 後端原始訊息僅輸出至 console，不顯示給使用者；保留輸入內容讓使用者重試
+    console.warn('送出問題失敗:', e)
+    toast.add({
+      severity: 'error',
+      summary: '送出失敗',
+      detail: '送出失敗，請稍後再試。',
+      life: 3000
+    })
+  } finally {
+    isSubmitting.value = false
+  }
 }
 </script>
 

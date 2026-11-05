@@ -1,6 +1,6 @@
 <template>
-  <Dialog v-model:visible="visible" modal :style="{ width: '48rem', maxWidth: '95vw' }"
-    :draggable="false" class="feedback-quiz-dialog" data-testid="feedback-quiz-dialog">
+  <Dialog v-model:visible="visible" modal :style="{ width: '48rem', maxWidth: '95vw' }" :draggable="false"
+    class="feedback-quiz-dialog" data-testid="feedback-quiz-dialog">
     <template #header>
       <div class="report-header">
         <div class="report-header-title">
@@ -16,35 +16,40 @@
         </div>
       </div>
     </template>
-    <template v-if="detail">
-      <!-- 題目訂正內容 -->
+    <div v-if="isLoading" class="report-state">
+      <i class="pi pi-spin pi-spinner" aria-hidden="true" />
+      <span>載入中...</span>
+    </div>
+
+    <div v-else-if="loadFailed" class="report-state">載入失敗，請稍後再試。</div>
+
+    <template v-else-if="detail">
+      <!-- 題目內容 -->
       <div class="dispute-question-preview">
         <div class="dispute-question-header">
-          <span>第 {{ detail.questionIndex + 1 }} 題</span>
-          <Tag :value="isCorrect(detail.question) ? '正確' : '錯誤'"
-            :severity="isCorrect(detail.question) ? 'success' : 'danger'"
-            :icon="isCorrect(detail.question) ? 'pi pi-check-circle' : 'pi pi-times-circle'" />
+          <span>題目</span>
+          <Tag v-if="selectedOption" :value="isCorrect ? '正確' : '錯誤'" :severity="isCorrect ? 'success' : 'danger'"
+            :icon="isCorrect ? 'pi pi-check-circle' : 'pi pi-times-circle'" />
         </div>
-        <div class="dispute-question-text">{{ detail.question.Question }}</div>
+        <div v-if="detail.question" class="dispute-question-text">{{ detail.question.content }}</div>
+        <div v-else class="dispute-question-text">此題目已不存在</div>
         <div class="dispute-options-list">
-          <div v-for="opt in detail.question.Options" :key="opt.option_id ?? opt.id" class="dispute-option-item"
-            :class="getOptionClass(detail.question, opt)">
+          <div v-for="opt in detail.options" :key="opt.id" class="dispute-option-item" :class="getOptionClass(opt)">
             <span class="option-icon">
-              <i v-if="opt.is_answer" class="pi pi-check-circle" />
-              <i v-else-if="isStudentAnswer(detail.question, opt)" class="pi pi-times-circle" />
+              <i v-if="isCorrectOption(opt)" class="pi pi-check-circle" />
+              <i v-else-if="isSelectedOption(opt)" class="pi pi-times-circle" />
               <i v-else class="pi pi-circle" />
             </span>
-            <span class="option-label">({{ opt.id }})</span>
-            <span class="option-content">{{ opt.text }}</span>
+            <span class="option-label">({{ opt.option_key }})</span>
+            <span class="option-content">{{ opt.option_text }}</span>
           </div>
         </div>
         <!-- 解析 -->
-        <div v-if="getSelectedOptionReason(detail.question)" class="reason-container mt-3">
-          <Message :severity="isCorrect(detail.question) ? 'success' : 'error'" :closable="false"
-            class="reason-message m-0">
+        <div v-if="reasonText" class="reason-container mt-3">
+          <Message :severity="isCorrect ? 'success' : 'error'" :closable="false" class="reason-message m-0">
             <div class="reason-content flex items-center gap-2">
-              <span class="font-bold">{{ isCorrect(detail.question) ? '正確原因：' : '錯誤原因：' }}</span>
-              <span>{{ getSelectedOptionReason(detail.question) }}</span>
+              <span class="font-bold">{{ isCorrect ? '正確原因：' : '錯誤原因：' }}</span>
+              <span>{{ reasonText }}</span>
             </div>
           </Message>
         </div>
@@ -68,11 +73,11 @@
             <span class="required-mark">*</span>
           </label>
           <div class="dispute-answer-options">
-            <div v-for="opt in detail.question.Options" :key="opt.option_id ?? opt.id" class="dispute-answer-option"
-              :class="{ 'selected': detail.suggestedAnswerId === opt.id }">
-              <RadioButton :model-value="detail.suggestedAnswerId" :value="opt.id" name="feedback-dispute-answer"
+            <div v-for="opt in detail.options" :key="opt.id" class="dispute-answer-option"
+              :class="{ 'selected': suggestedKey === opt.option_key }">
+              <RadioButton :model-value="suggestedKey" :value="opt.option_key" name="feedback-dispute-answer"
                 disabled />
-              <span class="dispute-answer-label">({{ opt.id }})</span>
+              <span class="dispute-answer-label">({{ opt.option_key }})</span>
             </div>
           </div>
         </div>
@@ -91,48 +96,118 @@
 </template>
 
 <script setup lang="ts">
-import type { QuizFeedbackDetail, QuizQuestion, QuizQuestionOption } from '~/types'
+import { useToast } from 'primevue/usetoast'
+import { useAuthStore } from '~/stores/auth'
+import type { ExamFeedbackDetail, ExamFeedbackOption, FeedbackDetailResponse } from '~/types'
 
 /**
  * 測驗答案疑義回報詳情（唯讀）
  * 版面沿用測驗紀錄的「答案疑義回報」視窗，拿掉底部審核提示與送出按鈕，
  * 學員主張的答案與疑義原因只能檢視。
+ * 開啟時呼叫 4.4 回報詳情（GET /reports/{id}?student_id=...）。
  */
-defineProps<{
-  /** 要顯示的測驗回報內容；null 時不顯示欄位 */
-  detail: QuizFeedbackDetail | null
-  /** 課程名稱（含單元） */
+const props = defineProps<{
+  /** 要顯示的回報 ID；null 時不載入 */
+  recordId: number | null
+  /** 課程名稱 */
   courseTitle?: string
 }>()
 
 const visible = defineModel<boolean>('visible', { default: false })
 
-/** 該選項是否為學員當時的作答 */
-const isStudentAnswer = (q: QuizQuestion, opt: QuizQuestionOption) =>
-  q.Student_answer === opt.id
-  || (opt.option_id != null && String(q.Student_answer) === String(opt.option_id))
+const api = useBackendApi()
+const authStore = useAuthStore()
+const toast = useToast()
 
-/** 判斷作答是否正確 */
-const isCorrect = (q: QuizQuestion) => {
-  const correctOption = q.Options.find(opt => opt.is_answer)
-  if (!correctOption) return false
-  return isStudentAnswer(q, correctOption)
+const detail = ref<ExamFeedbackDetail | null>(null)
+const isLoading = ref(false)
+const loadFailed = ref(false)
+
+/** 後端 is_correct 可能是 boolean 或 0/1，統一轉成 boolean */
+const toBool = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true'
+
+/** 該選項是否為正確答案 */
+const isCorrectOption = (opt: ExamFeedbackOption) => toBool(opt.is_correct)
+
+/**
+ * 學員當時選擇的選項（只用來取代號與判斷對錯）
+ * 優先用後端的 student_selected_option，沒有時依 option_id 在完整選項中找；都沒有為 undefined
+ */
+const selectedOption = computed(() => {
+  const d = detail.value
+  if (!d) return undefined
+  return d.student_selected_option ?? d.options.find(opt => String(opt.id) === String(d.option_id))
+})
+
+/** 正確答案的選項代號；優先用完整選項的 is_correct，沒有時退回 correct_option */
+const correctKey = computed(() => {
+  const d = detail.value
+  if (!d) return undefined
+  return d.options.find(isCorrectOption)?.option_key ?? d.correct_option?.option_key
+})
+
+/** 該選項是否為學員當時選擇的選項：以選項代號比對，代號缺少時才比對 ID */
+const isSelectedOption = (opt: ExamFeedbackOption) => {
+  const picked = selectedOption.value
+  if (!picked) return false
+  if (picked.option_key && opt.option_key) return picked.option_key === opt.option_key
+  return String(picked.id) === String(opt.id)
 }
 
+/** 學員當時的作答是否正確 */
+const isCorrect = computed(() => {
+  const picked = selectedOption.value
+  return !!picked && !!correctKey.value && picked.option_key === correctKey.value
+})
+
+/** 學員建議的答案代號（如 A） */
+const suggestedKey = computed(() => detail.value?.student_suggested_option?.option_key ?? detail.value?.suggested_answer ?? '')
+
 /** 根據作答結果回傳選項的樣式 class */
-const getOptionClass = (q: QuizQuestion, opt: QuizQuestionOption) => {
-  if (opt.is_answer) return 'option-correct'
-  if (isStudentAnswer(q, opt)) return 'option-wrong'
+const getOptionClass = (opt: ExamFeedbackOption) => {
+  if (isCorrectOption(opt)) return 'option-correct'
+  if (isSelectedOption(opt)) return 'option-wrong'
   return 'option-default'
 }
 
-/** 取得學員所選選項的解析（正確或錯誤原因） */
-const getSelectedOptionReason = (q: QuizQuestion) => {
-  if (!q.Student_answer) return undefined
-  const selected = q.Options.find(opt => isStudentAnswer(q, opt))
-  if (!selected) return undefined
-  return selected.is_answer ? selected.correct_reason : selected.wrong_reason
+/** 解析：優先學員所選選項的 wrong_reason（答對時取正確答案的解析），都沒有則退回題目解析 */
+const reasonText = computed(() => {
+  const d = detail.value
+  if (!d) return undefined
+  const selectedFull = d.options.find(isSelectedOption)
+  const picked = selectedFull?.wrong_reason
+    || (isCorrect.value ? d.correct_option?.wrong_reason : null)
+  return picked || d.question?.explanation || undefined
+})
+
+async function fetchDetail(id: number) {
+  isLoading.value = true
+  loadFailed.value = false
+  detail.value = null
+  try {
+    const response = await api.get<FeedbackDetailResponse<ExamFeedbackDetail>>(`/reports/${id}`, {
+      params: { student_id: authStore.user?.studentpid || '' }
+    })
+    if (!response.data?.success) throw new Error('載入失敗')
+    detail.value = response.data.data
+  } catch (e) {
+    console.warn('取得題庫回報詳情失敗:', e)
+    loadFailed.value = true
+    toast.add({
+      severity: 'error',
+      summary: '載入失敗',
+      detail: '無法取得回報詳情，請稍後再試。',
+      life: 3000
+    })
+  } finally {
+    isLoading.value = false
+  }
 }
+
+// 每次開啟都重新取得最新詳情
+watch(visible, (open) => {
+  if (open && props.recordId !== null) fetchDetail(props.recordId)
+})
 </script>
 
 <style scoped lang="scss">
@@ -174,6 +249,15 @@ const getSelectedOptionReason = (q: QuizQuestion) => {
   line-height: 1.4;
   word-break: break-word;
   padding-left: 32px;
+}
+
+.report-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 2rem 0;
+  color: var(--c-text-2);
 }
 
 /* --- 題目預覽 --- */
@@ -309,7 +393,7 @@ const getSelectedOptionReason = (q: QuizQuestion) => {
 .dispute-field {
   margin-bottom: 0;
 
-  & + & {
+  &+& {
     margin-top: 1.25rem;
   }
 }

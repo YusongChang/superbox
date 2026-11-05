@@ -30,8 +30,8 @@ export const NAV_ITEMS: NavItem[] = [
     { key: 'learning-report', label: '學習報告', icon: 'pi pi-chart-bar', to: '/learning-report', activePrefix: '/learning-report' },
     { key: 'quiz-history', label: '測驗紀錄', icon: 'pi pi-check-square', to: '/quiz-history', activePrefix: '/quiz-history' },
     { key: 'my-notes', label: '我的筆記', icon: 'pi pi-pencil', to: '/my-notes', activePrefix: '/my-notes' },
-    { key: 'feedback-history', label: '問題回饋', icon: 'pi pi-exclamation-circle', to: '/feedback-history', activePrefix: '/feedback-history' },
-    { key: 'opinions', label: '意見反映', icon: 'pi pi-envelope', to: '/opinions', activePrefix: '/opinions' }
+    { key: 'feedback-history', label: '回報查詢', icon: 'pi pi-exclamation-circle', to: '/feedback-history', activePrefix: '/feedback-history' },
+    { key: 'opinions', label: '問題反應', icon: 'pi pi-envelope', to: '/opinions', activePrefix: '/opinions' }
 ]
 
 /**

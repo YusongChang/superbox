@@ -618,22 +618,27 @@ async function submitDispute() {
 
     disputeSubmitting.value = true
     try {
-        // 找出選取的選項及其 index
+        // 找出學生建議的正確選項 index
         const selectedOptIndex = disputeQuestion.value?.Options.findIndex(opt => opt.id === disputeSelectedAnswer.value) ?? -1
-        const selectedOpt = selectedOptIndex >= 0 ? disputeQuestion.value?.Options[selectedOptIndex] : null
 
         // 學生認為正確答案 (例如 A/B/C/D)
         const suggestedAnswer = selectedOptIndex >= 0
             ? String.fromCharCode(65 + selectedOptIndex)
             : String(disputeSelectedAnswer.value)
 
-        // 選項 ID (整數) - 優先使用 option_id
-        let optionId = Number(selectedOpt?.option_id)
-        if (isNaN(optionId) || selectedOpt?.option_id == null || selectedOpt?.option_id === '') {
-            optionId = Number(selectedOpt?.id)
+        // 選項 ID (整數) - 學生作答時選擇的選項（非疑義建議的答案），優先使用 option_id
+        const studentAnswer = disputeQuestion.value?.Student_answer
+        const userOptIndex = disputeQuestion.value?.Options.findIndex(opt =>
+            opt.id === studentAnswer ||
+            (opt.option_id != null && String(studentAnswer) === String(opt.option_id))
+        ) ?? -1
+        const userOpt = userOptIndex >= 0 ? disputeQuestion.value?.Options[userOptIndex] : null
+        let optionId = Number(userOpt?.option_id)
+        if (isNaN(optionId) || userOpt?.option_id == null || userOpt?.option_id === '') {
+            optionId = Number(userOpt?.id ?? studentAnswer)
         }
         if (isNaN(optionId)) {
-            optionId = selectedOptIndex + 1
+            optionId = userOptIndex + 1
         }
 
         // 題目 ID (整數) - 使用 question_id
@@ -654,7 +659,7 @@ async function submitDispute() {
             student_id: authStore.user?.studentpid || '',
             course_seq: detail.course_seq,
             question_id: questionId,
-            option_id: optionId,
+            option_id: optionId, // 作答選擇的選項ID
             suggested_answer: suggestedAnswer,
             reason: disputeReason.value.trim()
         }

@@ -2,40 +2,39 @@
     <div class="opinion-history-tab">
         <!-- 頁面標題與提交入口 -->
         <div class="tab-header">
-            <h2 class="tab-title">意見反映紀錄</h2>
-            <p class="tab-description">您提交的意見與處理狀態</p>
+            <h2 class="tab-title">問題反應紀錄</h2>
+            <p class="tab-description">您提交的問題與處理狀態</p>
             <div class="tab-actions">
-                <Button label="提交意見" icon="pi pi-plus" data-testid="opinion-open-submit"
+                <Button label="提交問題" icon="pi pi-plus" data-testid="opinion-open-submit"
                     @click="submitDialogVisible = true" />
             </div>
         </div>
 
         <!-- 桌面版表格 -->
-        <div v-if="pagedRecords.length > 0" class="desktop-table">
-            <DataTable :value="pagedRecords" striped-rows class="history-table">
+        <div v-if="records.length > 0" class="desktop-table">
+            <DataTable :value="records" :loading="isLoading" striped-rows class="history-table">
                 <Column header="類型" style="width: 12%">
                     <template #body="slotProps">
-                        <Tag :value="typeMeta[slotProps.data.type as OpinionType].label"
-                            :severity="typeMeta[slotProps.data.type as OpinionType].severity"
-                            :icon="typeMeta[slotProps.data.type as OpinionType].icon"
+                        <Tag :value="slotProps.data.type_label" severity="secondary" icon="pi pi-envelope"
                             :data-testid="`opinion-type-${slotProps.data.id}`" />
                     </template>
                 </Column>
                 <Column header="狀態" style="width: 13%">
                     <template #body="slotProps">
-                        <Tag :value="statusMeta[slotProps.data.status as FeedbackStatus].label"
-                            :severity="statusMeta[slotProps.data.status as FeedbackStatus].severity"
-                            :class="statusMeta[slotProps.data.status as FeedbackStatus].class"
+                        <Tag :value="slotProps.data.status_label"
+                            :severity="statusTag(slotProps.data.status_label).severity"
+                            :class="statusTag(slotProps.data.status_label).class"
                             :data-testid="`opinion-status-${slotProps.data.id}`" />
                     </template>
                 </Column>
                 <Column header="內容" style="width: 40%">
                     <template #body="slotProps">
-                        <span class="column-cell-text" :title="slotProps.data.content"
-                            :data-testid="`opinion-content-${slotProps.data.id}`">{{ slotProps.data.content }}</span>
+                        <span class="column-cell-text" :title="slotProps.data.feedback_content"
+                            :data-testid="`opinion-content-${slotProps.data.id}`">{{ slotProps.data.feedback_content
+                            }}</span>
                     </template>
                 </Column>
-                <Column header="反映時間" style="width: 20%">
+                <Column header="反應時間" style="width: 20%">
                     <template #body="slotProps">
                         <span class="column-cell-text">{{ formatDisplayDate(slotProps.data.created_at) }}</span>
                     </template>
@@ -50,8 +49,8 @@
         </div>
 
         <!-- 手機版卡片 -->
-        <div v-if="pagedRecords.length > 0" class="mobile-cards">
-            <Card v-for="item in pagedRecords" :key="item.id" class="history-card">
+        <div v-if="records.length > 0" class="mobile-cards">
+            <Card v-for="item in records" :key="item.id" class="history-card">
                 <template #content>
                     <div class="card-content">
                         <div class="card-header">
@@ -59,14 +58,13 @@
                                 <h3 class="card-title">{{ formatDisplayDate(item.created_at) }}</h3>
                             </div>
                             <div class="card-tags">
-                                <Tag :value="typeMeta[item.type].label" :severity="typeMeta[item.type].severity"
-                                    :icon="typeMeta[item.type].icon" />
-                                <Tag :value="statusMeta[item.status].label" :severity="statusMeta[item.status].severity"
-                                    :class="statusMeta[item.status].class" />
+                                <Tag :value="item.type_label" severity="secondary" icon="pi pi-envelope" />
+                                <Tag :value="item.status_label" :severity="statusTag(item.status_label).severity"
+                                    :class="statusTag(item.status_label).class" />
                             </div>
                         </div>
                         <div class="card-body">
-                            <p class="card-content-preview">{{ item.content }}</p>
+                            <p class="card-content-preview">{{ item.feedback_content }}</p>
                         </div>
                         <div class="card-footer">
                             <div />
@@ -77,25 +75,25 @@
             </Card>
         </div>
 
-        <Paginator v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
-            :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="history-paginator"
-            @page="onPageChange" />
-
         <!-- 空狀態 -->
-        <Card v-if="records.length === 0" class="empty-state">
+        <Card v-if="!isLoading && records.length === 0" class="empty-state">
             <template #content>
                 <div class="empty-content">
                     <i class="pi pi-envelope empty-icon" />
-                    <p class="empty-text">尚未提交任何意見</p>
+                    <p class="empty-text">尚未提交任何問題</p>
                 </div>
             </template>
         </Card>
 
-        <!-- 意見詳情 -->
-        <OpinionDetailDialog v-model:visible="detailDialogVisible" :detail="selectedRecord" />
+        <Paginator v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+            :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="history-paginator"
+            @page="onPageChange" />
 
-        <!-- 提交意見 -->
-        <OpinionSubmitDialog v-model:visible="submitDialogVisible" @submit="addOpinion" />
+        <!-- 問題詳情 -->
+        <OpinionDetailDialog v-model:visible="detailDialogVisible" :record-id="selectedRecordId" />
+
+        <!-- 提交問題 -->
+        <OpinionSubmitDialog v-model:visible="submitDialogVisible" @submitted="onSubmitted" />
     </div>
 </template>
 
@@ -103,51 +101,72 @@
 import OpinionDetailDialog from './OpinionDetailDialog.vue'
 import OpinionSubmitDialog from './OpinionSubmitDialog.vue'
 import { useToast } from 'primevue/usetoast'
-import { MOCK_OPINION_RECORDS } from '~/constants/opinionMock'
-import type { FeedbackStatus, OpinionRecord, OpinionType, PaginatorPageEvent } from '~/types'
+import { useAuthStore } from '~/stores/auth'
+import type { OpinionListResponse, OpinionRecord, PaginatorPageEvent } from '~/types'
 
 /**
- * 意見反映紀錄列表
- * 目前使用展示用假資料；新提交的意見只存在畫面上（重新整理後消失），
- * 後端 API 就緒後改為送出並重新取得列表。
+ * 問題反應紀錄列表
+ * 呼叫 4.3 回報列表（GET /reports/list，type=feedback），由後端分頁。
  */
+const api = useBackendApi()
+const authStore = useAuthStore()
 const toast = useToast()
 
-/** 類型欄位的標籤呈現（目前只有「其它」） */
-const typeMeta: Record<OpinionType, { label: string, severity: 'secondary', icon: string }> = {
-    other: { label: '其它', severity: 'secondary', icon: 'pi pi-envelope' }
+/**
+ * 狀態標籤顏色，依後端 status_label 精確比對：
+ * 處理中為灰色、修正結案為綠色、未修正結案為橘黃色（自訂色見 .status-tag--warn）；其他一律灰色
+ */
+function statusTag(label: string): { severity: 'secondary' | 'success' | 'warn', class?: string } {
+    if (label === '修正結案') return { severity: 'success' }
+    if (label === '未修正結案') return { severity: 'warn', class: 'status-tag--warn' }
+    return { severity: 'secondary' }
 }
 
-/** 狀態欄位的標籤呈現：處理中為橘黃色（自訂色見 .status-tag--processing）、已處理為綠色 */
-const statusMeta: Record<FeedbackStatus, { label: string, severity: 'warn' | 'success', class?: string }> = {
-    processing: { label: '處理中', severity: 'warn', class: 'status-tag--processing' },
-    resolved: { label: '已處理', severity: 'success' }
-}
-
-const records = ref<OpinionRecord[]>([...MOCK_OPINION_RECORDS])
+const records = ref<OpinionRecord[]>([])
+const totalRecords = ref(0)
+const isLoading = ref(true)
 
 // 分頁狀態
 const rowsPerPage = ref(10)
 const firstRecordOffset = ref(0) // 用於 Paginator 的 v-model:first
 
 // Dialog 狀態
-const selectedRecord = ref<OpinionRecord | null>(null)
+const selectedRecordId = ref<number | null>(null)
 const detailDialogVisible = ref(false)
 const submitDialogVisible = ref(false)
 
-/** 總筆數 */
-const totalRecords = computed(() => records.value.length)
+/** 取得目前頁的問題列表 */
+async function fetchRecords() {
+    isLoading.value = true
+    try {
+        const response = await api.get<OpinionListResponse>('/reports/list', {
+            params: {
+                student_id: authStore.user?.studentpid || '',
+                type: 'feedback',
+                page: firstRecordOffset.value / rowsPerPage.value + 1,
+                per_page: rowsPerPage.value
+            }
+        })
+        if (!response.data?.success) throw new Error('取得列表失敗')
+        records.value = response.data.data.items
+        totalRecords.value = response.data.data.total
+    } catch (e) {
+        console.warn('取得問題反應列表失敗:', e)
+        toast.add({
+            severity: 'error',
+            summary: '載入失敗',
+            detail: '無法取得問題紀錄，請稍後再試。',
+            life: 3000
+        })
+    } finally {
+        isLoading.value = false
+    }
+}
 
-/** 前端分頁後的資料 */
-const pagedRecords = computed(() => {
-    const start = firstRecordOffset.value
-    return records.value.slice(start, start + rowsPerPage.value)
-})
-
-/** 格式化日期顯示 */
+/** 格式化日期顯示（後端格式為 YYYY-MM-DD HH:mm:ss，以 T 取代空白確保各瀏覽器可解析） */
 function formatDisplayDate(dateStr: string) {
     if (!dateStr) return ''
-    const date = new Date(dateStr)
+    const date = new Date(dateStr.replace(' ', 'T'))
     const y = date.getFullYear()
     const m = String(date.getMonth() + 1).padStart(2, '0')
     const d = String(date.getDate()).padStart(2, '0')
@@ -159,30 +178,21 @@ function formatDisplayDate(dateStr: string) {
 function onPageChange(event: PaginatorPageEvent) {
     firstRecordOffset.value = event.first
     rowsPerPage.value = event.rows
+    fetchRecords()
 }
 
 function openDetail(item: OpinionRecord) {
-    selectedRecord.value = item
+    selectedRecordId.value = item.id
     detailDialogVisible.value = true
 }
 
-/** 新增一筆意見（狀態為處理中），放在列表最前面 */
-function addOpinion(content: string) {
-    records.value.unshift({
-        id: `op-${Date.now()}`,
-        type: 'other',
-        status: 'processing',
-        content,
-        created_at: new Date().toISOString()
-    })
+/** 提交成功後回到第一頁並重新取得列表 */
+function onSubmitted() {
     firstRecordOffset.value = 0
-    toast.add({
-        severity: 'success',
-        summary: '意見已送出',
-        detail: '感謝您的意見，我們會盡快處理。',
-        life: 3000
-    })
+    fetchRecords()
 }
+
+onMounted(fetchRecords)
 </script>
 
 <style scoped lang="scss">
@@ -355,7 +365,7 @@ function addOpinion(content: string) {
     }
 }
 
-:deep(.status-tag--processing) {
+:deep(.status-tag--warn) {
     background-color: #ffc107 !important;
     color: #212529 !important;
 
