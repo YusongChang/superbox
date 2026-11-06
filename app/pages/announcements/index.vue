@@ -5,12 +5,19 @@
             <h1 class="text-2xl font-bold text-gray-800">學員公告</h1>
         </div>
 
-        <!-- 類別篩選標籤 -->
-        <div class="category-tabs mb-6">
+        <!-- 工具列：類別篩選 + 全部標為已讀 -->
+        <div class="ann-toolbar mb-6">
+            <div class="category-tabs" role="group" aria-label="公告分類">
+                <button
+                    v-for="cat in categoryTabs" :key="cat.id ?? 'null'" type="button" class="category-btn"
+                    :class="{ active: activeCategoryId === cat.id }" @click="handleCategoryChange(cat.id)">
+                    {{ cat.name }}
+                </button>
+            </div>
             <button
-v-for="cat in categoryTabs" :key="cat.id ?? 'null'" class="category-btn"
-                :class="{ active: activeCategoryId === cat.id }" @click="handleCategoryChange(cat.id)">
-                {{ cat.name }}
+                type="button" data-testid="ann-mark-all" class="mark-all-btn" :disabled="unreadIds.length === 0"
+                @click="markAllAsRead">
+                全部標為已讀
             </button>
         </div>
 
@@ -63,7 +70,7 @@ v-for="cat in categoryTabs" :key="cat.id ?? 'null'" class="category-btn"
 
             <!-- 分頁器 -->
             <Paginator
-v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+                v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
                 :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="general-paginator"
                 @page="onPageChange" />
         </div>
@@ -89,7 +96,13 @@ definePageMeta({
 })
 
 const api = useBackendApi()
-const { isRead: isAnnouncementRead, markAsRead: markAnnouncementRead, loadReadStatus: loadAnnouncementReadStatus } = useAnnouncementCache()
+const {
+    isRead: isAnnouncementRead,
+    markAsRead: markAnnouncementRead,
+    markMultipleAsRead: markMultipleAnnouncementsRead,
+    loadReadStatus: loadAnnouncementReadStatus,
+    syncCloudReads: syncAnnouncementCloudReads
+} = useAnnouncementCache()
 
 // === 分類狀態 ===
 const categories = ref<AnnouncementCategory[]>([])
@@ -145,6 +158,18 @@ watch(expandedGeneralPanels, (newValues) => {
         }
     })
 }, { deep: true })
+
+/** 目前已載入（置頂 + 當頁一般）中尚未讀取的公告 ID */
+const unreadIds = computed(() =>
+    [...pinnedAnnouncements.value, ...generalAnnouncements.value]
+        .filter((ann) => !isAnnouncementRead(ann.id))
+        .map((ann) => ann.id)
+)
+
+/** 全部標為已讀（限流批次送出，各筆獨立回滾） */
+const markAllAsRead = () => {
+    markMultipleAnnouncementsRead(unreadIds.value)
+}
 
 // === 資料獲取函式 ===
 
@@ -275,6 +300,7 @@ const getSeverity = (ann: AnnouncementItem): string => {
 // === 初始化 ===
 onMounted(async () => {
     loadAnnouncementReadStatus()
+    syncAnnouncementCloudReads?.()
     await fetchCategories()
     // 同時取得置頂公告與一般公告（預設全部）
     await Promise.all([
@@ -296,12 +322,52 @@ onMounted(async () => {
     }
 }
 
+.ann-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+
 .category-tabs {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    padding-bottom: 1rem;
-    border-bottom: 1px solid #e2e8f0;
+}
+
+.mark-all-btn {
+    padding: 0.4rem 0.875rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.25rem;
+    background-color: white;
+    color: #475569;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover:not(:disabled) {
+        background-color: #f1f5f9;
+        border-color: #f97316;
+        color: #f97316;
+    }
+
+    &:focus-visible {
+        outline: 2px solid #f97316;
+        outline-offset: 2px;
+    }
+
+    &:disabled {
+        color: #94a3b8;
+        border-color: #e2e8f0;
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
 }
 
 .category-btn {
@@ -554,6 +620,23 @@ onMounted(async () => {
         color: #334155;
     }
 
+    .mark-all-btn {
+        background-color: white !important;
+        color: #475569 !important;
+        border-color: #cbd5e1 !important;
+
+        &:hover:not(:disabled) {
+            background-color: #f1f5f9 !important;
+            border-color: #f97316 !important;
+            color: #f97316 !important;
+        }
+
+        &:disabled {
+            color: #94a3b8 !important;
+            border-color: #e2e8f0 !important;
+        }
+    }
+
     .category-btn {
         background-color: white !important;
         color: #475569 !important;
@@ -638,7 +721,6 @@ onMounted(async () => {
 
         :deep(.p-accordioncontent) {
             background: transparent !important;
-            background-color: transparent !important;
             border: none !important;
         }
 

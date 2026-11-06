@@ -618,22 +618,31 @@ async function submitDispute() {
 
     disputeSubmitting.value = true
     try {
-        // 找出選取的選項及其 index
+        // 找出學生建議的正確選項 index
         const selectedOptIndex = disputeQuestion.value?.Options.findIndex(opt => opt.id === disputeSelectedAnswer.value) ?? -1
         const selectedOpt = selectedOptIndex >= 0 ? disputeQuestion.value?.Options[selectedOptIndex] : null
 
-        // 學生認為正確答案 (例如 A/B/C/D)
+        // 學生認為的答案 (例如 A/B/C/D)
         const suggestedAnswer = selectedOptIndex >= 0
             ? String.fromCharCode(65 + selectedOptIndex)
             : String(disputeSelectedAnswer.value)
 
-        // 選項 ID (整數) - 優先使用 option_id
-        let optionId = Number(selectedOpt?.option_id)
-        if (isNaN(optionId) || selectedOpt?.option_id == null || selectedOpt?.option_id === '') {
-            optionId = Number(selectedOpt?.id)
+        // 選項 ID (整數) - 學生作答時選取的選項（非疑義建議的答案），優先使用 option_id；若未作答則 fallback 至建議選項
+        const studentAnswer = disputeQuestion.value?.Student_answer
+        const userOptIndex = disputeQuestion.value?.Options.findIndex(opt =>
+            (studentAnswer != null && studentAnswer !== '') && (
+                opt.id === studentAnswer ||
+                (opt.option_id != null && String(studentAnswer) === String(opt.option_id))
+            )
+        ) ?? -1
+        const targetOpt = userOptIndex >= 0 ? disputeQuestion.value?.Options[userOptIndex] : selectedOpt
+        const targetOptIndex = userOptIndex >= 0 ? userOptIndex : selectedOptIndex
+        let optionId = Number(targetOpt?.option_id)
+        if (isNaN(optionId) || targetOpt?.option_id == null || targetOpt?.option_id === '') {
+            optionId = Number(targetOpt?.id ?? studentAnswer)
         }
         if (isNaN(optionId)) {
-            optionId = selectedOptIndex + 1
+            optionId = targetOptIndex + 1
         }
 
         // 題目 ID (整數) - 使用 question_id
