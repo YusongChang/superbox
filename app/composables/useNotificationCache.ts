@@ -2,13 +2,14 @@ import LZString from 'lz-string'
 import { useAuthStore } from '~/stores/auth'
 import { useBackendApi } from '~/composables/useBackendApi'
 import type { ApiNotificationItem, NotificationListResponse } from '~/types'
-export type { ApiNotificationItem }
 import {
   fetchCloudReads,
   postCloudRead,
   runWithConcurrency,
   READ_BATCH_CONCURRENCY,
 } from '~/utils/cloudRead'
+
+export type { ApiNotificationItem }
 
 // === 模組層級狀態（單例共享） ===
 const notifications = ref<ApiNotificationItem[]>([])
