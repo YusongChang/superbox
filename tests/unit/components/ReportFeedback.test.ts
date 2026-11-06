@@ -28,9 +28,10 @@ vi.mock('primevue/usetoast', async (importOriginal) => {
 })
 
 // Mock useSubtitles
+const mockSubtitles = vi.hoisted(() => ({ value: [] as { startTime: number, endTime: number, text: string }[] }))
 vi.mock('~/composables/useSubtitles', () => ({
   useSubtitles: () => ({
-    parsedSubtitles: { value: [] },
+    parsedSubtitles: mockSubtitles,
     getActiveSubtitleIndex: () => -1,
     getActiveSubtitleText: () => '',
     loadSubtitles: vi.fn()
@@ -83,6 +84,7 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
     })
     mockPost.mockReset()
     mockToastAdd.mockReset()
+    mockSubtitles.value = []
   })
 
   describe('BaseVideoPlayer - 字幕問題回報 (type=caption)', () => {
@@ -303,6 +305,64 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
         caption_start_ms: '6464000',
         caption_end_ms: '6490000'
       }))
+    })
+  })
+
+  describe('BaseVideoPlayer - 字幕回報的時間輸入 (HH:MM:SS.mmm)', () => {
+    const openReport = async () => {
+      const wrapper = mount(BaseVideoPlayer, {
+        props: {
+          src: 'https://example.com/test.mp4',
+          videoCode: 'VID_TIME_INPUT',
+          courseName: '物理課程',
+          courseSeq: 2
+        },
+        global: {
+          stubs: {
+            Teleport: { template: '<div><slot /></div>' },
+            Transition: false
+          }
+        }
+      })
+      const vm = wrapper.vm as any
+      // video.js 已被 mock，不會觸發 ready，手動標記播放器就緒讓回報對話框渲染
+      vm.isPlayerReady = true
+      vm.openSubtitleReport()
+      await wrapper.vm.$nextTick()
+      const [start, end] = wrapper.findAll('input.time-input')
+      return { wrapper, start: start!, end: end! }
+    }
+
+    it('貼上的結束時間早於開始時間時，顯示「結束時間不可早於開始時間」', async () => {
+      const { wrapper, start, end } = await openReport()
+
+      await start.setValue('00:10:00.000')
+      await end.setValue('00:05:00.000')
+
+      expect(wrapper.text()).toContain('結束時間不可早於開始時間')
+    })
+
+    it('貼上的時間順序正確時，不顯示反向區間提示', async () => {
+      const { wrapper, start, end } = await openReport()
+
+      await start.setValue('00:05:00.000')
+      await end.setValue('00:10:00.000')
+
+      expect(wrapper.text()).not.toContain('結束時間不可早於開始時間')
+    })
+
+    it('貼上帶毫秒的時間後，原字幕內容換成該時間的字幕', async () => {
+      mockSubtitles.value = [
+        { startTime: 10.25, endTime: 10.5, text: '第一句字幕' },
+        { startTime: 10.5, endTime: 11, text: '第二句字幕' }
+      ]
+      const { wrapper, start, end } = await openReport()
+
+      await start.setValue('00:00:10.750')
+      await end.setValue('00:00:10.950')
+
+      expect(wrapper.find('.original-subtitle-text').exists()).toBe(true)
+      expect(wrapper.find('.original-subtitle-text').text()).toBe('第二句字幕')
     })
   })
 

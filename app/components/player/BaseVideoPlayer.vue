@@ -793,7 +793,7 @@ const isTimeBothZero = computed(() => {
 /** 判斷問題時間軸是否無效（如未填、皆為 0 或結束早於開始） */
 const isTimeInvalid = computed(() => {
   if (isTimeBothZero.value) return 'zero'
-  if (reportForm.startTime.length === 8 && reportForm.endTime.length === 8) {
+  if (reportForm.startTime.length >= 8 && reportForm.endTime.length >= 8) {
     if (hmsToSeconds(reportForm.endTime) < hmsToSeconds(reportForm.startTime)) {
       return 'reversed'
     }
@@ -936,7 +936,7 @@ watch(
   [() => reportForm.startTime, () => reportForm.endTime],
   ([newStart, newEnd]) => {
     if (skipSubtitleLookup.value) return
-    if (newStart && newStart.length === 8) {
+    if (newStart && newStart.length >= 8) {
       findSubtitleByCurrentTimes()
     } else if (hmsToSeconds(newStart) === 0 && hmsToSeconds(newEnd) === 0) {
       originalSubtitleText.value = ''
