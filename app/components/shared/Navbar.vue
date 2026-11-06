@@ -4,7 +4,7 @@
       <div class="header-left">
         <!-- 手機版選單按鈕 -->
         <Button
-icon="pi pi-bars" variant="text" rounded severity="secondary" class="mobile-only mr-2"
+          icon="pi pi-bars" variant="text" rounded severity="secondary" class="mobile-only mr-2"
           @click="mobileMenuVisible = true" />
 
         <div class="flex flex-col gap-1">
@@ -13,17 +13,17 @@ icon="pi pi-bars" variant="text" rounded severity="secondary" class="mobile-only
           </div>
           <!-- 手機版學生姓名 -->
           <div
-v-if="authStore.user?.name"
+            v-if="authStore.user?.name"
             class="student-name-mobile mobile-only px-2 py-0.5 rounded text-sm font-bold border border-orange-100">
             {{ authStore.user.name.slice(-2) }} 您好
           </div>
           <div class="breadcrumb desktop-only">
             <template v-for="(item, index) in breadcrumbItems" :key="index">
               <span
-class="breadcrumb-item" :class="{
-                active: Number(index) === breadcrumbItems.length - 1,
-                'cursor-pointer hover:text-gray-900': item.to
-              }" @click="item.to && router.push(item.to)">
+                class="breadcrumb-item" :class="{
+                  active: Number(index) === breadcrumbItems.length - 1,
+                  'cursor-pointer hover:text-gray-900': item.to
+                }" @click="item.to && router.push(item.to)">
                 <span class="ml-1">{{ item.label }}</span>
               </span>
               <span v-if="Number(index) < breadcrumbItems.length - 1" class="breadcrumb-separator">
@@ -32,7 +32,7 @@ class="breadcrumb-item" :class="{
             </template>
             <!-- 桌面版學生姓名 -->
             <div
-v-if="authStore.user?.name"
+              v-if="authStore.user?.name"
               class="student-name-desktop ml-3 px-2 py-0.5 rounded text-xs font-bold border border-orange-100">
               {{ authStore.user.name.slice(-2) }} 您好
             </div>
@@ -80,7 +80,7 @@ v-if="authStore.user?.name"
           </span>
         </Button>
         <Button
-text severity="secondary" class="flex gap-2 student-area-btn" aria-haspopup="true"
+          text severity="secondary" class="flex gap-2 student-area-btn" aria-haspopup="true"
           aria-controls="student_menu" @click="toggleStudentMenu">
           <span class="student-area-label">學員專區</span>
           <i class="pi pi-angle-down"/>
@@ -96,7 +96,7 @@ text severity="secondary" class="flex gap-2 student-area-btn" aria-haspopup="tru
           </template>
           <template #end>
             <Button
-text severity="danger" class="w-full flex gap-3 px-4 py-3 justify-start items-center"
+              text severity="danger" class="w-full flex gap-3 px-4 py-3 justify-start items-center"
               @click="handleLogout">
               <i class="pi pi-sign-out"/>
               <span class="font-medium">登出</span>
@@ -113,7 +113,7 @@ text severity="danger" class="w-full flex gap-3 px-4 py-3 justify-start items-ce
           <div class="px-4 py-2 text-sm text-gray-500 font-medium uppercase tracking-wider">導覽</div>
           <div class="mb-4">
             <div
-v-for="(item, index) in breadcrumbItems" :key="index" class="px-6 py-2"
+              v-for="(item, index) in breadcrumbItems" :key="index" class="px-6 py-2"
               :class="{ 'text-orange-500 font-bold': Number(index) === breadcrumbItems.length - 1, 'text-gray-600': Number(index) !== breadcrumbItems.length - 1 }">
               <div class="flex items-center gap-2 cursor-pointer" @click="item.to && router.push(item.to)">
                 <i v-if="Number(index) > 0" class="pi pi-angle-right text-xs text-gray-400"/>
@@ -256,6 +256,16 @@ const studentItems = computed(() => [
     label: '我的筆記',
     icon: 'pi pi-pencil',
     command: () => router.push('/student-area?tab=my-notes')
+  },
+  {
+    label: '回報查詢',
+    icon: 'pi pi-exclamation-circle',
+    command: () => router.push('/student-area?tab=feedback-history')
+  },
+  {
+    label: '問題反應',
+    icon: 'pi pi-envelope',
+    command: () => router.push('/student-area?tab=opinions')
   }
 ])
 

@@ -41,6 +41,14 @@
                         <i class="pi pi-pencil mr-2"/>
                         <span class="tab-label">我的筆記</span>
                     </Tab>
+                    <Tab value="feedback-history">
+                        <i class="pi pi-exclamation-circle mr-2"/>
+                        <span class="tab-label">回報查詢</span>
+                    </Tab>
+                    <Tab value="opinions">
+                        <i class="pi pi-envelope mr-2"/>
+                        <span class="tab-label">問題反應</span>
+                    </Tab>
                 </TabList>
                 <TabPanels>
                     <TabPanel value="diagnosis">
@@ -61,6 +69,12 @@
                     <TabPanel value="my-notes">
                         <MyNotesTab />
                     </TabPanel>
+                    <TabPanel value="feedback-history">
+                        <FeedbackHistoryTab />
+                    </TabPanel>
+                    <TabPanel value="opinions">
+                        <OpinionHistoryTab />
+                    </TabPanel>
                 </TabPanels>
             </Tabs>
         </div>
@@ -75,6 +89,8 @@ import SavedCoursesTab from '~/components/student-area/SavedCoursesTab.vue'
 import AiHistoryTab from '~/components/student-area/AiHistoryTab.vue'
 import QuizHistoryTab from '~/components/student-area/QuizHistoryTab.vue'
 import MyNotesTab from '~/components/student-area/MyNotesTab.vue'
+import FeedbackHistoryTab from '~/components/student-area/FeedbackHistoryTab.vue'
+import OpinionHistoryTab from '~/components/student-area/OpinionHistoryTab.vue'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'

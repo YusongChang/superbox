@@ -11,6 +11,8 @@ export type StudentAreaTab =
     | 'ai-history'
     | 'quiz-history'
     | 'my-notes'
+    | 'feedback-history'
+    | 'opinions'
     | 'notifications'
 
 /** 推播通知狀態 */

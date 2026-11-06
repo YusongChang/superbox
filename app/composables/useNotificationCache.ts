@@ -2,6 +2,13 @@ import LZString from 'lz-string'
 import { useAuthStore } from '~/stores/auth'
 import { useBackendApi } from '~/composables/useBackendApi'
 import type { ApiNotificationItem, NotificationListResponse } from '~/types'
+export type { ApiNotificationItem }
+import {
+  fetchCloudReads,
+  postCloudRead,
+  runWithConcurrency,
+  READ_BATCH_CONCURRENCY,
+} from '~/utils/cloudRead'
 
 // === 模組層級狀態（單例共享） ===
 const notifications = ref<ApiNotificationItem[]>([])
@@ -76,13 +83,43 @@ export const useNotificationCache = () => {
   }
 
   /**
-   * 標記指定通知為已讀
+   * 從雲端取得已讀 ID 並與本機合併（聯集）
+   * 讀取失敗時保留本機狀態，不視為全部未讀
+   */
+  const syncCloudReads = async (): Promise<void> => {
+    const reads = await fetchCloudReads(authStore.token)
+    if (!reads) return
+    let changed = false
+    reads.push.forEach((rawId) => {
+      const id = Number(rawId)
+      if (!isNaN(id) && !readStatusMap.value[id]) {
+        readStatusMap.value[id] = true
+        changed = true
+      }
+    })
+    if (changed) saveReadStatus()
+  }
+
+  /**
+   * 標記指定通知為已讀（樂觀更新）
+   * 先更新畫面與本機快取，再非同步寫入雲端；最終寫入失敗則回滾
    * @param id 推播通知 ID
    */
-  const markAsRead = (id: number) => {
+  const markAsRead = async (id: number): Promise<void> => {
     if (readStatusMap.value[id]) return // 已經是已讀，不重複操作
     readStatusMap.value[id] = true
     saveReadStatus()
+    const ok = await postCloudRead(authStore.token, 'push', id)
+    if (!ok) {
+      readStatusMap.value[id] = false
+      saveReadStatus()
+    }
+  }
+
+  /** 批次標記已讀：限制併發數，各筆獨立重試與回滾 */
+  const markMultipleAsRead = async (ids: number[]): Promise<void> => {
+    const unreadIds = ids.filter((id) => !readStatusMap.value[id])
+    await runWithConcurrency(unreadIds, READ_BATCH_CONCURRENCY, markAsRead)
   }
 
   /**
@@ -134,7 +171,7 @@ export const useNotificationCache = () => {
 
     initPromise = (async () => {
       loadReadStatus()
-      await fetchNotifications()
+      await Promise.all([fetchNotifications(), syncCloudReads()])
     })()
 
     return initPromise
@@ -153,7 +190,10 @@ export const useNotificationCache = () => {
     readStatusMap,
     hasUnread,
     loadReadStatus,
+    saveReadStatus,
+    syncCloudReads,
     markAsRead,
+    markMultipleAsRead,
     isRead,
     fetchNotifications,
     backgroundInit,

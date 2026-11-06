@@ -164,8 +164,8 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
         course_name: '國文 吳岳老師 第一堂',
         student_id: 'Y123456789',
         course_seq: 1,
-        caption_start_ms: '00:00:03',
-        caption_end_ms: '00:00:07',
+        caption_start_ms: '3000',
+        caption_end_ms: '7000',
         caption_issue_type: '字幕內容有誤',
         caption_text: '正確字幕測試',
         caption_note: '發音與文字不合'
@@ -214,6 +214,94 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
         type: 'caption',
         caption_issue_type: '此段沒有字幕',
         caption_text: '此段沒有字幕'
+      }))
+    })
+
+    it('支援帶毫秒格式（如 01:47:44.500 或 01:47:44:500）之時間，送出前轉為毫秒整數', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出'
+        }
+      })
+
+      const wrapper = mount(BaseVideoPlayer, {
+        props: {
+          src: 'https://example.com/test.mp4',
+          videoCode: 'VID_MS_TEST',
+          courseName: '物理課程',
+          courseSeq: 2
+        },
+        global: {
+          stubs: {
+            Teleport: true,
+            Transition: false
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      vm.openSubtitleReport()
+      vm.reportForm.startTime = '01:47:44.500'
+      vm.reportForm.endTime = '01:47:48.250'
+      vm.reportForm.issueType = 'content_error'
+      vm.reportForm.correctText = '修正後的字幕帶毫秒'
+
+      expect(vm.isReportFormValid).toBe(true)
+
+      await vm.submitSubtitleReport()
+
+      expect(mockPost).toHaveBeenCalledWith('/reports', expect.objectContaining({
+        type: 'caption',
+        caption_start_ms: '6464500',
+        caption_end_ms: '6468250',
+        caption_text: '修正後的字幕帶毫秒'
+      }))
+    })
+
+    it('手動輸入不含毫秒之時間時，送出前與 blur 時會自動補上 .000 並轉為毫秒整數', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true,
+          message: '回報已送出'
+        }
+      })
+
+      const wrapper = mount(BaseVideoPlayer, {
+        props: {
+          src: 'https://example.com/test.mp4',
+          videoCode: 'VID_BLUR_TEST',
+          courseName: '物理課程',
+          courseSeq: 2
+        },
+        global: {
+          stubs: {
+            Teleport: true,
+            Transition: false
+          }
+        }
+      })
+
+      const vm = wrapper.vm as any
+      vm.openSubtitleReport()
+
+      // 測試 blur 自動補上 .000
+      vm.reportForm.startTime = '01:47:44'
+      vm.onTimeInputBlur('startTime')
+      expect(vm.reportForm.startTime).toBe('01:47:44.000')
+
+      // 測試結束時間未 blur 但在送出時自動補上 .000 並轉為整數
+      vm.reportForm.endTime = '01:48:10'
+      vm.reportForm.issueType = 'content_error'
+      vm.reportForm.correctText = '修正字幕內容'
+
+      await vm.submitSubtitleReport()
+
+      expect(vm.reportForm.endTime).toBe('01:48:10.000')
+      expect(mockPost).toHaveBeenCalledWith('/reports', expect.objectContaining({
+        type: 'caption',
+        caption_start_ms: '6464000',
+        caption_end_ms: '6490000'
       }))
     })
   })
@@ -276,7 +364,7 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
         student_id: 'Y123456789',
         course_seq: 3,
         question_id: 10,
-        option_id: 2,
+        option_id: 1,
         suggested_answer: 'B',
         reason: '依據數學定理 1+1 應為 2'
       })
@@ -389,7 +477,7 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
       expect(mockPost).toHaveBeenCalledWith('/reports', expect.objectContaining({
         type: 'exam',
         question_id: 105,
-        option_id: 202,
+        option_id: 201,
         suggested_answer: 'B',
         reason: '選項 B 是正確的'
       }))
@@ -521,7 +609,7 @@ describe('學習回報 API 對接測試 (POST /reports)', () => {
         student_id: 'Y123456789',
         course_seq: 5,
         question_id: 999,
-        option_id: 8002,
+        option_id: 8001,
         suggested_answer: 'B',
         reason: '選項 B 更符合史實'
       })

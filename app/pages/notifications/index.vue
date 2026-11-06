@@ -1,8 +1,13 @@
 <template>
     <div class="notifications-page">
         <!-- 頁面標題區塊 -->
-        <div class="page-header mb-6">
+        <div class="page-header mb-6 flex items-center justify-between">
             <h1 class="text-2xl font-bold text-gray-800">推播通知</h1>
+            <button
+                type="button" data-testid="notif-mark-all" class="mark-all-btn"
+                :disabled="!isLoaded || unreadCount === 0" @click="markAllAsRead">
+                全部標為已讀
+            </button>
         </div>
 
         <!-- 載入中狀態 -->
@@ -15,7 +20,7 @@
         <div v-else-if="notifications.length > 0">
             <Accordion v-model:value="expandedPanels" multiple class="notification-accordion">
                 <AccordionPanel
-v-for="notification in notifications" :key="notification.id"
+                    v-for="notification in notifications" :key="notification.id"
                     :value="String(notification.id)">
                     <AccordionHeader>
                         <div class="flex items-center gap-3 text-left w-full">
@@ -37,7 +42,7 @@ v-for="notification in notifications" :key="notification.id"
 
             <!-- 分頁器 -->
             <Paginator
-v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+                v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
                 :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="notification-paginator"
                 @page="onPageChange" />
         </div>
@@ -62,8 +67,10 @@ const {
     totalRecords,
     isRead,
     markAsRead,
+    markMultipleAsRead,
     fetchNotifications,
-    loadReadStatus
+    loadReadStatus,
+    syncCloudReads
 } = useNotificationCache()
 
 // === 載入狀態 ===
@@ -75,6 +82,16 @@ const firstRecordOffset = ref(0)
 
 // === Accordion 展開狀態 ===
 const expandedPanels = ref<string[]>([])
+
+/** 未讀通知數 */
+const unreadCount = computed(() => {
+    return notifications.value.filter(n => !isRead(n.id)).length
+})
+
+/** 全部標為已讀（限流批次送出，各筆獨立回滾） */
+const markAllAsRead = () => {
+    markMultipleAsRead(notifications.value.map(n => n.id))
+}
 
 /**
  * 監聽 Accordion 展開狀態變化，將展開中的通知標記為已讀
@@ -104,6 +121,7 @@ const onPageChange = (event: { first: number; rows: number; page: number }) => {
 // === 初始化 ===
 onMounted(async () => {
     loadReadStatus()
+    syncCloudReads?.()
     await fetchNotifications(1, rowsPerPage.value)
     isLoaded.value = true
 })
@@ -118,6 +136,38 @@ onMounted(async () => {
 
     @media (max-width: 768px) {
         padding: 1rem;
+    }
+}
+
+.mark-all-btn {
+    padding: 0.4rem 0.875rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.25rem;
+    background-color: white;
+    color: #475569;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover:not(:disabled) {
+        background-color: #f1f5f9;
+        border-color: #f97316;
+        color: #f97316;
+    }
+
+    &:focus-visible {
+        outline: 2px solid #f97316;
+        outline-offset: 2px;
+    }
+
+    &:disabled {
+        color: #94a3b8;
+        border-color: #e2e8f0;
+        opacity: 0.6;
+        cursor: not-allowed;
     }
 }
 
@@ -245,6 +295,23 @@ onMounted(async () => {
         color: #334155;
     }
 
+    .mark-all-btn {
+        background-color: white !important;
+        color: #475569 !important;
+        border-color: #cbd5e1 !important;
+
+        &:hover:not(:disabled) {
+            background-color: #f1f5f9 !important;
+            border-color: #f97316 !important;
+            color: #f97316 !important;
+        }
+
+        &:disabled {
+            color: #94a3b8 !important;
+            border-color: #e2e8f0 !important;
+        }
+    }
+
     .notification-accordion {
         --p-accordion-panel-border-color: #e2e8f0 !important;
         --p-accordion-header-background: transparent !important;
@@ -312,7 +379,6 @@ onMounted(async () => {
 
         :deep(.p-accordioncontent) {
             background: transparent !important;
-            background-color: transparent !important;
             border: none !important;
         }
 
