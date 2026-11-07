@@ -300,29 +300,36 @@ const currentSiteDomain = computed(() => {
 
 /**
  * 取得影片列表 (video-list API)
+ * 回傳 null 表示 ERP 沒有這個科目的影片（error_code 3，畫面顯示「尚未開課」）。
+ * 後端原本用 502 回 error_code 3，之後改成 200；兩種都要認得，前端才能比後端先上線。
  */
-const fetchVideoList = async () => { // 須改在 pinia 管理
+const fetchVideoList = async (): Promise<ApiVideoItem[] | null> => { // 須改在 pinia 管理
   const studentpid = authStore.user?.studentpid
   if (!studentpid) {
     throw new Error('無法取得帳號資訊，請重新登入')
   }
 
-  const response = await withNetworkRetry(() =>
-    backendApi.post<ApiVideoListResponse>(
-      '/video-list',
-      {
-        studentpid,
-        courseseq: courseseq.value,
-        subjectstring: subjectstring.value,
-      },
-      { timeout: API_TIMEOUT.critical },
-    ),
-  )
+  let data: ApiVideoListResponse
+  try {
+    const response = await withNetworkRetry(() =>
+      backendApi.post<ApiVideoListResponse>(
+        '/video-list',
+        {
+          studentpid,
+          courseseq: courseseq.value,
+          subjectstring: subjectstring.value,
+        },
+        { timeout: API_TIMEOUT.critical },
+      ),
+    )
+    data = response.data
+  } catch (error: any) {
+    if (error?.response?.data?.error_code === 3) return null
+    throw error
+  }
 
-  const data = response.data
-  if (data.error_code === 3) {
-    throw new Error('尚未開課')
-  } else if (data.error_code !== 0) {
+  if (data.error_code === 3) return null
+  if (data.error_code !== 0) {
     throw new Error(data.message || '取得影片列表失敗')
   }
 
@@ -549,6 +556,10 @@ const initPage = async () => {
   try {
     // 取得影片列表
     const videoItems = await fetchVideoList()
+    if (videoItems === null) {
+      pageError.value = '尚未開課'
+      return
+    }
 
     // 查無影片：Toast 提示並導回儀表板
     if (videoItems.length === 0) {
@@ -649,12 +660,7 @@ const initPage = async () => {
     }
 
   } catch (e: any) {
-    const errCode = e?.response?.data?.error_code
-    if (errCode === 3) {
-      pageError.value = '尚未開課'
-    } else {
-      pageError.value = '無法載入影片列表'
-    }
+    pageError.value = '無法載入影片列表'
     console.error('頁面初始化失敗:', e)
   } finally {
     pageLoading.value = false

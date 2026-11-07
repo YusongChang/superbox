@@ -763,4 +763,42 @@ describe('課程播放頁 - 畫質切換傳遞播放狀態給重建的播放器�
       wrapper.unmount()
     })
   })
+
+  // ERP 沒有這個科目的影片時，video-list 回 error_code 3。後端原本用 502 回，之後改成 200，前端兩種都要認得。
+  describe('影片列表 error_code 3：尚未開課', () => {
+    const answerVideoList = (reply: () => Promise<unknown>) => {
+      const original = postMock.getMockImplementation()!
+      postMock.mockImplementation(async (url: string, body: any) => (url === '/video-list' ? reply() : original(url, body)))
+    }
+    const httpError = (status: number, data: object) =>
+      Object.assign(new Error(`Request failed with status code ${status}`), { response: { status, data } })
+    const shownError = (wrapper: Awaited<ReturnType<typeof mountPage>>) => wrapper.find('.error-state').text()
+    const genLinkCalls = () => postMock.mock.calls.filter(([url]: any[]) => url === '/vod/gen-link').length
+
+    it('後端回 200、error_code 3：顯示「尚未開課」，不取播放連結', async () => {
+      answerVideoList(async () => ({ data: { error_code: 3, message: 'ERP 未回傳 VideoS' } }))
+      const wrapper = await mountPage()
+
+      expect(shownError(wrapper)).toContain('尚未開課')
+      expect(genLinkCalls()).toBe(0)
+      wrapper.unmount()
+    })
+
+    it('舊後端回 502、error_code 3：同樣顯示「尚未開課」', async () => {
+      answerVideoList(async () => { throw httpError(502, { error_code: 3, message: 'ERP 未回傳 VideoS' }) })
+      const wrapper = await mountPage()
+
+      expect(shownError(wrapper)).toContain('尚未開課')
+      expect(genLinkCalls()).toBe(0)
+      wrapper.unmount()
+    })
+
+    it('ERP 真的失敗（502、error_code 1）：顯示「無法載入影片列表」', async () => {
+      answerVideoList(async () => { throw httpError(502, { error_code: 1, message: 'ERP 連線失敗' }) })
+      const wrapper = await mountPage()
+
+      expect(shownError(wrapper)).toContain('無法載入影片列表')
+      wrapper.unmount()
+    })
+  })
 })
