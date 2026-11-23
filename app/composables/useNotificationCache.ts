@@ -7,25 +7,65 @@ import {
   postCloudRead,
   runWithConcurrency,
   READ_BATCH_CONCURRENCY,
+  type CloudReadType,
 } from '~/utils/cloudRead'
 
 export type { ApiNotificationItem }
+
+/** 推播通知的已讀種類：一般推播（push）或私訊推播（private_push） */
+export type NotificationReadType = Extract<CloudReadType, 'push' | 'private_push'>
+
+/** 推播項目的已讀身分：決定送給雲端的 type、id，以及本機對照表的歸屬 */
+export interface NotificationReadIdentity {
+  type: NotificationReadType
+  /** 一般推播為項目 id，私訊推播為 notificationId，一律為字串 */
+  id: string
+}
+
+const NOTIFICATION_READ_TYPES: readonly NotificationReadType[] = ['push', 'private_push']
+
+/**
+ * 判斷推播項目的已讀身分（唯一判斷處，列表頁／Navbar／快取共用）
+ * - notificationId 為 null / undefined / 空白字串，或數值為 0（含字串 '0'）→ 一般推播，以項目 id 記錄
+ * - 其他值 → 私訊推播，以 notificationId（轉字串）記錄
+ * 兩種推播的 ID 屬於不同編號空間，可能撞號，因此已讀狀態必須分開存放
+ */
+export const getReadIdentity = (item: ApiNotificationItem): NotificationReadIdentity => {
+  const raw = item.notificationId
+  const isPrivate = raw !== null && raw !== undefined && String(raw).trim() !== '' && Number(raw) !== 0
+  if (isPrivate) return { type: 'private_push', id: String(raw).trim() }
+  return { type: 'push', id: String(item.id) }
+}
+
+/** 是否為私訊推播 */
+export const isPrivateNotification = (item: ApiNotificationItem): boolean =>
+  getReadIdentity(item).type === 'private_push'
 
 // === 模組層級狀態（單例共享） ===
 const notifications = ref<ApiNotificationItem[]>([])
 const isSyncing = ref(false)
 const totalRecords = ref(0)
 const lastPage = ref(1)
-/** 已讀狀態對照表 (id → true) */
-const readStatusMap = ref<Record<number, boolean>>({})
+/** 已讀狀態對照表：依推播種類分開存放 (id → true)，避免一般推播與私訊推播撞號 */
+const readMaps = ref<Record<NotificationReadType, Record<string, boolean>>>({ push: {}, private_push: {} })
 
 const NOTIFICATION_READ_KEY_PREFIX = 'notification_read_status'
+
+/**
+ * 各推播種類在快取鍵名中的標記
+ * 一般推播維持既有鍵名（空字串），既有使用者的本機已讀紀錄不受影響
+ */
+const CACHE_KEY_MARKER: Record<NotificationReadType, string> = {
+  push: '',
+  private_push: 'private_',
+}
 
 /** 背景初始化單例 Promise，防止 Navbar 與 index.vue 同時觸發多次 */
 let initPromise: Promise<void> | null = null
 
 // 獨立的清除函式，不依賴 Vue/Nuxt context
-// 遍歷 localStorage 清除所有匹配前綴的項目（處理登出時無法取得帳號的情況）
+// 遍歷 localStorage 清除所有含前綴的項目（兩種推播的鍵名都含此前綴）
+// 注意：登出時刻意不呼叫，已讀快取依帳號分鍵保存，重新登入後仍可沿用
 export const clearNotificationReadCache = () => {
   if (import.meta.client) {
     const keysToRemove: string[] = []
@@ -43,11 +83,25 @@ export const useNotificationCache = () => {
   const authStore = useAuthStore()
   const api = useBackendApi()
 
-  // 動態產生帶帳號前綴的快取鍵名
-  const getCacheKey = () => {
+  /** 依品牌、推播種類與學生帳號產生快取鍵名 */
+  const getCacheKey = (type: NotificationReadType) => {
     const brand = authStore.website || 'superbox'
     const studentCheck = authStore.user?.check || authStore.user?.studentpid
-    return `${brand}_${NOTIFICATION_READ_KEY_PREFIX}_${studentCheck}`
+    return `${brand}_${CACHE_KEY_MARKER[type]}${NOTIFICATION_READ_KEY_PREFIX}_${studentCheck}`
+  }
+
+  /** 讀取並解壓縮單一快取鍵，失敗時回傳空物件 */
+  const loadCompressed = (key: string): Record<string, boolean> => {
+    const compressed = localStorage.getItem(key)
+    if (!compressed) return {}
+    try {
+      const decompressed = LZString.decompressFromUTF16(compressed)
+      if (!decompressed) return {}
+      return JSON.parse(decompressed) as Record<string, boolean>
+    } catch (e) {
+      console.error('[useNotificationCache] 讀取已讀快取時發生錯誤:', e)
+      return {}
+    }
   }
 
   /**
@@ -55,22 +109,9 @@ export const useNotificationCache = () => {
    */
   const loadReadStatus = () => {
     if (!import.meta.client) return
-    const compressed = localStorage.getItem(getCacheKey())
-    if (!compressed) {
-      readStatusMap.value = {}
-      return
-    }
-    try {
-      const decompressed = LZString.decompressFromUTF16(compressed)
-      if (!decompressed) {
-        readStatusMap.value = {}
-        return
-      }
-      readStatusMap.value = JSON.parse(decompressed) as Record<number, boolean>
-    } catch (e) {
-      console.error('[useNotificationCache] 讀取已讀快取時發生錯誤:', e)
-      readStatusMap.value = {}
-    }
+    NOTIFICATION_READ_TYPES.forEach((type) => {
+      readMaps.value[type] = loadCompressed(getCacheKey(type))
+    })
   }
 
   /**
@@ -78,9 +119,17 @@ export const useNotificationCache = () => {
    */
   const saveReadStatus = () => {
     if (!import.meta.client) return
-    const jsonStr = JSON.stringify(readStatusMap.value)
-    const compressed = LZString.compressToUTF16(jsonStr)
-    localStorage.setItem(getCacheKey(), compressed)
+    NOTIFICATION_READ_TYPES.forEach((type) => {
+      localStorage.setItem(getCacheKey(type), LZString.compressToUTF16(JSON.stringify(readMaps.value[type])))
+    })
+  }
+
+  /** 依已讀身分查詢對照表 */
+  const isIdentityRead = ({ type, id }: NotificationReadIdentity): boolean => !!readMaps.value[type][id]
+
+  /** 依已讀身分寫入對照表 */
+  const setIdentityRead = ({ type, id }: NotificationReadIdentity, value: boolean) => {
+    readMaps.value[type][id] = value
   }
 
   /**
@@ -91,44 +140,47 @@ export const useNotificationCache = () => {
     const reads = await fetchCloudReads(authStore.token)
     if (!reads) return
     let changed = false
-    reads.push.forEach((rawId) => {
-      const id = Number(rawId)
-      if (!isNaN(id) && !readStatusMap.value[id]) {
-        readStatusMap.value[id] = true
-        changed = true
-      }
+    NOTIFICATION_READ_TYPES.forEach((type) => {
+      reads[type].forEach((rawId) => {
+        const identity = { type, id: String(rawId).trim() }
+        if (identity.id && !isIdentityRead(identity)) {
+          setIdentityRead(identity, true)
+          changed = true
+        }
+      })
     })
     if (changed) saveReadStatus()
   }
 
   /**
-   * 標記指定通知為已讀（樂觀更新）
-   * 先更新畫面與本機快取，再非同步寫入雲端；最終寫入失敗則回滾
-   * @param id 推播通知 ID
+   * 判斷指定推播項目是否已讀
+   * @param item 推播項目（一般推播或私訊推播）
    */
-  const markAsRead = async (id: number): Promise<void> => {
-    if (readStatusMap.value[id]) return // 已經是已讀，不重複操作
-    readStatusMap.value[id] = true
+  const isRead = (item: ApiNotificationItem): boolean => {
+    return isIdentityRead(getReadIdentity(item))
+  }
+
+  /**
+   * 標記指定推播項目為已讀（樂觀更新）
+   * 先更新畫面與本機快取，再非同步寫入雲端；最終寫入失敗則回滾
+   * @param item 推播項目（一般推播或私訊推播）
+   */
+  const markAsRead = async (item: ApiNotificationItem): Promise<void> => {
+    const identity = getReadIdentity(item)
+    if (isIdentityRead(identity)) return // 已經是已讀，不重複操作
+    setIdentityRead(identity, true)
     saveReadStatus()
-    const ok = await postCloudRead(authStore.token, 'push', id)
+    const ok = await postCloudRead(authStore.token, identity.type, identity.id)
     if (!ok) {
-      readStatusMap.value[id] = false
+      setIdentityRead(identity, false)
       saveReadStatus()
     }
   }
 
   /** 批次標記已讀：限制併發數，各筆獨立重試與回滾 */
-  const markMultipleAsRead = async (ids: number[]): Promise<void> => {
-    const unreadIds = ids.filter((id) => !readStatusMap.value[id])
-    await runWithConcurrency(unreadIds, READ_BATCH_CONCURRENCY, markAsRead)
-  }
-
-  /**
-   * 判斷指定通知是否已讀
-   * @param id 推播通知 ID
-   */
-  const isRead = (id: number): boolean => {
-    return !!readStatusMap.value[id]
+  const markMultipleAsRead = async (items: ApiNotificationItem[]): Promise<void> => {
+    const unreadItems = items.filter((item) => !isRead(item))
+    await runWithConcurrency(unreadItems, READ_BATCH_CONCURRENCY, markAsRead)
   }
 
   /**
@@ -178,9 +230,9 @@ export const useNotificationCache = () => {
     return initPromise
   }
 
-  /** 是否有任何未讀通知 */
+  /** 是否有任何未讀推播通知（涵蓋一般推播與私訊推播） */
   const hasUnread = computed(() => {
-    return notifications.value.some((n: ApiNotificationItem) => !readStatusMap.value[n.id])
+    return notifications.value.some((n: ApiNotificationItem) => !isRead(n))
   })
 
   return {
@@ -188,7 +240,6 @@ export const useNotificationCache = () => {
     isSyncing,
     totalRecords,
     lastPage,
-    readStatusMap,
     hasUnread,
     loadReadStatus,
     saveReadStatus,

@@ -6,6 +6,7 @@ import { useSpeedStore } from '~/stores/speed'
 import { useUiStore } from '~/stores/ui'
 import { clearCourseCache } from '~/composables/useCourseCache'
 import { clearFavoriteCache } from '~/composables/useFavoriteCache'
+import { clearProgressCache } from '~/composables/useProgressCache'
 import { API_TIMEOUT } from '~/utils/apiPolicy'
 
 // API 端點常數
@@ -383,6 +384,9 @@ export const useAuthStore = defineStore('auth', () => {
 
     // 清除收藏影片暫存
     clearFavoriteCache()
+
+    // 清除播放紀錄暫存（記憶體與 sessionStorage）
+    clearProgressCache()
   }
 
   return {

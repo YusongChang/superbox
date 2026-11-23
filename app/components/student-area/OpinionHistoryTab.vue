@@ -12,28 +12,38 @@
         <!-- 桌面版表格 -->
         <div v-if="records.length > 0" class="desktop-table">
             <DataTable :value="records" :loading="isLoading" striped-rows class="history-table">
-                <Column header="類型" style="width: 12%">
+                <Column header="編號" style="width: 14%">
                     <template #body="slotProps">
-                        <Tag :value="slotProps.data.type_label" severity="secondary" icon="pi pi-envelope"
-                            :data-testid="`opinion-type-${slotProps.data.id}`" />
+                        <span class="column-cell-text report-no"
+                            :data-testid="`opinion-row-report-no-${slotProps.data.id}`">{{
+                                formatReportNo(slotProps.data.report_no) }}</span>
                     </template>
                 </Column>
-                <Column header="狀態" style="width: 13%">
+                <Column header="分類" style="width: 18%">
+                    <template #body="slotProps">
+                        <div class="category-cell" :data-testid="`opinion-row-category-${slotProps.data.id}`">
+                            <Tag :value="categoryTagLabel(slotProps.data)" severity="secondary" />
+                            <span v-if="resolveSubCategoryLabel(slotProps.data)" class="category-sub">{{
+                                resolveSubCategoryLabel(slotProps.data) }}</span>
+                        </div>
+                    </template>
+                </Column>
+                <Column header="狀態" style="width: 12%">
                     <template #body="slotProps">
                         <Tag :value="slotProps.data.status_label"
                             :severity="statusTag(slotProps.data.status_label).severity"
                             :class="statusTag(slotProps.data.status_label).class"
-                            :data-testid="`opinion-status-${slotProps.data.id}`" />
+                            :data-testid="`opinion-row-status-${slotProps.data.id}`" />
                     </template>
                 </Column>
-                <Column header="內容" style="width: 40%">
+                <Column header="內容" style="width: 24%">
                     <template #body="slotProps">
                         <span class="column-cell-text" :title="slotProps.data.feedback_content"
-                            :data-testid="`opinion-content-${slotProps.data.id}`">{{ slotProps.data.feedback_content
+                            :data-testid="`opinion-row-content-${slotProps.data.id}`">{{ slotProps.data.feedback_content
                             }}</span>
                     </template>
                 </Column>
-                <Column header="反應時間" style="width: 20%">
+                <Column header="反應時間" style="width: 17%">
                     <template #body="slotProps">
                         <span class="column-cell-text">{{ formatDisplayDate(slotProps.data.created_at) }}</span>
                     </template>
@@ -41,7 +51,7 @@
                 <Column header="操作" style="width: 15%">
                     <template #body="slotProps">
                         <Button label="詳情" size="small" outlined class="view-btn"
-                            :data-testid="`opinion-detail-${slotProps.data.id}`" @click="openDetail(slotProps.data)" />
+                            :data-testid="`opinion-row-detail-${slotProps.data.id}`" @click="openDetail(slotProps.data)" />
                     </template>
                 </Column>
             </DataTable>
@@ -55,14 +65,17 @@
                         <div class="card-header">
                             <div class="card-info">
                                 <h3 class="card-title">{{ formatDisplayDate(item.created_at) }}</h3>
+                                <p class="card-report-no">{{ formatReportNo(item.report_no) }}</p>
                             </div>
                             <div class="card-tags">
-                                <Tag :value="item.type_label" severity="secondary" icon="pi pi-envelope" />
+                                <Tag :value="categoryTagLabel(item)" severity="secondary" />
                                 <Tag :value="item.status_label" :severity="statusTag(item.status_label).severity"
                                     :class="statusTag(item.status_label).class" />
                             </div>
                         </div>
                         <div class="card-body">
+                            <p v-if="resolveSubCategoryLabel(item)" class="card-sub-category">{{
+                                resolveSubCategoryLabel(item) }}</p>
                             <p class="card-content-preview">{{ item.feedback_content }}</p>
                         </div>
                         <div class="card-footer">
@@ -101,6 +114,11 @@ import OpinionDetailDialog from './OpinionDetailDialog.vue'
 import OpinionSubmitDialog from './OpinionSubmitDialog.vue'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
+import {
+    categoryTagLabel,
+    formatReportNo,
+    resolveSubCategoryLabel
+} from '~/utils/opinionCategories'
 import type { OpinionListResponse, OpinionRecord, PaginatorPageEvent } from '~/types'
 
 /**
@@ -270,6 +288,23 @@ onMounted(fetchRecords)
         word-break: break-word;
         font-size: 15px;
     }
+
+    .report-no {
+        font-variant-numeric: tabular-nums;
+        color: #475569;
+    }
+
+    .category-cell {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+
+        .category-sub {
+            font-size: 0.8125rem;
+            color: #64748b;
+        }
+    }
 }
 
 .mobile-cards {
@@ -304,6 +339,13 @@ onMounted(fetchRecords)
                 color: #0f172a;
                 margin: 0;
             }
+
+            .card-report-no {
+                font-size: 0.8125rem;
+                color: #64748b;
+                margin: 0.125rem 0 0;
+                font-variant-numeric: tabular-nums;
+            }
         }
 
         .card-tags {
@@ -316,6 +358,13 @@ onMounted(fetchRecords)
     }
 
     .card-body {
+        .card-sub-category {
+            font-size: 0.8125rem;
+            font-weight: 600;
+            color: #475569;
+            margin: 0 0 0.25rem;
+        }
+
         .card-content-preview {
             display: -webkit-box;
             -webkit-line-clamp: 2;

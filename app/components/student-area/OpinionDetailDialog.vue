@@ -16,6 +16,21 @@
     <div v-else-if="loadFailed" class="opinion-state">載入失敗，請稍後再試。</div>
 
     <div v-else-if="detail" class="opinion-detail-body">
+      <dl class="opinion-meta" data-testid="opinion-detail-meta">
+        <div class="opinion-meta-item">
+          <dt>問題編號</dt>
+          <dd data-testid="opinion-detail-report-no">{{ formatReportNo(detail.report_no) }}</dd>
+        </div>
+        <div class="opinion-meta-item">
+          <dt>問題分類</dt>
+          <dd data-testid="opinion-detail-category">{{ categoryText }}</dd>
+        </div>
+        <div class="opinion-meta-item">
+          <dt>處理狀態</dt>
+          <dd data-testid="opinion-detail-status">{{ detail.status_label }}</dd>
+        </div>
+      </dl>
+
       <div class="opinion-field">
         <label class="opinion-field-label">反映內容</label>
         <Textarea :model-value="detail.feedback_content" :rows="4" class="opinion-content" auto-resize readonly
@@ -34,6 +49,7 @@
 <script setup lang="ts">
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
+import { categoryPathLabel, formatReportNo } from '~/utils/opinionCategories'
 import type { OpinionDetailResponse, OpinionRecord } from '~/types'
 
 /**
@@ -54,6 +70,9 @@ const toast = useToast()
 const detail = ref<OpinionRecord | null>(null)
 const isLoading = ref(false)
 const loadFailed = ref(false)
+
+/** 「大類 › 細項」；分類功能上線前的舊資料顯示「未分類」 */
+const categoryText = computed(() => categoryPathLabel(detail.value ?? {}))
 
 async function fetchDetail(id: number) {
   isLoading.value = true
@@ -124,6 +143,35 @@ watch(visible, (open) => {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+}
+
+.opinion-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+
+  @media (max-width: 575px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  dt {
+    font-size: 0.75rem;
+    color: #64748b;
+    margin-bottom: 0.125rem;
+  }
+
+  dd {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #0f172a;
+    word-break: break-word;
+  }
 }
 
 .opinion-field {

@@ -130,6 +130,16 @@ import CourseOutline from '~/components/player/CourseOutline.vue'
 import AiAssistantModal from '~/components/player/AiAssistantModal.vue'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
+import { useVideoDuration } from '~/composables/useVideoDuration'
+import {
+  calculateWatchProgress as calculateProgress,
+  formatTotalDuration,
+  isDurationMismatch,
+  playerDurationToSeconds,
+  progressDenominatorSec,
+  resolveVideoDurationSec,
+  totalLengthForSave,
+} from '~/utils/videoDuration'
 import axios from 'axios'
 import { API_TIMEOUT, withNetworkRetry } from '~/utils/apiPolicy'
 import { playLinkExpiresAt } from '~/utils/playLink'
@@ -174,7 +184,7 @@ const qualitySwitching = ref(false) // 畫質切換中的 loading 狀態
 const qualityResumeState = ref<{ time: number, playing: boolean } | null>(null) // 畫質切換時暫存的進度與播放狀態，交給新播放器接續
 const videoUnavailable = ref(false) // 所有畫質來源皆無法播放 / 未上架狀態
 const currentTime = ref(0)
-const videoDurationSeconds = ref(0)
+const playerDurationSec = ref(0) // 播放器載入影片後回報的長度（秒）；只當作「已載入」的訊號與備案長度
 const videoPlayerRef = ref<any>(null)
 const lastSaveTimestamp = ref(Date.now())
 const SAVE_INTERVAL = 5 * 60 * 1000 // 5 分鐘 (毫秒)
@@ -218,25 +228,14 @@ watch(() => favoriteCache.isSyncing.value, (syncing: boolean, wasSyncing: boolea
   }
 })
 
-// 計算進度百分比 (>= 95% 視為 100%)
-const calculateProgress = (now: number, total: number): number => {
-  if (!total || total <= 0) return 0
-  const progress = Math.round((now / total) * 100)
-  return progress >= 95 ? 100 : Math.min(progress, 100)
-}
-
 const activeVideoTitle = computed(() => {
   const video = siblingCourses.value.find((c: ApiVideoItem) => c.VideoFile === activeVideoFile.value)
   return video?.CourName || '載入中...'
 })
 
-const totalDurationText = computed(() => {
-  const totalMinutes = siblingCourses.value.reduce((sum: number, c: ApiVideoItem) => sum + (Number(c.VideoLength) || 0), 0)
-  const h = Math.floor(totalMinutes / 60)
-  const m = Math.floor(totalMinutes % 60)
-  if (h > 0) return `${h}小時${m}分`
-  return `${m}分鐘`
-})
+const totalDurationText = computed(() =>
+  formatTotalDuration(siblingCourses.value.reduce((sum: number, c: ApiVideoItem) => sum + (c.durationSec ?? 0), 0)),
+)
 
 const computedGlobalProgress = computed(() => {
   if (siblingCourses.value.length === 0) return 0
@@ -244,23 +243,62 @@ const computedGlobalProgress = computed(() => {
   return Math.round(sumProgress / siblingCourses.value.length)
 })
 
+// 依進度快取重算目前課程清單的進度；分母以影片長度優先，沒有才用播放紀錄的 total_length
+const refreshProgress = () => {
+  siblingCourses.value.forEach((v: ApiVideoItem) => {
+    const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), v.VideoFile)
+    if (cacheRecord) {
+      v.progress = calculateProgress(cacheRecord.now_length, progressDenominatorSec(v.durationSec, cacheRecord.total_length))
+    }
+  })
+}
+
 // 監視進度快取，自動套用到目前的課程清單（即時進度更新使用暫存計算）
-watch(() => progressCache.progressData.value, () => {
-  if (siblingCourses.value.length > 0) {
-    siblingCourses.value.forEach((v: ApiVideoItem) => {
-      const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), v.VideoFile)
-      if (cacheRecord) {
-        const totalSec = (cacheRecord.total_length && cacheRecord.total_length > 0)
-          ? cacheRecord.total_length
-          : Number(v.VideoLength || 0) * 60
-        v.progress = calculateProgress(cacheRecord.now_length, totalSec)
-        if (cacheRecord.total_length && cacheRecord.total_length > 0) {
-          v.VideoLength = Math.round(cacheRecord.total_length / 60)
-        }
-      }
-    })
+watch(() => progressCache.progressData.value, refreshProgress, { deep: true, immediate: true })
+
+// 影片長度（秒）：API 為主，播放器 duration() 為備案
+const { fetchVideoDurations } = useVideoDuration()
+const apiDurationMap = new Map<string, number>() // 影片編碼 → API 回傳的長度
+const playerDurationMap = new Map<string, number>() // 影片編碼 → 播放器回報的長度
+let durationsSettled = false // API 已回應（不論成功或失敗）；之前尚無播放器長度的影片，長度顯示為空白
+let durationRequestKey = '' // 目前這門課的長度請求；回應回來時若已換課就丟棄
+
+// API 與播放器長度差距過大時記警告（資料庫長度可能沒跟著重新轉檔更新）；不論哪一方先回來都要檢查
+const warnIfDurationMismatch = (videoFile: string) => {
+  const apiSec = apiDurationMap.get(videoFile)
+  const playerSec = playerDurationMap.get(videoFile)
+  if (isDurationMismatch(apiSec, playerSec)) {
+    console.warn(`影片長度不一致，改用播放器長度: ${videoFile} API=${apiSec}秒, 播放器=${playerSec}秒`)
   }
-}, { deep: true, immediate: true })
+}
+
+// 把兩種來源合併成每支影片的 durationSec，並重算進度
+const applyDurations = () => {
+  siblingCourses.value.forEach((v: ApiVideoItem) => {
+    const playerSec = playerDurationMap.get(v.VideoFile)
+    v.durationSec = !durationsSettled && !playerSec
+      ? undefined
+      : resolveVideoDurationSec(apiDurationMap.get(v.VideoFile), playerSec)
+  })
+  refreshProgress()
+}
+
+// 背景取得這門課所有影片的長度，不阻擋播放
+const loadVideoDurations = async (videoFiles: string[]) => {
+  const requestKey = `${courseseq.value}|${subjectstring.value}`
+  durationRequestKey = requestKey
+  let fetched = new Map<string, number>()
+  try {
+    fetched = await fetchVideoDurations(videoFiles)
+  } catch (err) {
+    console.warn('取得影片長度失敗，改用播放器長度:', err)
+  }
+  if (durationRequestKey !== requestKey) return
+  fetched.forEach((seconds, code) => apiDurationMap.set(code, seconds))
+  durationsSettled = true
+  playerDurationMap.forEach((_seconds, videoFile) => warnIfDurationMismatch(videoFile))
+  applyDurations()
+}
 
 const requestURL = useRequestURL()
 
@@ -499,7 +537,8 @@ const savePlayRecord = async () => {
   if (!activeVideo) return
   if (Number(Math.floor(currentTime.value)) <= 0) return
 
-  const totalLen = videoDurationSeconds.value > 0 ? Math.floor(videoDurationSeconds.value) : Number(activeVideo.VideoLength || 0) * 60
+  // 長度未知時至少傳 1 給後端；學員專區與課程頁都把 total_length <= 1 視為長度未知（進度 0%）
+  const totalLen = totalLengthForSave(activeVideo.durationSec)
   const nowLen = Number(Math.floor(currentTime.value))
 
   // 🛡️ 防重複儲存過濾
@@ -591,25 +630,29 @@ const initPage = async () => {
     }
 
     // 將 API 資料轉換為 Course[] 格式，並配對快取進度
+    // 影片長度（durationSec）要等影片長度 API 回應，先以 undefined 表示尚未取得
+    apiDurationMap.clear()
+    playerDurationMap.clear()
+    durationsSettled = false
     siblingCourses.value = videoItems.map((v: ApiVideoItem) => {
       const cacheRecord = progressCache.getVideoProgress(Number(courseseq.value), v.VideoFile)
-      let progress = 0
-      if (cacheRecord) {
-        progress = calculateProgress(cacheRecord.now_length, cacheRecord.total_length || Number(v.VideoLength || 0) * 60)
-        if (cacheRecord.total_length > 0) {
-          v.VideoLength = Math.round(cacheRecord.total_length / 60) // 影片長度從快取中取得
-        }
-      }
+      const progress = cacheRecord
+        ? calculateProgress(cacheRecord.now_length, progressDenominatorSec(undefined, cacheRecord.total_length))
+        : 0
 
       return {
         CourID: v.CourID, // 課堂 id
         CourName: v.CourName, // 課程中文(課堂名稱)
         VideoFile: v.VideoFile, // 影片編碼
-        VideoLength: v.VideoLength,
+        VideoLength: v.VideoLength, // video-list 原始值（分），不當作長度來源
         VideoPoints: v.VideoPoints,
         progress: progress,
+        durationSec: undefined,
       }
     })
+
+    // 背景取得影片長度（不 await，不阻擋播放）
+    loadVideoDurations(videoItems.map((v: ApiVideoItem) => v.VideoFile))
 
     // 從收藏快取中取得此科目+選課序下已收藏的影片
     favoriteIds.value = favoriteCache.getFavoriteVideoNames(
@@ -681,7 +724,7 @@ const handleVideoSwitch = async (videoFileId: string) => {
 
     // 立即重置播放秒數與時長，避免換頁時殘留舊秒數污染新影片
     currentTime.value = 0
-    videoDurationSeconds.value = 0
+    playerDurationSec.value = 0
 
     // 保留前一支影片編碼，以便 API 失敗時可回滾
     const previousVideoFile = activeVideoFile.value
@@ -903,13 +946,17 @@ const handleEnded = () => {
 }
 
 const handleLoadedMetadata = (durationInSeconds: number) => {
-  videoDurationSeconds.value = durationInSeconds
+  playerDurationSec.value = durationInSeconds
   qualitySwitching.value = false // 新影片已載入，關閉畫質切換遮罩
   qualityResumeState.value = null // 新播放器已於建立時取走接續紀錄
   videoUnavailable.value = false // 載入成功，解除未上架狀態
   const activeVideo = siblingCourses.value.find((c: ApiVideoItem) => c.VideoFile === activeVideoFile.value)
-  if (activeVideo && durationInSeconds > 0) {
-    activeVideo.VideoLength = Math.round(durationInSeconds / 60)
+  const playerSec = playerDurationToSeconds(durationInSeconds)
+  if (activeVideo && playerSec > 0) {
+    // 影片長度 API 與實際檔案差距過大時，resolveVideoDurationSec 會以播放器為準
+    playerDurationMap.set(activeVideo.VideoFile, playerSec)
+    warnIfDurationMismatch(activeVideo.VideoFile)
+    applyDurations()
   }
 }
 
@@ -930,11 +977,11 @@ const seekWhenReady = (time: number, options: { pause?: boolean } = {}) => {
     pendingSeekUnwatch()
     pendingSeekUnwatch = null
   }
-  if (videoDurationSeconds.value > 0) {
+  if (playerDurationSec.value > 0) {
     nextTick(() => handleJumpTime(time, options.pause ?? true))
     return
   }
-  pendingSeekUnwatch = watch(videoDurationSeconds, (duration: any) => {
+  pendingSeekUnwatch = watch(playerDurationSec, (duration: any) => {
     if (duration > 0) {
       nextTick(() => handleJumpTime(time, options.pause ?? true))
       if (pendingSeekUnwatch) {

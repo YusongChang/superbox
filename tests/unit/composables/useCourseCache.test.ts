@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { API_TIMEOUT, MAX_BULK_CONCURRENCY } from '~/utils/apiPolicy'
-import type { ApiCourse } from '~/types'
+import LZString from 'lz-string'
+import { compressionUtils } from '~/utils/compression'
+import type { ApiCourse, CourseCacheData } from '~/types'
 
 const mockPost = vi.fn()
 
@@ -227,6 +229,11 @@ describe('useCourseCache 首次同步並發限制', () => {
     })
     expect(ok(1002, 'SUB-1002-4', 'v1')).not.toBeNull()
 
+    // 快取只存名稱與過期狀態；影片長度改由影片長度 API 取得，不再用 VideoLength × 60 寫進快取
+    const cached = compressionUtils.get<CourseCacheData>(CACHE_KEY)
+    expect(cached!.videos.length).toBe(16)
+    expect(cached!.videos.every((v) => !('total_length' in v))).toBe(true)
+
     // 失敗的科目不在快取內
     expect(ok(1001, failSubject, 'v1')).toBeNull()
     expect(ok(1002, badCodeSubject, 'v1')).toBeNull()
@@ -340,6 +347,103 @@ describe('useCourseCache 首次同步並發限制', () => {
       auth.user = null as never
       await settleInFlightAndAssertAborted(p)
       expect(courseCacheKeys().some((k) => k.endsWith('undefined'))).toBe(false)
+    })
+  })
+
+  describe('解壓縮結果與影片索引的記憶體快取', () => {
+    const video = (seq: number, file: string, lesson: string) => ({
+      course_seq: seq,
+      video_name: file,
+      course_id: `${file}-id`,
+      courseName: `${seq}班`,
+      lesson,
+      is_expire: 0
+    })
+    const seed = (videos: ReturnType<typeof video>[]) =>
+      compressionUtils.set(CACHE_KEY, {
+        videos,
+        courseList: [{ seq: 1001, name: '1001班', subjects: [] }]
+      } as CourseCacheData)
+
+    it('快取內容未變時，重複查詢只解壓縮一次', () => {
+      seed([video(1001, 'a.mp4', '第一講'), video(1001, 'b.mp4', '第二講')])
+      const spy = vi.spyOn(LZString, 'decompressFromUTF16')
+
+      for (let i = 0; i < 50; i++) cache.getNames(1001, 'a.mp4')
+      cache.getNames(1001, 'b.mp4')
+      cache.getCourseList()
+      cache.getCourseSearchConditionsByKeyword('第')
+
+      expect(spy).toHaveBeenCalledTimes(1)
+    })
+
+    it('快取被覆寫後，查詢會取得新內容而不是舊的索引', () => {
+      seed([video(1001, 'a.mp4', '舊標題')])
+      expect(cache.getNames(1001, 'a.mp4')?.lesson).toBe('舊標題')
+
+      seed([video(1001, 'a.mp4', '新標題'), video(1001, 'c.mp4', '新增影片')])
+      expect(cache.getNames(1001, 'a.mp4')?.lesson).toBe('新標題')
+      expect(cache.getNames(1001, 'c.mp4')?.lesson).toBe('新增影片')
+    })
+
+    it('快取被清除後（登出），查詢回傳 null', () => {
+      seed([video(1001, 'a.mp4', '第一講')])
+      expect(cache.getNames(1001, 'a.mp4')).not.toBeNull()
+
+      clearCourseCache()
+      expect(cache.getNames(1001, 'a.mp4')).toBeNull()
+
+      // 班級清單會退回 courseStore；登出時 store 也會清空，才是空的
+      expect(cache.getCourseList()).toHaveLength(2)
+      course.courses = []
+      expect(cache.getCourseList()).toEqual([])
+    })
+
+    it('同一 course_seq 與 video_name 重複時保留第一筆', () => {
+      seed([video(1001, 'a.mp4', '第一筆'), video(1001, 'a.mp4', '第二筆')])
+      expect(cache.getNames(1001, 'a.mp4')?.lesson).toBe('第一筆')
+    })
+
+    it('不同 course_seq 的同名影片不會混在一起', () => {
+      seed([video(1001, 'a.mp4', '甲班'), video(1002, 'a.mp4', '乙班')])
+      expect(cache.getNames(1001, 'a.mp4')?.lesson).toBe('甲班')
+      expect(cache.getNames(1002, 'a.mp4')?.lesson).toBe('乙班')
+      expect(cache.getNames(1003, 'a.mp4')).toBeNull()
+    })
+
+    it('getCourseList 回傳複本，呼叫端異動不會影響之後的結果', () => {
+      seed([video(1001, 'a.mp4', '第一講')])
+      const first = cache.getCourseList()
+      first.length = 0
+
+      expect(cache.getCourseList()).toHaveLength(1)
+    })
+
+    it('影片快取尚未寫入時，getCourseList 退回使用 courseStore 的班級清單', () => {
+      expect(localStorage.getItem(CACHE_KEY)).toBeNull()
+
+      const list = cache.getCourseList()
+      expect(list.map((c) => c.seq)).toEqual([1001, 1002])
+      expect(list[0]!.name).toBe('1001班 國文與數學衝刺')
+      expect(list[0]!.subjects).toHaveLength(5)
+      expect(list[0]!.subjects![0]).toEqual({ subject_string: 'SUB-1001-0', subject_sname: '科目0;老師0' })
+    })
+
+    it('courseStore 也沒有資料時，getCourseList 回傳空陣列', () => {
+      course.courses = []
+      expect(cache.getCourseList()).toEqual([])
+    })
+
+    it('已有影片快取時，getCourseList 以快取為準', () => {
+      seed([video(1001, 'a.mp4', '第一講')]) // 快取的 courseList 只有 1 個班級、無科目
+      const list = cache.getCourseList()
+      expect(list).toEqual([{ seq: 1001, name: '1001班', subjects: [] }])
+    })
+
+    it('快取資料損毀時回傳 null 並清除該項目', () => {
+      localStorage.setItem(CACHE_KEY, 'not-a-valid-lz-string-payload')
+      expect(cache.getNames(1001, 'a.mp4')).toBeNull()
+      expect(localStorage.getItem(CACHE_KEY)).toBeNull()
     })
   })
 })

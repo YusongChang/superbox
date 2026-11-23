@@ -43,6 +43,11 @@ export interface ApiNotificationItem {
     message: string
     azure_status: number
     created_at: string
+    /**
+     * 私訊推播內容 ID：為空（null / undefined / 空白字串 / 0 或 '0'）是一般推播，有值則是私訊推播
+     * 數字或字串皆可能，使用時請透過 getReadIdentity 判斷，不要直接比較
+     */
+    notificationId?: number | string | null
 }
 
 /** API 回傳的推播列表回應格式 */

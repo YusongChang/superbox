@@ -4,11 +4,12 @@ import { API_TIMEOUT, isRetryableNetworkError } from '~/utils/apiPolicy'
 /** 雲端已讀服務（cf_note_read）網址 */
 export const READ_API_BASE = 'https://cf_note_read.jurui2008.workers.dev'
 
-export type CloudReadType = 'announcement' | 'push'
+export type CloudReadType = 'announcement' | 'push' | 'private_push'
 
 export interface CloudReadsResponse {
   announcement: string[]
   push: string[]
+  private_push: string[]
 }
 
 /** 可重試錯誤（網路錯誤、retryable: true、無 body 的閘道錯誤）的最大重試次數 */
@@ -87,6 +88,7 @@ const requestCloudReads = async (token: string): Promise<CloudReadsResponse | nu
     return {
       announcement: response.data?.announcement ?? [],
       push: response.data?.push ?? [],
+      private_push: response.data?.private_push ?? [],
     }
   } catch (error) {
     logReadError('讀取已讀紀錄', error)

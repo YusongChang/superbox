@@ -45,7 +45,7 @@
             </div>
             <div class="unit-meta">
               <i class="pi pi-clock" />
-              {{ Math.round(Number(video.VideoLength) || 0) }}分鐘
+              {{ formatLessonMinutes(video.durationSec) }}
             </div>
           </div>
           <div class="unit-progress">進度 : {{ video.progress }}%</div>
@@ -65,6 +65,7 @@
 <script setup lang="ts">
 import type { ApiVideoItem } from '~/types'
 import ProgressSpinner from 'primevue/progressspinner'
+import { formatLessonMinutes } from '~/utils/videoDuration'
 
 const props = defineProps<{
   videos: ApiVideoItem[]

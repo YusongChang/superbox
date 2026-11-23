@@ -32,7 +32,66 @@ export const clearCourseCache = () => {
     }
     keysToRemove.forEach(key => localStorage.removeItem(key))
   }
+  parsedMemo = null
 }
+
+// 解壓縮結果與影片索引的記憶體快取。
+// 各分頁的篩選與模板會大量呼叫 getNames，若每次都解壓縮整份快取再逐筆搜尋，影片一多就會卡住主執行緒。
+// 以 localStorage 原始字串比對有效性：快取被覆寫、清除或換帳號時內容會不同，自動重新解析。
+interface ParsedCourseCache {
+  key: string
+  raw: string
+  data: CourseCacheData | CachedVideoItem[]
+  videos: CachedVideoItem[]
+  /** `${course_seq}|${video_name}` → 影片，重複時保留第一筆（與原本 find 行為一致） */
+  videoMap: Map<string, CachedVideoItem>
+}
+let parsedMemo: ParsedCourseCache | null = null
+
+const readParsedCache = (key: string): ParsedCourseCache | null => {
+  if (typeof window === 'undefined') return null
+
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(key)
+  } catch {
+    raw = null
+  }
+  if (!raw) {
+    parsedMemo = null
+    return null
+  }
+  if (parsedMemo && parsedMemo.key === key && parsedMemo.raw === raw) return parsedMemo
+
+  // 損毀時 compressionUtils.get 會自行清除該項目並回傳 null
+  const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(key)
+  if (!data) {
+    parsedMemo = null
+    return null
+  }
+
+  // 相容舊版陣列結構
+  const videos = Array.isArray(data) ? data : (data.videos || [])
+  const videoMap = new Map<string, CachedVideoItem>()
+  for (const v of videos) {
+    const k = `${v.course_seq}|${v.video_name}`
+    if (!videoMap.has(k)) videoMap.set(k, v)
+  }
+
+  parsedMemo = { key, raw, data, videos, videoMap }
+  return parsedMemo
+}
+
+// 課程 API 資料 → 快取用的班級清單
+const toCachedCourseList = (courses: ApiCourse[]): CachedCourseItem[] =>
+  courses.map((c: ApiCourse) => ({
+    seq: Number(c.CourseSeq),
+    name: c.CourseName,
+    subjects: (c.Subject || []).map((s: ApiSubject) => ({
+      subject_string: s.SubjectString,
+      subject_sname: s.SubjectSName
+    }))
+  }))
 
 let courseSyncPromise: Promise<void> | null = null
 
@@ -113,14 +172,7 @@ export const useCourseCache = (): UseCourseCacheReturn => {
     const courses = courseStore.courses || []
     if (courses.length === 0) return
 
-    const courseList: CachedCourseItem[] = courses.map((c: ApiCourse) => ({
-      seq: Number(c.CourseSeq),
-      name: c.CourseName,
-      subjects: (c.Subject || []).map((s: ApiSubject) => ({
-        subject_string: s.SubjectString,
-        subject_sname: s.SubjectSName
-      }))
-    }))
+    const courseList = toCachedCourseList(courses)
 
     const flatRequests: FlatCourseVideoRequest[] = []
 
@@ -178,7 +230,6 @@ export const useCourseCache = (): UseCourseCacheReturn => {
               course_id: v.CourID || '', // 課堂編碼
               courseName: item.req.courseName, // 課程全名(班級名稱)
               lesson: v.CourName, // 課程中文(課堂名稱)
-              total_length: Number(v.VideoLength || 0) * 60, // 分鐘轉秒
               is_expire: item.req.is_expire ?? 0, // 科目過期狀態
             })
           })
@@ -198,18 +249,10 @@ export const useCourseCache = (): UseCourseCacheReturn => {
 
   // 從快取獲取名稱
   const getNames = (courseSeq: number, videoName: string): { courseName: string, lesson: string, is_expire: number } | null => {
-    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
-    if (!data) return null
+    const parsed = readParsedCache(getCacheKey())
+    if (!parsed) return null
 
-    // 處理舊版陣列結構的相容性
-    let videos: CachedVideoItem[] = []
-    if (Array.isArray(data)) {
-      videos = data
-    } else {
-      videos = data.videos || []
-    }
-
-    const found = videos.find(item => item.course_seq === courseSeq && item.video_name === videoName)
+    const found = parsed.videoMap.get(`${courseSeq}|${videoName}`)
 
     if (found) {
       return {
@@ -223,10 +266,17 @@ export const useCourseCache = (): UseCourseCacheReturn => {
 
   // 從快取獲取班級列表
   const getCourseList = (): CachedCourseItem[] => {
-    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
-    if (!data || Array.isArray(data)) return []
+    const parsed = readParsedCache(getCacheKey())
+    if (parsed && !Array.isArray(parsed.data) && parsed.data.courseList) {
+      // 回傳複本，避免呼叫端異動陣列時汙染共用的解析結果
+      return [...parsed.data.courseList]
+    }
 
-    return data.courseList || []
+    // 影片快取尚未寫入（首次同步中，需等所有科目的影片清單）時，
+    // 班級清單在課程列表回應後就已就緒，退回使用 courseStore，讓只需要班級清單的畫面不必等影片清單
+    if (!parsed) return toCachedCourseList(courseStore.courses || [])
+
+    return []
   }
 
   /**
@@ -239,7 +289,7 @@ export const useCourseCache = (): UseCourseCacheReturn => {
     const normalizedKeyword = keyword.trim().toLowerCase()
     const result: string[] = []
 
-    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
+    const data = readParsedCache(getCacheKey())?.data
 
     // 如果快取存在且為新結構（包含 courseList）
     if (data && !Array.isArray(data) && data.courseList) {
@@ -286,15 +336,10 @@ export const useCourseCache = (): UseCourseCacheReturn => {
     if (!keyword || !keyword.trim()) return []
 
     const normalizedKeyword = keyword.trim().toLowerCase()
-    const data = compressionUtils.get<CourseCacheData | CachedVideoItem[]>(getCacheKey())
-    if (!data) return []
+    const parsed = readParsedCache(getCacheKey())
+    if (!parsed) return []
 
-    let videos: CachedVideoItem[] = []
-    if (Array.isArray(data)) {
-      videos = data
-    } else {
-      videos = data.videos || []
-    }
+    const videos = parsed.videos
 
     const map = new Map<number, Set<string>>()
 

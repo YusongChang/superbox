@@ -74,7 +74,6 @@ export interface CachedVideoItem {
   lesson: string // 課堂中文(課堂名稱)
   video_name: string // 影片編碼
   course_id: string // 課堂編碼（API 回傳的 CourID）
-  total_length: number // 影片總長度（秒）
   is_expire: number // 0 表示未過期，1 表示已過期 
 }
 

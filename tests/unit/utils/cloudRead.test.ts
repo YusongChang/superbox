@@ -39,6 +39,7 @@ describe('cloudRead 工具與型別規範測試', () => {
         data: {
           announcement: ['101', '102'],
           push: ['1', '2'],
+          private_push: ['123', '124'],
         },
       })
 
@@ -46,6 +47,7 @@ describe('cloudRead 工具與型別規範測試', () => {
       expect(result).toEqual({
         announcement: ['101', '102'],
         push: ['1', '2'],
+        private_push: ['123', '124'],
       })
       expect(mockGet).toHaveBeenCalledWith('/reads')
     })
@@ -57,6 +59,7 @@ describe('cloudRead 工具與型別規範測試', () => {
       expect(result).toEqual({
         announcement: [],
         push: [],
+        private_push: [],
       })
     })
 
@@ -88,8 +91,8 @@ describe('cloudRead 工具與型別規範測試', () => {
       })
 
       const [res1, res2] = await Promise.all([promise1, promise2])
-      expect(res1).toEqual({ announcement: ['99'], push: ['88'] })
-      expect(res2).toEqual({ announcement: ['99'], push: ['88'] })
+      expect(res1).toEqual({ announcement: ['99'], push: ['88'], private_push: [] })
+      expect(res2).toEqual({ announcement: ['99'], push: ['88'], private_push: [] })
     })
   })
 
@@ -108,6 +111,17 @@ describe('cloudRead 工具與型別規範測試', () => {
       expect(mockPost).toHaveBeenCalledWith('/reads', {
         type: 'announcement',
         id: '101',
+      })
+    })
+
+    it('私訊推播以 type=private_push 送出，id 轉為字串', async () => {
+      mockPost.mockResolvedValueOnce({ data: { success: true } })
+
+      const result = await postCloudRead('valid-token', 'private_push', 123)
+      expect(result).toBe(true)
+      expect(mockPost).toHaveBeenCalledWith('/reads', {
+        type: 'private_push',
+        id: '123',
       })
     })
 

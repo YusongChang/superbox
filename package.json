@@ -5,6 +5,7 @@
   "scripts": {
     "build": "nuxt build",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "lint": "eslint .",
     "dev": "nuxt dev",
     "generate": "nuxt generate",

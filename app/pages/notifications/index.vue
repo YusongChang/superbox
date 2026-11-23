@@ -25,7 +25,10 @@
                     <AccordionHeader>
                         <div class="flex items-center gap-3 text-left w-full">
                             <!-- 狀態 Badge -->
-                            <Tag v-if="!isRead(notification.id)" value="未讀" severity="info" class="flex-shrink-0" />
+                            <Tag
+                                v-if="!isRead(notification)" value="未讀"
+                                :severity="isPrivateNotification(notification) ? 'warn' : 'info'"
+                                class="flex-shrink-0" />
                             <Tag v-else value="已讀" severity="secondary" class="flex-shrink-0" />
                             <!-- 標題 -->
                             <span class="notification-title">{{ notification.title }}</span>
@@ -55,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { useNotificationCache } from '~/composables/useNotificationCache'
+import { useNotificationCache, isPrivateNotification } from '~/composables/useNotificationCache'
 
 definePageMeta({
     middleware: 'auth'
@@ -85,24 +88,25 @@ const expandedPanels = ref<string[]>([])
 
 /** 未讀通知數 */
 const unreadCount = computed(() => {
-    return notifications.value.filter(n => !isRead(n.id)).length
+    return notifications.value.filter(n => !isRead(n)).length
 })
 
-/** 全部標為已讀（限流批次送出，各筆獨立回滾） */
+/** 全部標為已讀（限流批次送出，各筆獨立回滾；一般推播與私訊推播各用正確的 type 與 ID） */
 const markAllAsRead = () => {
-    markMultipleAsRead(notifications.value.map(n => n.id))
+    markMultipleAsRead(notifications.value)
 }
 
 /**
  * 監聽 Accordion 展開狀態變化，將展開中的通知標記為已讀
  * - deep: true 確保陣列就地修改也能觸發
+ * - 面板值是列表項目的 id，需找回對應項目才能依其種類（一般推播／私訊推播）標記
  * - markAsRead 內部已有防重複標記的判斷，直接遍歷即可
  */
 watch(expandedPanels, (newValues) => {
     newValues.forEach(panelValue => {
-        const id = Number(panelValue)
-        if (!isNaN(id)) {
-            markAsRead(id)
+        const item = notifications.value.find(n => String(n.id) === panelValue)
+        if (item) {
+            markAsRead(item)
         }
     })
 }, { deep: true })

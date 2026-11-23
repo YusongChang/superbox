@@ -6,8 +6,10 @@ export interface ApiVideoItem {
   CourName: string
   /** 影片編碼 */
   VideoFile: string
-  /** 影片長度（分） */
+  /** 影片長度（分，video-list 原始值；長度改由 durationSec 提供，此欄位不再覆寫也不當作長度來源） */
   VideoLength: number
+  /** 影片長度（秒）：undefined 表示尚未取得；0 表示長度未知 */
+  durationSec?: number
   /** 影片點數（暫不使用） */
   VideoPoints: number
   /** 觀看進度 */

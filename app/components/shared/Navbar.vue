@@ -151,7 +151,7 @@ import { useAnnouncementCache } from '~/composables/useAnnouncementCache'
 import SpeedTest from './SpeedTest.vue'
 
 const authStore = useAuthStore()
-const { hasUnread: hasUnreadNotification, notifications: notificationList, readStatusMap: notificationReadMap, backgroundInit: notificationBackgroundInit } = useNotificationCache()
+const { hasUnread: hasUnreadNotification, notifications: notificationList, isRead: isNotificationRead, backgroundInit: notificationBackgroundInit } = useNotificationCache()
 const { hasAnyUnread: hasAnyUnreadAnnouncement, backgroundInit: announcementBackgroundInit } = useAnnouncementCache()
 
 const router = useRouter()
@@ -206,7 +206,7 @@ const mobileMenuVisible = ref(false)
 
 /** 推播未讀筆數 */
 const unreadNotificationCount = computed(() => {
-  return notificationList.value.filter((n: ApiNotificationItem) => !notificationReadMap.value[n.id]).length
+  return notificationList.value.filter((n: ApiNotificationItem) => !isNotificationRead(n)).length
 })
 
 const studentItems = computed(() => [

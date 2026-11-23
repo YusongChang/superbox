@@ -13,7 +13,8 @@ export default defineVitestConfig({
         }
       }
     },
-    hookTimeout: 30000
+    hookTimeout: 30000,
+    exclude: ['**/node_modules/**', '**/.nuxt/**', 'tests/e2e/**']
   },
 })
 

@@ -97,6 +97,7 @@ import { useCourseCache } from '~/composables/useCourseCache'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
 import { useCourseStore } from '~/stores/course'
+import { calculateWatchProgress as calculateProgress, formatDuration } from '~/utils/videoDuration'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import type { CachedFavoriteItem, FavoriteListResponse, PaginatorPageEvent } from '~/types'
@@ -182,28 +183,6 @@ const formatDateTime = (isoString: string): string => {
     const hh = String(date.getHours()).padStart(2, '0')
     const min = String(date.getMinutes()).padStart(2, '0')
     return `${yyyy}-${mm}-${dd} ${hh}:${min}`
-}
-
-// 格式化影片長度 (秒轉換為 小時 分鐘 秒)
-const formatDuration = (totalSeconds: number): string => {
-    if (!totalSeconds || totalSeconds <= 0) return '0秒'
-    const h = Math.floor(totalSeconds / 3600)
-    const m = Math.floor((totalSeconds % 3600) / 60)
-    const s = Math.floor(totalSeconds % 60)
-
-    let result = ''
-    if (h > 0) result += `${h}小時`
-    if (m > 0) result += `${m}分`
-    if (s > 0 || result === '') result += `${s}秒`
-
-    return result
-}
-
-// 進度計算 (避免分母為 0，且 >= 95% 視為 100%)
-const calculateProgress = (now: number, total: number): number => {
-    if (!total || total <= 0) return 0
-    const progress = Math.round((now / total) * 100)
-    return progress >= 95 ? 100 : Math.min(progress, 100) // 確保超過95%為100%，且不超過 100
 }
 
 // 取得收藏課程 API

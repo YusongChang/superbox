@@ -9,71 +9,24 @@
 
         <!-- Tab 導覽 -->
         <div class="tabs-wrapper">
-            <!-- 區域同步遮罩 -->
-            <div v-if="!isCacheReady || isProgressSyncing || isCourseSyncing || isFavoriteSyncing" class="local-sync-mask">
-                <ProgressSpinner style="width: 50px; height: 50px" stroke-width="4" />
-                <p class="sync-text">獲取資料中請稍後...</p>
-            </div>
-
-            <Tabs v-if="isCacheReady" :value="activeTab" class="student-tabs" @update:value="handleTabChange">
+            <Tabs :value="activeTab" class="student-tabs" @update:value="handleTabChange">
                 <TabList>
-                    <Tab value="diagnosis">
-                        <i class="pi pi-chart-bar mr-2"/>
-                        <span class="tab-label">學習診斷</span>
-                    </Tab>
-                    <Tab value="watch-history">
-                        <i class="pi pi-history mr-2"/>
-                        <span class="tab-label">觀看紀錄</span>
-                    </Tab>
-                    <Tab value="saved-courses">
-                        <i class="pi pi-heart mr-2"/>
-                        <span class="tab-label">收藏課程</span>
-                    </Tab>
-                    <Tab value="ai-history">
-                        <i class="pi pi-comments mr-2"/>
-                        <span class="tab-label">AI 助教</span>
-                    </Tab>
-                    <Tab value="quiz-history">
-                        <i class="pi pi-check-square mr-2"/>
-                        <span class="tab-label">隨堂測驗</span>
-                    </Tab>
-                    <Tab value="my-notes">
-                        <i class="pi pi-pencil mr-2"/>
-                        <span class="tab-label">我的筆記</span>
-                    </Tab>
-                    <Tab value="feedback-history">
-                        <i class="pi pi-exclamation-circle mr-2"/>
-                        <span class="tab-label">回報查詢</span>
-                    </Tab>
-                    <Tab value="opinions">
-                        <i class="pi pi-envelope mr-2"/>
-                        <span class="tab-label">問題反應</span>
+                    <Tab v-for="tab in tabs" :key="tab.value" :value="tab.value">
+                        <i :class="['pi', tab.icon, 'mr-2']"/>
+                        <span class="tab-label">{{ tab.label }}</span>
                     </Tab>
                 </TabList>
                 <TabPanels>
-                    <TabPanel value="diagnosis">
-                        <DiagnosisTab />
-                    </TabPanel>
-                    <TabPanel value="watch-history">
-                        <WatchHistoryTab />
-                    </TabPanel>
-                    <TabPanel value="saved-courses">
-                        <SavedCoursesTab />
-                    </TabPanel>
-                    <TabPanel value="ai-history">
-                        <AiHistoryTab />
-                    </TabPanel>
-                    <TabPanel value="quiz-history">
-                        <QuizHistoryTab />
-                    </TabPanel>
-                    <TabPanel value="my-notes">
-                        <MyNotesTab />
-                    </TabPanel>
-                    <TabPanel value="feedback-history">
-                        <FeedbackHistoryTab />
-                    </TabPanel>
-                    <TabPanel value="opinions">
-                        <OpinionHistoryTab />
+                    <TabPanel v-for="tab in tabs" :key="tab.value" :value="tab.value">
+                        <!-- 只掛載造訪過的分頁：進入頁面時只發出目前分頁的 API，切換後保留狀態不重複載入 -->
+                        <template v-if="visitedTabs.includes(tab.value)">
+                            <!-- 需要課程資料的分頁，等資料就緒才掛載；其他分頁不受影響 -->
+                            <div v-if="!isTabReady(tab)" class="panel-loading">
+                                <ProgressSpinner style="width: 50px; height: 50px" stroke-width="4" />
+                                <p class="sync-text">獲取資料中請稍後...</p>
+                            </div>
+                            <component :is="tab.component" v-else />
+                        </template>
                     </TabPanel>
                 </TabPanels>
             </Tabs>
@@ -82,6 +35,7 @@
 </template>
 
 <script setup lang="ts">
+import type { Component } from 'vue'
 import type { StudentAreaTab } from '~/types'
 import DiagnosisTab from '~/components/student-area/DiagnosisTab.vue'
 import WatchHistoryTab from '~/components/student-area/WatchHistoryTab.vue'
@@ -94,6 +48,7 @@ import OpinionHistoryTab from '~/components/student-area/OpinionHistoryTab.vue'
 import { useCourseCache } from '~/composables/useCourseCache'
 import { useFavoriteCache } from '~/composables/useFavoriteCache'
 import { useProgressCache } from '~/composables/useProgressCache'
+import { useCourseStore } from '~/stores/course'
 
 definePageMeta({
     middleware: 'auth'
@@ -102,12 +57,34 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 
+// 分頁設定：needs 表示該分頁掛載前要等哪種課程資料
+// - 'courseList'：只需班級清單，課程列表 API 回來即可（學習診斷）
+// - 'courseCache'：需要課堂名稱，要等所有科目的影片清單同步完成
+type TabNeeds = 'courseList' | 'courseCache' | null
+const tabs: { value: StudentAreaTab; label: string; icon: string; component: Component; needs: TabNeeds }[] = [
+    { value: 'diagnosis', label: '學習診斷', icon: 'pi-chart-bar', component: DiagnosisTab, needs: 'courseList' },
+    { value: 'watch-history', label: '觀看紀錄', icon: 'pi-history', component: WatchHistoryTab, needs: 'courseCache' },
+    { value: 'saved-courses', label: '收藏課程', icon: 'pi-heart', component: SavedCoursesTab, needs: 'courseCache' },
+    { value: 'ai-history', label: 'AI 助教', icon: 'pi-comments', component: AiHistoryTab, needs: 'courseCache' },
+    { value: 'quiz-history', label: '隨堂測驗', icon: 'pi-check-square', component: QuizHistoryTab, needs: 'courseCache' },
+    { value: 'my-notes', label: '我的筆記', icon: 'pi-pencil', component: MyNotesTab, needs: 'courseCache' },
+    { value: 'feedback-history', label: '回報查詢', icon: 'pi-exclamation-circle', component: FeedbackHistoryTab, needs: null },
+    { value: 'opinions', label: '問題反應', icon: 'pi-envelope', component: OpinionHistoryTab, needs: null }
+]
+
 // 從 URL query 取得預設 Tab，預設為 diagnosis
 const activeTab = ref<StudentAreaTab>((route.query.tab as StudentAreaTab) || 'diagnosis')
+
+// 已造訪過的分頁（才會掛載其內容）
+const visitedTabs = ref<StudentAreaTab[]>([activeTab.value])
+const markVisited = (tab: StudentAreaTab) => {
+    if (!visitedTabs.value.includes(tab)) visitedTabs.value.push(tab)
+}
 
 // 監聽 Tab 變化，同步更新 URL
 const handleTabChange = (value: string | number) => {
     activeTab.value = value as StudentAreaTab
+    markVisited(activeTab.value)
     router.replace({ query: { tab: value } })
 }
 
@@ -115,28 +92,48 @@ const handleTabChange = (value: string | number) => {
 watch(() => route.query.tab, (newTab) => {
     if (newTab && newTab !== activeTab.value) {
         activeTab.value = newTab as StudentAreaTab
+        markVisited(activeTab.value)
     }
 })
 
-// 快取狀態與同步
+// 快取同步
+// 只有課程資料會擋住分頁內容，且依分頁需求分成兩段（見 tabs 的 needs）。
+// 收藏、播放紀錄快取在背景同步：播放進度是響應式資料，抵達後畫面會自動更新，不需要整頁等待。
+const courseStore = useCourseStore()
 const courseCache = useCourseCache()
 const favoriteCache = useFavoriteCache()
 const progressCache = useProgressCache()
-const { isProgressSyncing } = progressCache
-const { isSyncing: isCourseSyncing } = courseCache
-const { isSyncing: isFavoriteSyncing } = favoriteCache
 
-const isCacheReady = ref(false)
+const isCourseListReady = ref(false)
+const isCourseCacheReady = ref(false)
+
+const isTabReady = (tab: { needs: TabNeeds }): boolean => {
+    if (tab.needs === 'courseList') return isCourseListReady.value
+    if (tab.needs === 'courseCache') return isCourseCacheReady.value
+    return true
+}
 
 onMounted(async () => {
+    const background = [favoriteCache.checkAndRefreshCache(), progressCache.checkAndRefreshCache()]
+    background.forEach((p) => p.catch((e: unknown) => console.error('[student-area] 背景快取同步失敗:', e)))
+
+    // 班級清單已可從快取或 store 取得（例如重新整理且已有快取）時不再請求。
+    // courseStore 未持久化 courses，重新整理後為空；若無條件呼叫 fetchCourses 會多打一次 /course/list
+    if (courseCache.getCourseList().length > 0) {
+        isCourseListReady.value = true
+    } else {
+        // 首次同步時，課程快取同步也會呼叫 fetchCourses；store 共用同一個 Promise，不會重複送出
+        courseStore.fetchCourses()
+            .catch((e: unknown) => console.error('[student-area] 取得課程列表失敗:', e))
+            .finally(() => { isCourseListReady.value = true })
+    }
+
     try {
-        await Promise.all([
-            courseCache.checkAndRefreshCache(),
-            favoriteCache.checkAndRefreshCache(),
-            progressCache.checkAndRefreshCache()
-        ])
+        await courseCache.checkAndRefreshCache()
     } finally {
-        isCacheReady.value = true
+        // 快取同步完成時課程列表必定已處理完（成功或失敗）
+        isCourseListReady.value = true
+        isCourseCacheReady.value = true
     }
 })
 
@@ -159,20 +156,14 @@ onMounted(async () => {
     min-height: 400px;
 }
 
-// 區域同步遮罩
-.local-sync-mask {
-    position: absolute;
-    inset: 0;
-    z-index: 100;
+// 分頁內容等待課程快取時的載入畫面
+.panel-loading {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 1rem;
-    background-color: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    border-radius: 0.5rem;
+    min-height: 400px;
 
     .sync-text {
         color: #64748b;
