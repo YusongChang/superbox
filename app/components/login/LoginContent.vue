@@ -4,11 +4,11 @@
       <div class="flex flex-col gap-2">
         <div class="flex justify-start items-center">
           <label for="username">帳號</label>
-          <span class="text-red-500 font-medium ml-2">請輸入身分證</span>
+          <span class="text-red-500 font-medium ml-2">請輸入身分證／手機號碼／Email</span>
         </div>
         <InputText
 id="username" v-model="studentpid" name="studentpid" placeholder=""
-          @blur="studentpid = studentpid.toUpperCase()" />
+          @blur="studentpid = normalizeLoginAccount(studentpid)" />
         <Message v-if="$form.studentpid?.invalid" severity="error" size="small" variant="simple">
           {{ $form.studentpid.error?.message }}
         </Message>
@@ -41,6 +41,7 @@ import { useAuthStore } from '~/stores/auth'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { useToast } from 'primevue/usetoast'
 import { Form } from '@primevue/forms'
+import { normalizeLoginAccount, validateLoginAccount } from '~/utils/loginAccount'
 
 const props = defineProps<{
   website?: 'superbox' | 'easylearn'
@@ -65,20 +66,9 @@ const emit = defineEmits(['login-click', 'show-consent'])
 const resolver = ({ values }: any) => {
   const errors: Record<string, any[]> = {}
 
-  const pid = values.studentpid || ''
-  if (!pid) {
-    errors.studentpid = [{ message: '請輸入帳號' }]
-  } else {
-    if (pid.length !== 10) {
-      errors.studentpid = [{ message: '帳號必須為 10 碼' }]
-    }
-    if (!/^[a-zA-Z]/.test(pid)) {
-      errors.studentpid = [{ message: '帳號開頭必須為英文字母' }]
-    }
-    // eslint-disable-next-line no-control-regex
-    if (/[^\x00-\x7F]/.test(pid)) {
-      errors.studentpid = [{ message: '帳號禁止輸入全型字元' }]
-    }
+  const pidError = validateLoginAccount(values.studentpid || '')
+  if (pidError) {
+    errors.studentpid = [{ message: pidError }]
   }
 
   const pw = values.studentpw || ''
@@ -103,7 +93,7 @@ const handleLogin = async (e: any) => {
     return
   }
 
-  studentpid.value = studentpid.value.toUpperCase()
+  studentpid.value = normalizeLoginAccount(studentpid.value)
 
   // 暫存登入資訊（清空輸入後 API 仍需使用原始值）
   const loginPid = studentpid.value
