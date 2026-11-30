@@ -2,39 +2,46 @@
     <div class="opinion-history-tab">
         <!-- 頁面標題與提交入口 -->
         <div class="tab-header">
-            <h2 class="tab-title">問題反應紀錄</h2>
-            <p class="tab-description">您提交的問題與處理狀態</p>
+            <h2 class="tab-title">問題反應</h2>
             <div class="tab-actions">
                 <Button label="提交問題" icon="pi pi-plus" data-testid="opinion-open-submit"
                     @click="submitDialogVisible = true" />
             </div>
         </div>
 
+        <!-- 載入中 -->
+        <div v-if="isLoading" class="loading-state">
+            <ProgressSpinner style="width: 40px; height: 40px" stroke-width="4" />
+        </div>
+
         <!-- 桌面版表格 -->
-        <div v-if="records.length > 0" class="desktop-table">
-            <DataTable :value="records" :loading="isLoading" striped-rows class="history-table">
-                <Column header="類型" style="width: 12%">
+        <div v-if="!isLoading && records.length > 0" class="desktop-table">
+            <DataTable :value="records" striped-rows class="history-table">
+                <Column header="分類" style="width: 18%">
                     <template #body="slotProps">
-                        <Tag :value="slotProps.data.type_label" severity="secondary" icon="pi pi-envelope"
-                            :data-testid="`opinion-type-${slotProps.data.id}`" />
+                        <div class="category-cell" :data-testid="`opinion-row-category-${slotProps.data.id}`">
+                            <Tag :value="categoryTagLabel(slotProps.data)" severity="secondary" />
+                            <span v-if="resolveSubCategoryLabel(slotProps.data)" class="category-sub">{{
+                                resolveSubCategoryLabel(slotProps.data) }}</span>
+                        </div>
                     </template>
                 </Column>
-                <Column header="狀態" style="width: 13%">
+                <Column header="狀態" style="width: 12%">
                     <template #body="slotProps">
                         <Tag :value="slotProps.data.status_label"
                             :severity="statusTag(slotProps.data.status_label).severity"
                             :class="statusTag(slotProps.data.status_label).class"
-                            :data-testid="`opinion-status-${slotProps.data.id}`" />
+                            :data-testid="`opinion-row-status-${slotProps.data.id}`" />
                     </template>
                 </Column>
-                <Column header="內容" style="width: 40%">
+                <Column header="內容" style="width: 38%">
                     <template #body="slotProps">
                         <span class="column-cell-text" :title="slotProps.data.feedback_content"
-                            :data-testid="`opinion-content-${slotProps.data.id}`">{{ slotProps.data.feedback_content
+                            :data-testid="`opinion-row-content-${slotProps.data.id}`">{{ slotProps.data.feedback_content
                             }}</span>
                     </template>
                 </Column>
-                <Column header="反應時間" style="width: 20%">
+                <Column header="反應時間" style="width: 17%">
                     <template #body="slotProps">
                         <span class="column-cell-text">{{ formatDisplayDate(slotProps.data.created_at) }}</span>
                     </template>
@@ -42,14 +49,15 @@
                 <Column header="操作" style="width: 15%">
                     <template #body="slotProps">
                         <Button label="詳情" size="small" outlined class="view-btn"
-                            :data-testid="`opinion-detail-${slotProps.data.id}`" @click="openDetail(slotProps.data)" />
+                            :data-testid="`opinion-row-detail-${slotProps.data.id}`"
+                            @click="openDetail(slotProps.data)" />
                     </template>
                 </Column>
             </DataTable>
         </div>
 
         <!-- 手機版卡片 -->
-        <div v-if="records.length > 0" class="mobile-cards">
+        <div v-if="!isLoading && records.length > 0" class="mobile-cards">
             <Card v-for="item in records" :key="item.id" class="history-card">
                 <template #content>
                     <div class="card-content">
@@ -58,12 +66,14 @@
                                 <h3 class="card-title">{{ formatDisplayDate(item.created_at) }}</h3>
                             </div>
                             <div class="card-tags">
-                                <Tag :value="item.type_label" severity="secondary" icon="pi pi-envelope" />
+                                <Tag :value="categoryTagLabel(item)" severity="secondary" />
                                 <Tag :value="item.status_label" :severity="statusTag(item.status_label).severity"
                                     :class="statusTag(item.status_label).class" />
                             </div>
                         </div>
                         <div class="card-body">
+                            <p v-if="resolveSubCategoryLabel(item)" class="card-sub-category">{{
+                                resolveSubCategoryLabel(item) }}</p>
                             <p class="card-content-preview">{{ item.feedback_content }}</p>
                         </div>
                         <div class="card-footer">
@@ -90,7 +100,8 @@
             @page="onPageChange" />
 
         <!-- 問題詳情 -->
-        <OpinionDetailDialog v-model:visible="detailDialogVisible" :record-id="selectedRecordId" />
+        <OpinionDetailDialog v-model:visible="detailDialogVisible" :record="selectedRecord"
+            @messaged="fetchRecords" />
 
         <!-- 提交問題 -->
         <OpinionSubmitDialog v-model:visible="submitDialogVisible" @submitted="onSubmitted" />
@@ -102,6 +113,7 @@ import OpinionDetailDialog from './OpinionDetailDialog.vue'
 import OpinionSubmitDialog from './OpinionSubmitDialog.vue'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '~/stores/auth'
+import { categoryTagLabel, resolveSubCategoryLabel } from '~/utils/opinionCategories'
 import type { OpinionListResponse, OpinionRecord, PaginatorPageEvent } from '~/types'
 
 /**
@@ -131,7 +143,7 @@ const rowsPerPage = ref(10)
 const firstRecordOffset = ref(0) // 用於 Paginator 的 v-model:first
 
 // Dialog 狀態
-const selectedRecordId = ref<number | null>(null)
+const selectedRecord = ref<OpinionRecord | null>(null)
 const detailDialogVisible = ref(false)
 const submitDialogVisible = ref(false)
 
@@ -143,7 +155,7 @@ async function fetchRecords() {
             params: {
                 student_id: authStore.user?.studentpid || '',
                 type: 'feedback',
-                page: firstRecordOffset.value / rowsPerPage.value + 1,
+                page: Math.floor(firstRecordOffset.value / rowsPerPage.value) + 1,
                 per_page: rowsPerPage.value
             }
         })
@@ -182,7 +194,7 @@ function onPageChange(event: PaginatorPageEvent) {
 }
 
 function openDetail(item: OpinionRecord) {
-    selectedRecordId.value = item.id
+    selectedRecord.value = item
     detailDialogVisible.value = true
 }
 
@@ -223,6 +235,13 @@ onMounted(fetchRecords)
             margin-left: auto;
         }
     }
+}
+
+/* 載入狀態 */
+.loading-state {
+    display: flex;
+    justify-content: center;
+    padding: 3rem;
 }
 
 .desktop-table {
@@ -271,6 +290,18 @@ onMounted(fetchRecords)
         word-break: break-word;
         font-size: 15px;
     }
+
+    .category-cell {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+
+        .category-sub {
+            font-size: 0.8125rem;
+            color: var(--c-text-2);
+        }
+    }
 }
 
 .mobile-cards {
@@ -317,6 +348,13 @@ onMounted(fetchRecords)
     }
 
     .card-body {
+        .card-sub-category {
+            font-size: 0.8125rem;
+            font-weight: 600;
+            color: var(--c-text-2);
+            margin: 0 0 0.25rem;
+        }
+
         .card-content-preview {
             display: -webkit-box;
             -webkit-line-clamp: 2;

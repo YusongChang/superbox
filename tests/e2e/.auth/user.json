@@ -1,0 +1,29 @@
+{
+  "cookies": [
+    {
+      "name": "auth",
+      "value": "%7B%22user%22%3A%7B%22studentpid%22%3A%22Y184378503%22%2C%22name%22%3A%22%E9%9B%99%E5%87%BD%E9%9B%B2%E7%AB%AF%E8%AA%B2%E7%A8%8B%E9%AB%94%E9%A9%97%22%2C%22check%22%3A%2200BjsarB%22%2C%22depcode%22%3A%224320%22%2C%22branch%22%3A%22%E5%A4%A7%E9%9B%85%E5%88%86%E6%A0%A1%22%2C%22website%22%3A%22superbox%22%2C%22siteId%22%3A10%7D%2C%22token%22%3A%22eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodHRwczovL3N1cGVyYm94LmFpdm9kLmNvbS50dy9iYWNrZW5kL2FwaS9sb2dpbiIsImlhdCI6MTc5NTQxOTUzMywiZXhwIjoxNzk1NTA1OTMzLCJuYmYiOjE3OTU0MTk1MzMsImp0aSI6ImRhMzhjMmY4LTZkMjQtNDlkZC05MzEwLTVmZjAxNmI0NmFlOSIsInN1YiI6IlkxODQzNzg1MDMiLCJuYW1lIjoi6ZuZ5Ye96Zuy56uv6Kqy56iL6auU6amXIiwiZnAiOiI5Nzk1YTNhOTczMGM1MGFkMTRmMWI0M2Y2Nzg3ZTk4MGExZTQ5YjA5ZDllMGY2NWYyZTNhNGZjMjk1OTgwZDM5IiwicHJvZGtpbmQiOiJCIn0.Tu4bGuZst-vj5ivAV40FY9dyKTYQLcbbP6Z9-gzWNCQ%22%2C%22website%22%3A%22superbox%22%2C%22assignedSiteId%22%3A10%2C%22forcedSiteId%22%3Anull%2C%22isRedirecting%22%3Afalse%7D",
+      "domain": "superbox10.localhost",
+      "path": "/",
+      "expires": 1795505940.014051,
+      "httpOnly": false,
+      "secure": false,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": [
+    {
+      "origin": "http://superbox10.localhost:3000",
+      "localStorage": [
+        {
+          "name": "__VUE_DEVTOOLS_NEXT_PLUGIN_SETTINGS__dev.esm.pinia__",
+          "value": "{\"logStoreChanges\":true}"
+        },
+        {
+          "name": "course",
+          "value": "{\"activeVideoFile\":\"\"}"
+        }
+      ]
+    }
+  ]
+}
