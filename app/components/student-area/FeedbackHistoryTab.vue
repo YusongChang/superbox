@@ -5,9 +5,14 @@
             <h2 class="tab-title">回報查詢</h2>
         </div>
 
+        <!-- 載入中 -->
+        <div v-if="isLoading" class="loading-state">
+            <ProgressSpinner style="width: 40px; height: 40px" stroke-width="4" />
+        </div>
+
         <!-- 桌面版表格 -->
-        <div v-if="records.length > 0" class="desktop-table">
-            <DataTable :value="records" :loading="isLoading" striped-rows class="history-table">
+        <div v-if="!isLoading && records.length > 0" class="desktop-table">
+            <DataTable :value="records" striped-rows class="history-table">
                 <Column header="類型" style="width: 12%">
                     <template #body="slotProps">
                         <Tag :value="slotProps.data.type_label"
@@ -44,7 +49,7 @@
         </div>
 
         <!-- 手機版卡片 -->
-        <div v-if="records.length > 0" class="mobile-cards">
+        <div v-if="!isLoading && records.length > 0" class="mobile-cards">
             <Card v-for="item in records" :key="item.id" class="history-card">
                 <template #content>
                     <div class="card-content">
@@ -103,7 +108,7 @@ import type { FeedbackListResponse, FeedbackRecord, FeedbackType, PaginatorPageE
 /**
  * 回報查詢紀錄列表
  * 呼叫 4.3 回報列表（GET /reports/list，不傳 type），由後端分頁；
- * 後端會連同意見反映（feedback）一併回傳，前端只保留字幕（caption）與題庫（exam）。
+ * 後端會連同意見反應（feedback）一併回傳，前端只保留字幕（caption）與題庫（exam）。
  */
 const api = useBackendApi()
 const authStore = useAuthStore()
@@ -216,6 +221,13 @@ onMounted(fetchRecords)
             margin: 0;
         }
     }
+}
+
+/* 載入狀態 */
+.loading-state {
+    display: flex;
+    justify-content: center;
+    padding: 3rem;
 }
 
 .desktop-table {

@@ -36,8 +36,7 @@
                     </Column>
                     <Column header="操作" style="width: 10%">
                         <template #body="slotProps">
-                            <Button
-label="詳情" size="small" outlined class="view-btn"
+                            <Button label="詳情" size="small" outlined class="view-btn"
                                 @click="openDialog(slotProps.data)" />
                         </template>
                     </Column>
@@ -68,8 +67,7 @@ label="詳情" size="small" outlined class="view-btn"
             </div>
 
             <!-- 分頁器 -->
-            <Paginator
-v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
+            <Paginator v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
                 :total-records="totalRecords" :rows-per-page-options="[10, 20, 50]" class="history-paginator"
                 @page="onPageChange" />
 
@@ -77,7 +75,7 @@ v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
             <Card v-if="historyList.length === 0" class="empty-state">
                 <template #content>
                     <div class="empty-content">
-                        <i class="pi pi-comments empty-icon"/>
+                        <i class="pi pi-comments empty-icon" />
                         <p class="empty-text">此日期範圍內沒有AI問答紀錄</p>
                     </div>
                 </template>
@@ -85,8 +83,7 @@ v-if="totalRecords > 0" v-model:first="firstRecordOffset" :rows="rowsPerPage"
         </template>
 
         <!-- 問答紀錄對話框 -->
-        <Dialog
-v-model:visible="dialogVisible" :header="dialogTitle" modal class="ai-dialog"
+        <Dialog v-model:visible="dialogVisible" :header="dialogTitle" modal class="ai-dialog"
             :style="{ width: '50rem' }" :breakpoints="{ '768px': '90vw' }" :draggable="false">
             <div v-if="selectedItem" class="dialog-meta">
                 <Tag :value="selectedItem.course" severity="warn" />
@@ -108,14 +105,13 @@ v-model:visible="dialogVisible" :header="dialogTitle" modal class="ai-dialog"
                 </div>
 
                 <!-- 對話框分頁器 -->
-                <Paginator
-v-if="dialogTotalRecords > 0" v-model:first="dialogFirstOffset" :rows="dialogRowsPerPage"
+                <Paginator v-if="dialogTotalRecords > 0" v-model:first="dialogFirstOffset" :rows="dialogRowsPerPage"
                     :total-records="dialogTotalRecords" :rows-per-page-options="[20, 50, 100]" class="dialog-paginator"
                     @page="onDialogPageChange" />
             </div>
             <div v-else class="empty-state" style="padding: 2rem 0;">
                 <div class="empty-content">
-                    <i class="pi pi-comments empty-icon" style="font-size: 2rem; margin-bottom: 0.5rem;"/>
+                    <i class="pi pi-comments empty-icon" style="font-size: 2rem; margin-bottom: 0.5rem;" />
                     <p class="empty-text">沒有對話詳情紀錄</p>
                 </div>
             </div>

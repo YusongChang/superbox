@@ -99,7 +99,7 @@ describe('FeedbackHistoryTab - 4.3 回報列表', () => {
   it('過濾掉 type=feedback，只保留 caption 與 exam；總筆數取後端 total', async () => {
     mockGet.mockResolvedValueOnce(listResponse([
       makeItem({ id: 1, type: 'caption' }),
-      makeItem({ id: 2, type: 'feedback', type_label: '意見反映' }),
+      makeItem({ id: 2, type: 'feedback', type_label: '意見反應' }),
       makeItem({ id: 3, type: 'exam', type_label: '題庫回報' })
     ], 3))
     const { vm } = await mountTab()
@@ -122,7 +122,7 @@ describe('FeedbackHistoryTab - 4.3 回報列表', () => {
   })
 
   it('請求失敗時只顯示固定錯誤文案，不顯示後端原始訊息', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { })
     mockGet.mockRejectedValueOnce({ response: { data: { message: 'SQLSTATE raw text' } } })
     const { vm } = await mountTab()
 
@@ -138,7 +138,7 @@ describe('FeedbackHistoryTab - 4.3 回報列表', () => {
   })
 
   it('success: false 時視為失敗並顯示固定錯誤文案', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { })
     mockGet.mockResolvedValueOnce({ data: { success: false, message: 'raw' } })
     await mountTab()
 
@@ -261,7 +261,7 @@ describe('FeedbackCaptionDialog - 4.4 字幕回報詳情', () => {
   })
 
   it('載入失敗時顯示失敗訊息與固定 toast，不顯示原始訊息', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { })
     mockGet.mockRejectedValueOnce(new Error('raw backend text'))
     const wrapper = shallowMount(FeedbackCaptionDialog, {
       props: { visible: false, recordId: 20 },
@@ -442,7 +442,7 @@ describe('FeedbackQuizDialog - 4.4 題庫回報詳情', () => {
   })
 
   it('載入失敗時顯示失敗訊息與固定 toast，不顯示原始訊息', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { })
     mockGet.mockRejectedValueOnce(new Error('raw backend text'))
     const wrapper = shallowMount(FeedbackQuizDialog, {
       props: { visible: false, recordId: 10 },
