@@ -6,8 +6,9 @@ import BaseVideoPlayer from '~/components/player/BaseVideoPlayer.vue'
 /*
  * 第 0 層下載防護：
  * 1. <video> 帶 controlslist="nodownload" 與 disablepictureinpicture
- * 2. .video-wrapper 攔截 contextmenu（preventDefault），但輸入欄位（input／textarea／select／
- *    [contenteditable]）內不攔截，以免影響貼上、拼字檢查等
+ * 2. 播放器上的 contextmenu 被攔截（preventDefault），但輸入欄位（input／textarea／select／
+ *    [contenteditable]）內不攔截，以免影響貼上、拼字檢查等；
+ *    攔截來自全站外掛 plugins/no-context-menu.client.ts，頁面其他地方的測試見 noContextMenuPlugin.test.ts
  * 3. 不 stopPropagation（document 上的監聽仍收得到）
  * Video.js 以最小替身取代（作法同其他 BaseVideoPlayer*.test.ts）。
  */
@@ -221,16 +222,6 @@ describe('BaseVideoPlayer - 第 0 層下載防護', () => {
         expect(onDocument).toHaveBeenCalledTimes(1)
       } finally {
         document.removeEventListener('contextmenu', onDocument)
-      }
-    })
-
-    it('.video-wrapper 之外的元素不受影響', () => {
-      const outside = document.createElement('div')
-      document.body.appendChild(outside)
-      try {
-        expect(fireContextMenu(outside).defaultPrevented).toBe(false)
-      } finally {
-        outside.remove()
       }
     })
   })

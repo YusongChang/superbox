@@ -1,5 +1,5 @@
 <template>
-  <div class="video-wrapper" @contextmenu="handlePlayerContextMenu">
+  <div class="video-wrapper">
     <div data-vjs-player class="relative-container">
       <video ref="videoPlayer" class="video-js vjs-big-play-centered vjs-fluid" playsinline webkit-playsinline
         controlslist="nodownload" disablepictureinpicture />
@@ -508,8 +508,9 @@ import { useToast } from 'primevue/usetoast'
 import { useSubtitles } from '~/composables/useSubtitles'
 import { useBackendApi } from '~/composables/useBackendApi'
 import { ERROR_REFRESH_INTERVAL_MS, LINK_CHECK_INTERVAL_MS, isPlayLinkStale } from '~/utils/playLink'
-import { installKeyTokenHooks } from '~/utils/hlsKeyToken'
+import { installKeyTokenHooks, takeKeyRejection } from '~/utils/hlsKeyToken'
 import { sourceFor, streamKind } from '~/utils/streamSource'
+import { vhsFeedsSourceElements, vhsOptions } from '~/utils/hlsEngine'
 import { createClearKey, type ClearKey } from '~/utils/clearKey'
 import { deferSeekWhileDragging } from '~/utils/seekBarDrag'
 import type { CaptionReportRequest, ReportApiResponse } from '~/types'
@@ -559,18 +560,6 @@ const emit = defineEmits([
 
 const videoPlayer = ref<HTMLVideoElement | null>(null)
 
-// 封鎖播放器上的右鍵選單（避免原生「下載」「子母畫面」等選項）；
-// 輸入欄位（字幕回報表單、字體大小滑桿等）需保留原生選單以便貼上
-const handlePlayerContextMenu = (event: MouseEvent) => {
-  const target = event.target
-  if (
-    target instanceof Element &&
-    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
-  ) {
-    return
-  }
-  event.preventDefault()
-}
 let player: Player | null = null
 // DASH 連結的 ClearKey；同一個 <video> 只建一次（見 utils/clearKey.ts）
 let clearKey: ClearKey | null = null
@@ -1425,11 +1414,7 @@ onMounted(() => {
       sources: [sourceFor(props.src)],
       poster: props.poster,
       html5: {
-        vhs: {
-          // 不設 overrideNative：Chrome 156 起自稱會播 HLS，保留原生會把簽章網址直接交給 <video>，
-          // 右鍵「複製影片位址」就拿得到。VHS 預設 Safari 與 iOS 走原生，其他瀏覽器走 MSE（位址是 blob:）。
-          cacheEncryptionKeys: true // 不設的話 VHS 每抓一段就重抓一次金鑰
-        }
+        vhs: vhsOptions(navigator.userAgent)
       }
     }, () => {
       // Player ready - 新增自訂按鈕
@@ -1471,6 +1456,9 @@ onMounted(() => {
       player.play = () => (isLinkStale() ? requestNewLink(true).then(() => undefined) : startPlayback())
       linkCheckTimer = setInterval(checkLinkOnTimer, LINK_CHECK_INTERVAL_MS)
       document.addEventListener('visibilitychange', handleVisibilityChange)
+      // VHS 的事件送在 tech 上，不會轉給 player；tech 要等 ready 才建好
+      player.ready(() => player?.tech({ IWillNotUseThisInPlugins: true })?.on('retryplaylist', handleRetryPlaylist))
+      player.on('loadedmetadata', () => { keyRejectionRefreshes = 0 })
     }
 
     player.on('play', () => {
@@ -1564,8 +1552,8 @@ onMounted(() => {
         // 錯誤當下 paused() 已是 true，瀏覽器也會補送 pause，要不要接續播放得看使用者的意圖
         inRetrySequence = true
         suppressPauseUntilPlay = true
-        void requestNewLink(false).then((refreshed) => {
-          if (!refreshed && !isUnmounted && player?.error()) handleMediaError(error.code)
+        void requestNewLink(false).then((swapped) => {
+          if (!swapped && !isUnmounted && player?.error()) handleMediaError(error.code)
         })
         return
       }
@@ -1726,7 +1714,7 @@ const handleNetworkError = () => {
     player.error(null as any)
 
     // 重新載入影片來源
-    player.src(sourceFor(props.src))
+    switchSource(props.src)
     licenseFor(props.src)
 
     // 等待影片載入成功後恢復播放位置
@@ -1749,8 +1737,28 @@ const handleNetworkError = () => {
     })
 
     // 若再次失敗，error 事件會再觸發 handleNetworkError
-    player.load()
+    if (!feedsSourceElements(props.src)) player.load()
   }, delay)
+}
+
+const feedsSourceElements = (src: string) =>
+  vhsFeedsSourceElements(videojs.browser, navigator.userAgent, streamKind(src))
+
+// 連結在 src 屬性上，Safari 走 MSE 時則在 <source> 裡，兩種都拿掉，load() 之後元素才會放掉舊的媒體
+const emptyMediaElement = (videoEl: HTMLVideoElement) => {
+  videoEl.querySelectorAll('source').forEach(source => source.remove())
+  videoEl.removeAttribute('src')
+  videoEl.load()
+}
+
+// 已經載入過的 <video> 不會改選後來加的 <source>，VHS 用 <source> 時要先清空元素，否則會卡在舊的 MediaSource。
+// 之後也不能 player.load()：有 VHS 時它只是用同一個來源再 src() 一次，會再加一組 <source>，元素就退回原生播放清單網址
+const switchSource = (src: string) => {
+  if (!player) return
+  if (feedsSourceElements(src)) {
+    emptyMediaElement(player.tech({ IWillNotUseThisInPlugins: true }).el() as HTMLVideoElement)
+  }
+  player.src(sourceFor(src))
 }
 
 const cleanUpNetworkRetry = () => {
@@ -1783,6 +1791,8 @@ let idleSince: number | null = Date.now() // 開始閒置（暫停或還沒播�
 let linkRefresh: Promise<boolean> | null = null // 進行中的換新，同一時間只會有一個
 let playAfterLinkRefresh = false // 換好連結後要開始播放（學員已按下播放）
 let errorRefreshAt = -Infinity // 上次因出錯而換連結的時間
+let keyRejectionRefreshes = 0 // 金鑰被拒而換連結、之後還沒載入成功的次數
+const MAX_KEY_REJECTION_REFRESHES = 3
 let linkCheckTimer: ReturnType<typeof setInterval> | null = null
 
 const isLinkExpired = () => props.linkExpiresAt != null && Date.now() >= props.linkExpiresAt
@@ -1798,7 +1808,8 @@ const isLinkStale = () =>
 const stopUsingExpiredLink = () => {
   const videoEl = player?.tech?.({ IWillNotUseThisInPlugins: true })?.el() as HTMLVideoElement | undefined
   const state = getPlaybackState()
-  if (!player || !state || !videoEl?.hasAttribute('src')) return
+  if (!player || !state || !videoEl) return
+  if (!videoEl.hasAttribute('src') && !videoEl.querySelector('source')) return // 元素上已經沒有連結
   pendingResume = { time: resumeTimeOf(state), playing: false }
   emit('link-removed')
 
@@ -1809,8 +1820,7 @@ const stopUsingExpiredLink = () => {
   if (player.error()) player.error(null as any)
 
   const removeLink = () => {
-    videoEl.removeAttribute('src')
-    videoEl.load()
+    emptyMediaElement(videoEl)
     player?.hasStarted(false) // load() 後控制列的時間會歸零，改顯示中央的大播放鈕
   }
   // load() 會丟棄還沒送出的 pause 事件，Video.js 會以為還在播放而藏起控制列，所以要等暫停完成
@@ -1836,11 +1846,13 @@ const handleLinkRefreshFailed = () => {
   })
 }
 
+// 回傳是否換上了不同的連結。同一秒內產生的連結與原本相同，src 沒變就不會重新載入
 const fetchNewLink = async (): Promise<boolean> => {
+  const oldSrc = props.src
   try {
     await props.refreshLink?.()
     await nextTick() // 等 src 的 watcher 執行，它要讀 linkRefresh 與 playAfterLinkRefresh
-    return true
+    return props.src !== oldSrc
   } catch (err) {
     console.error('更新播放連結失敗:', err)
     if (!isUnmounted) handleLinkRefreshFailed()
@@ -1864,6 +1876,23 @@ const refreshIfStale = () => {
   if (!isLinkStale()) return false
   void requestNewLink(false)
   return true
+}
+
+/**
+ * 只有一條播放清單時，VHS 載入失敗不會送 error，只會每隔幾秒重試同一條清單。
+ * 金鑰的一次性 token 用過就失效（見 utils/hlsKeyToken.ts）：第一段沒載完就被打斷時，重試帶的是用過的 token，會一直被拒，
+ * 要換一條新連結，重新取清單才拿得到新的 token。金鑰沒被拒（切片暫時失敗）時 VHS 自己重試就會好，不換。
+ * 換了幾次還是被拒就不是 token 的問題（例如 Referer 被擋），交給頁面切換畫質，只通知一次。
+ * 新連結還沒回來時，舊清單還會再被拒幾次，這些不算。
+ */
+const handleRetryPlaylist = () => {
+  if (!takeKeyRejection() || linkRefresh || keyRejectionRefreshes > MAX_KEY_REJECTION_REFRESHES) return
+  keyRejectionRefreshes++
+  if (keyRejectionRefreshes > MAX_KEY_REJECTION_REFRESHES) {
+    emit('play-error')
+    return
+  }
+  void requestNewLink(false)
 }
 
 // 卡住緩衝時沒有 timeupdate、暫停時沒有任何事件，所以不能只靠媒體事件檢查
@@ -1986,10 +2015,10 @@ watch(() => props.src, (newSrc: string) => {
     if (player.error()) {
       player.error(null as any)
     }
-    player.src(sourceFor(newSrc))
+    switchSource(newSrc)
     licenseFor(newSrc)
     // src 要 1 毫秒後才生效，load() 會先用舊網址重新載入；換連結時絕不能再碰舊連結，src 生效後本來就會載入
-    if (!isSwappingLink) player.load() // 確保載入新來源並重置播放器內部狀態
+    if (!isSwappingLink && !feedsSourceElements(newSrc)) player.load() // 確保載入新來源並重置播放器內部狀態
   }
 })
 
